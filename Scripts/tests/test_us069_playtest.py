@@ -53,11 +53,11 @@ class PauseMenuWorld(fb.FakeWorld):
     """FakeWorld plus the pause menu's tab contents and its gamepad bindings.
 
     Defaults model the US-093 game: Character, Skills and Feats have their real content,
-    Settings shows the placeholder, B (Gamepad_FaceButton_Right) closes the menu (CommonUI
-    DefaultBack), Start
-    (Gamepad_Special_Right) toggles it, and since US-095 LB/RB select the previous/next tab
-    (wrapping) and I closes the menu (CommonUI UI action bindings) on the key-up of an I press
-    made in the open menu.  shoulder_steps maps a shoulder key to the tab step it makes
+    Settings shows the placeholder, B (Gamepad_FaceButton_Right), Escape and Start
+    (Gamepad_Special_Right) close the menu on release, and since US-095 LB/RB select the
+    previous/next tab (wrapping) and I closes the menu (CommonUI UI action bindings) on the
+    key-up of an I press made in the open menu. shoulder_steps maps a shoulder key to the tab step
+    it makes
     (NO_SHOULDERS = the game before US-095); i_closes_menu=False is the game before US-095;
     i_close_on="press" closes on the I press instead (the first US-095 build, whose held-I
     repeats would reopen the menu; the fake models no repeats, so a held I simply leaves the
@@ -79,6 +79,8 @@ class PauseMenuWorld(fb.FakeWorld):
         self.shoulder_steps = dict(shoulder_steps)
         self.i_close_on = i_close_on
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
         self.held_close_reopens = set(held_close_reopens)
         self.held_close_dodges = set(held_close_dodges)
         self.held_close_pressed_at = {}
@@ -100,16 +102,26 @@ class PauseMenuWorld(fb.FakeWorld):
 
     def open_menu(self, tab="character"):
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
         super().open_menu(tab)
 
     def close_menu(self):
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
         super().close_menu()
 
     def _log_ups(self, before):
         released = [k for k in before if k not in self._held_union()]
         super()._log_ups(before)
         if "I" in released and self.i_close_armed and self.menu_open:
+            self.close_menu()
+        if (set(released) & {"Escape", "Gamepad_Special_Right"}
+                and self.pause_close_armed and self.menu_open):
+            self.close_menu()
+        if ("Gamepad_FaceButton_Right" in released and self.back_close_armed
+                and self.menu_open):
             self.close_menu()
         for key in released:
             if key in self.held_close_reopens and not self.menu_open:
@@ -131,10 +143,13 @@ class PauseMenuWorld(fb.FakeWorld):
                 self.i_close_armed = True
                 return
             if key == "Gamepad_FaceButton_Right" and self.gamepad_back_closes:
-                self.close_menu()
+                self.back_close_armed = True
                 return
             if key == "Gamepad_Special_Right" and self.start_toggles:
-                self.close_menu()
+                self.pause_close_armed = True
+                return
+            if key == "Escape" and self.escape_closes_menu:
+                self.pause_close_armed = True
                 return
             if key in self.shoulder_steps:
                 i = TAB_IDS.index(self.active_tab)

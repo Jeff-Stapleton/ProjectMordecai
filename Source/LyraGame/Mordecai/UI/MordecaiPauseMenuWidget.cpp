@@ -42,10 +42,10 @@ UMordecaiPauseMenuWidget::UMordecaiPauseMenuWidget(const FObjectInitializer& Obj
 	// Menu input mode — blocks game input, shows mouse cursor (AC-069.1)
 	InputConfig = ELyraWidgetInputMode::Menu;
 
-	// Menu mode blocks every key without a UI action binding, so the Escape / gamepad-back that closes
-	// the menu must be CommonUI's default back action (DT_UniversalActions DefaultBack: Escape,
-	// Gamepad_FaceButton_Right), registered in NativeConstruct for back handlers. Its default handling
-	// deactivates the widget, and NativeOnDeactivated closes the menu through the subsystem (AC-069.10).
+	// Keep CommonUI back-stack semantics. NativeOnInitialized registers consuming press/release
+	// bindings for Escape and gamepad B before this base class registers its press-time default
+	// back handler in NativeConstruct; held close keys therefore stay owned by the menu through
+	// release, then NativeOnDeactivated closes it through the subsystem (AC-069.10, issue #178).
 	bIsBackHandler = true;
 }
 
@@ -95,6 +95,7 @@ void UMordecaiPauseMenuWidget::NativeOnActivated()
 	// Only an I press made in this open menu closes it (US-095)
 	bInventoryCloseArmed = false;
 	bPauseCloseArmed = false;
+	bBackCloseArmed = false;
 
 	Super::NativeOnActivated();
 }
@@ -103,6 +104,7 @@ void UMordecaiPauseMenuWidget::NativeOnDeactivated()
 {
 	bInventoryCloseArmed = false;
 	bPauseCloseArmed = false;
+	bBackCloseArmed = false;
 
 	// A closed menu does not listen to the pawn; the next activation rebinds (US-094)
 	UnbindTabContent(CurrentContentWidget);
@@ -196,9 +198,11 @@ TArray<FBindUIActionArgs> UMordecaiPauseMenuWidget::MakeUIActionBindingArgs()
 		FSimpleDelegate::CreateUObject(this, &ThisClass::HandleInventoryReleased));
 	InventoryReleased.KeyEvent = IE_Released;
 
-	// Escape and Start share Lyra's UI.Action.Escape mapping. Arm only a press that reached the open menu, so the
-	// release of the press that opened it does nothing. A dedicated release action consumes gamepad B through its
-	// release; the normal CommonUI back handler still closes B immediately, preserving its existing tap behavior.
+	// These press bindings MUST be registered here in NativeOnInitialized. UUserWidget calls it before
+	// NativeConstruct, where UCommonActivatableWidget registers its press-time default back handler. The earlier
+	// consuming bindings therefore arm Escape/Start and B before that handler can deactivate the menu; their matching
+	// releases close it after the entire hold has been consumed. Registering them in NativeConstruct would be too late.
+	// Separate arm flags prevent a lost key-up for one action from letting another action's release close the menu.
 	const FUIActionTag PauseTag = FUIActionTag::ConvertChecked(
 		FGameplayTag::RequestGameplayTag(TEXT("UI.Action.Escape")));
 	Args.Emplace(PauseTag, false, FSimpleDelegate::CreateUObject(this, &ThisClass::HandlePauseClosePressed));
@@ -206,9 +210,10 @@ TArray<FBindUIActionArgs> UMordecaiPauseMenuWidget::MakeUIActionBindingArgs()
 		FSimpleDelegate::CreateUObject(this, &ThisClass::HandlePauseCloseReleased));
 	PauseReleased.KeyEvent = IE_Released;
 
-	FBindUIActionArgs& BackReleased = Args.Emplace_GetRef(
-		FUIActionTag::ConvertChecked(MordecaiGameplayTags::UIAction_PauseMenu_Back), false,
-		FSimpleDelegate::CreateUObject(this, &ThisClass::HandlePauseCloseReleased));
+	const FUIActionTag BackTag = FUIActionTag::ConvertChecked(MordecaiGameplayTags::UIAction_PauseMenu_Back);
+	Args.Emplace(BackTag, false, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleBackClosePressed));
+	FBindUIActionArgs& BackReleased = Args.Emplace_GetRef(BackTag, false,
+		FSimpleDelegate::CreateUObject(this, &ThisClass::HandleBackCloseReleased));
 	BackReleased.KeyEvent = IE_Released;
 	return Args;
 }
@@ -256,6 +261,21 @@ void UMordecaiPauseMenuWidget::HandlePauseCloseReleased()
 		return; // the release of the Escape/Start press that opened the menu
 	}
 	bPauseCloseArmed = false;
+	DeactivateWidget();
+}
+
+void UMordecaiPauseMenuWidget::HandleBackClosePressed()
+{
+	bBackCloseArmed = true;
+}
+
+void UMordecaiPauseMenuWidget::HandleBackCloseReleased()
+{
+	if (!bBackCloseArmed)
+	{
+		return; // the release of a B press that did not begin in this open menu
+	}
+	bBackCloseArmed = false;
 	DeactivateWidget();
 }
 

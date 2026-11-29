@@ -38,12 +38,13 @@ struct FBindUIActionArgs;
  * deactivation.
  *
  * Menu input mode blocks every key without a CommonUI UI action binding
- * (US-095, issues #23 and #32): Escape / gamepad B close the menu through the
- * default back action (bIsBackHandler), and NativeOnInitialized registers UI
- * actions for LB / RB (previous / next tab, wrapping) and close-on-release
- * handling for I, Escape and Start. CommonUI keeps those bindings across pooled
- * reopens and re-attaches them on every rebuild of the Slate tree. A close key
- * opened outside the menu does not close it on that opening press's release.
+ * (US-095, issues #23 and #32). NativeOnInitialized registers LB / RB tab
+ * switching and press-arm / release-close bindings for I, Escape, Start and
+ * gamepad B. Those bindings are registered before CommonUI's default back
+ * handler is added in NativeConstruct, so a held B is consumed through its
+ * release instead of closing on its press and leaking repeats into Dodge.
+ * CommonUI keeps the bindings across pooled reopens. A close key opened outside
+ * the menu does not close it on that opening press's release.
  */
 UCLASS()
 class LYRAGAME_API UMordecaiPauseMenuWidget : public ULyraActivatableWidget
@@ -137,8 +138,14 @@ private:
 	/** Escape or Start pressed while this menu owns input: arm its release to close (#178). */
 	void HandlePauseClosePressed();
 
-	/** Close on an armed Escape/Start release; also consumes the back-key release (#178). */
+	/** Close on an armed Escape/Start release (#178). */
 	void HandlePauseCloseReleased();
+
+	/** Gamepad B pressed while this menu owns input: arm its release before the engine back handler runs (#178). */
+	void HandleBackClosePressed();
+
+	/** Close on an armed gamepad B release (#178). */
+	void HandleBackCloseReleased();
 
 	void InitDefaultTabs();
 	void EnsureDefaultLayout();
@@ -161,4 +168,7 @@ private:
 
 	/** An Escape/Start press reached this open menu; its release closes it. */
 	bool bPauseCloseArmed = false;
+
+	/** A gamepad B press reached this open menu; separate so another close key's release cannot use its arm. */
+	bool bBackCloseArmed = false;
 };

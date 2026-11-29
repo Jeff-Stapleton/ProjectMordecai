@@ -17,11 +17,15 @@
 
 import unreal
 
-# MordecaiGameplayTags UIAction_PauseMenu_* (US-095), keyed in Config/DefaultInput.ini -> how many
-# bindings the menu registers for each (I: one on the press that arms, one on the key-up that closes)
+# Keyed CommonUI actions -> how many bindings the menu registers for each (press arm + release close
+# for every close action). NativeOnInitialized must add the Escape and B arms before the engine adds
+# DefaultBack in NativeConstruct, or the engine closes on B's press and a held repeat leaks into Dodge.
 EXPECTED_UI_ACTIONS = {"UI.Action.Mordecai.PauseMenu.PreviousTab": 1,
                        "UI.Action.Mordecai.PauseMenu.NextTab": 1,
-                       "UI.Action.Mordecai.PauseMenu.Inventory": 2}
+                       "UI.Action.Mordecai.PauseMenu.Inventory": 2,
+                       "UI.Action.Escape": 2,
+                       "UI.Action.Mordecai.PauseMenu.Back": 2}
+DEFAULT_BACK_ACTION = "DefaultBack"
 TAB_ORDER = ("character", "skills", "feats", "inventory", "settings")
 
 def _run():
@@ -114,6 +118,16 @@ def _run():
                 for tag, count in EXPECTED_UI_ACTIONS.items():
                     check(f"UI action registered with the CommonUI router {count}x (no duplicates): {tag}",
                           names.count(tag) == count, f"Got {names}")
+                default_back = [i for i, name in enumerate(names) if name == DEFAULT_BACK_ACTION]
+                close_arms = [
+                    names.index(tag) for tag in
+                    ("UI.Action.Escape", "UI.Action.Mordecai.PauseMenu.Back")
+                    if tag in names
+                ]
+                check("Escape/B arm bindings registered before the engine back handler",
+                      len(default_back) == 1 and len(close_arms) == 2
+                      and max(close_arms) < default_back[0],
+                      f"Binding order: {names}")
 
                 huds = unreal.WidgetLibrary.get_all_widgets_of_class(
                     world, unreal.MordecaiCombatHUDWidget, False)
