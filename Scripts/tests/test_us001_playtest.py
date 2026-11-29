@@ -824,6 +824,16 @@ class TestUs001Failures(PlaytestCase):
 # Offline: the PLAN, the AC ids, the route
 # ---------------------------------------------------------------------------
 class TestUs001Plan(unittest.TestCase):
+    def test_physical_cursor_scales_viewport_coordinates_for_dpi_virtualized_client(self):
+        self.assertEqual(
+            us001.Win32PhysicalMouse.scale_viewport_point(
+                1100.0, 360.0,
+                client_size=(853, 480),
+                viewport_size=(1280, 720),
+            ),
+            (733, 240),
+        )
+
     def test_physical_cursor_retries_a_transient_winerror_zero_failure(self):
         class Call:
             def __init__(self, values):
