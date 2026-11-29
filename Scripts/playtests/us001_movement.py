@@ -184,12 +184,27 @@ class Win32PhysicalMouse:
     real-input path.
     """
 
-    def __init__(self, pid, fallback_move=None, fallback_click=None, prefer_physical=False):
+    def __init__(self, pid, fallback_move=None, fallback_click=None, prefer_physical=False,
+                 viewport_size=None):
         self.pid = int(pid or 0)
         self.fallback_move = fallback_move
         self.fallback_click = fallback_click
         self.prefer_physical = bool(prefer_physical)
+        self.viewport_size = viewport_size
         self.is_physical = fallback_move is None and fallback_click is None
+
+    @staticmethod
+    def scale_viewport_point(x, y, client_size, viewport_size):
+        """Map game-viewport coordinates into Win32's potentially DPI-virtualized client."""
+        client_w, client_h = client_size
+        viewport_w, viewport_h = viewport_size
+        if min(client_w, client_h, viewport_w, viewport_h) <= 0:
+            raise RuntimeError(
+                f"invalid client {client_size} or viewport {viewport_size} size")
+        return (
+            int(round(float(x) * client_w / viewport_w)),
+            int(round(float(y) * client_h / viewport_h)),
+        )
 
     def _game_window(self):
         if sys.platform != "win32":
@@ -218,7 +233,18 @@ class Win32PhysicalMouse:
 
         user32 = ctypes.windll.user32
         hwnd = self._game_window()
-        point = wintypes.POINT(int(x), int(y))
+        win32_x, win32_y = int(x), int(y)
+        if self.viewport_size:
+            client_rect = wintypes.RECT()
+            if not user32.GetClientRect(hwnd, ctypes.byref(client_rect)):
+                raise ctypes.WinError()
+            win32_x, win32_y = self.scale_viewport_point(
+                x, y,
+                (client_rect.right - client_rect.left,
+                 client_rect.bottom - client_rect.top),
+                self.viewport_size,
+            )
+        point = wintypes.POINT(win32_x, win32_y)
         if not user32.ClientToScreen(hwnd, ctypes.byref(point)):
             raise ctypes.WinError()
         user32.ShowWindow(hwnd, 5)
@@ -249,6 +275,8 @@ class Win32PhysicalMouse:
                 }
             raise RuntimeError(reason)
         return {"physical": True, "hwnd": int(hwnd), "client": [x, y],
+                "win32_client": [win32_x, win32_y],
+                "viewport_size": list(self.viewport_size) if self.viewport_size else None,
                 "screen": [point.x, point.y], "foreground": foreground_ok}
 
     def click_left(self, x, y):
@@ -949,7 +977,10 @@ class Us001Run(kit.PlaytestRun):
     def _physical_mouse(self):
         # Acceptance requires the physical Win32 input route. A locked or disconnected input
         # desktop makes SetCursorPos fail and therefore fails facing_mouse_physical.
-        return Win32PhysicalMouse(self.bridge.pid)
+        game = _section(self.bridge.state(["game"]), "game")
+        viewport = game.get("viewport_size")
+        viewport_size = tuple(viewport[:2]) if isinstance(viewport, list) and len(viewport) >= 2 else None
+        return Win32PhysicalMouse(self.bridge.pid, viewport_size=viewport_size)
 
     def step_facing(self):
         def mouse():
