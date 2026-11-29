@@ -49,6 +49,7 @@ Exit codes: 0 every check passed (WARN allowed); 1 a gameplay check FAILED; 2 in
 import os
 import re
 import sys
+import time
 
 PLAYTEST_DIR = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_DIR = os.path.dirname(PLAYTEST_DIR)
@@ -106,6 +107,11 @@ REOPEN_WATCH_S = 1.0  # after the key-up: long enough for a reopen to show
 BLOCKED_SETTLE_S = 1.0
 BLOCKED_W_HOLD_S = 0.3
 MAX_DRIFT_CM = 5.0
+DODGE_TAG = "Mordecai.State.Dodging"
+NO_LEAK_WATCH_S = 1.0
+NO_LEAK_POLL_S = 0.05
+NO_LEAK_MOVE_MAX_CM = 5.0
+NO_LEAK_STAMINA_TOL = 0.01
 
 KNOWN_ISSUES = ()
 
@@ -196,14 +202,17 @@ PLAN = (
          f"-> wait_until pause_menu.open==false && game.paused==false; wait {REOPEN_WATCH_S:g}s "
          "-> still closed (a held I never reopens the menu)", proves=("US-095:AC-095.5",)),
     Step("escape_held_close_stays_closed", f"open the menu; press Escape, wait {HELD_CLOSE_S:g}s "
-         f"(key repeats included), release -> menu closed and unpaused; wait {REOPEN_WATCH_S:g}s "
-         "-> still closed"),
+         f"(key repeats included), release -> menu closed and unpaused; for "
+         f"{NO_LEAK_WATCH_S:g}s after unpause: still closed, no {DODGE_TAG}, no stamina spend "
+         f"and < {NO_LEAK_MOVE_MAX_CM:g} cm movement"),
     Step("gamepad_b_held_close_stays_closed", f"open the menu; press Gamepad_FaceButton_Right, "
          f"wait {HELD_CLOSE_S:g}s (button repeats included), release -> menu closed and unpaused; "
-         f"wait {REOPEN_WATCH_S:g}s -> still closed"),
+         f"for {NO_LEAK_WATCH_S:g}s after unpause: still closed, no {DODGE_TAG}, no stamina "
+         f"spend and < {NO_LEAK_MOVE_MAX_CM:g} cm movement"),
     Step("gamepad_start_held_close_stays_closed", f"open the menu; press Gamepad_Special_Right, "
          f"wait {HELD_CLOSE_S:g}s (button repeats included), release -> menu closed and unpaused; "
-         f"wait {REOPEN_WATCH_S:g}s -> still closed"),
+         f"for {NO_LEAK_WATCH_S:g}s after unpause: still closed, no {DODGE_TAG}, no stamina "
+         f"spend and < {NO_LEAK_MOVE_MAX_CM:g} cm movement"),
     Step("final_close", "if the menu is still open: tap Escape -> wait_until "
          "pause_menu.open==false (cleanup after any held-close failure)"),
 )
@@ -738,10 +747,22 @@ class Us069Run(kit.PlaytestRun):
                 raise
             return "FAIL", f"setup: Escape did not open the menu for held {close_key}", None
 
+        before = b.state(["player"])
+        player_before = _section(before, "player")
+        location_before = player_before.get("location")
+        stamina_before = (player_before.get("attributes") or {}).get("stamina")
+        if (player_before.get("valid") is not True
+                or not (isinstance(location_before, list) and len(location_before) >= 2)
+                or not all(_num(v) is not None for v in location_before[:2])
+                or _num(stamina_before) is None):
+            return ("FAIL", f"setup: player state cannot establish the no-leak baseline: "
+                    f"{_dumps(player_before, 800)}", None)
+
         released = False
         b.press(close_key)
         try:
             b.wait(HELD_CLOSE_S)
+            held_state = b.state(["player", "pause_menu", "game"])
             b.release(close_key)
             released = True
         finally:
@@ -766,19 +787,60 @@ class Us069Run(kit.PlaytestRun):
             except ab.BridgeError:
                 pass
             return "FAIL", detail, None
-        b.wait(REOPEN_WATCH_S)
-        after = _menu(b.state(["pause_menu"]))
+
+        samples = [held_state]
+        deadline = time.monotonic() + NO_LEAK_WATCH_S
+        while time.monotonic() < deadline:
+            samples.append(b.state(["player", "pause_menu", "game"]))
+            b.wait(min(NO_LEAK_POLL_S, max(0.0, deadline - time.monotonic())))
+        samples.append(b.state(["player", "pause_menu", "game"]))
+
+        after = _menu(samples[-1])
         if after.get("open") is not False:
             detail = (f"held {close_key} for {HELD_CLOSE_S:g}s then released; closed after "
-                      f"{closed.get('elapsed_s')}s but reopened within {REOPEN_WATCH_S:g}s")
+                      f"{closed.get('elapsed_s')}s but reopened within {NO_LEAK_WATCH_S:g}s")
             b.tap("I", hold_s=TAP_S)  # isolate the next regression check; this one remains FAIL
             try:
                 b.wait_until("pause_menu.open==false", timeout_s=CLOSE_TIMEOUT_S)
             except ab.BridgeError:
                 pass
             return "FAIL", detail, None
-        return ("PASS", f"held {close_key} for {HELD_CLOSE_S:g}s then released; closed after "
-                f"{closed.get('elapsed_s')}s and still closed {REOPEN_WATCH_S:g}s later", None)
+
+        dodge_seen = False
+        min_stamina = float(stamina_before)
+        max_drift = 0.0
+        for sample in samples:
+            player = _section(sample, "player")
+            dodge_seen = dodge_seen or DODGE_TAG in (player.get("tags") or [])
+            stamina = (player.get("attributes") or {}).get("stamina")
+            if _num(stamina) is not None:
+                min_stamina = min(min_stamina, float(stamina))
+            location = player.get("location")
+            if (isinstance(location, list) and len(location) >= 2
+                    and all(_num(v) is not None for v in location[:2])):
+                drift = ((float(location[0]) - float(location_before[0])) ** 2
+                         + (float(location[1]) - float(location_before[1])) ** 2) ** 0.5
+                max_drift = max(max_drift, drift)
+
+        stamina_spent = min_stamina < float(stamina_before) - NO_LEAK_STAMINA_TOL
+        leaked = dodge_seen or stamina_spent or max_drift >= NO_LEAK_MOVE_MAX_CM
+        detail = (f"held {close_key} for {HELD_CLOSE_S:g}s then released; closed after "
+                  f"{closed.get('elapsed_s')}s and stayed closed for {NO_LEAK_WATCH_S:g}s; "
+                  f"dodge tag seen={dodge_seen}, stamina {float(stamina_before):g} -> minimum "
+                  f"{min_stamina:g}, max movement {max_drift:.1f} cm")
+        if leaked:
+            return "FAIL", detail + " (held menu-close input leaked into gameplay)", {
+                "dodge_seen": dodge_seen,
+                "stamina_before": stamina_before,
+                "min_stamina": min_stamina,
+                "max_drift_cm": max_drift,
+            }
+        return "PASS", detail, {
+            "dodge_seen": dodge_seen,
+            "stamina_before": stamina_before,
+            "min_stamina": min_stamina,
+            "max_drift_cm": max_drift,
+        }
 
     # --- report hooks ---------------------------------------------------------------------
     def report_extra(self):
