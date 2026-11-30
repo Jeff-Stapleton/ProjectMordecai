@@ -118,7 +118,12 @@ def _run():
                 for tag, count in EXPECTED_UI_ACTIONS.items():
                     check(f"UI action registered with the CommonUI router {count}x (no duplicates): {tag}",
                           names.count(tag) == count, f"Got {names}")
-                default_back = [i for i, name in enumerate(names) if name == DEFAULT_BACK_ACTION]
+                # CommonUI exposes the engine action as either its row name or the
+                # legacy data-table-qualified row name, depending on load context.
+                default_back = [
+                    i for i, name in enumerate(names)
+                    if name == DEFAULT_BACK_ACTION or name.endswith(f"_{DEFAULT_BACK_ACTION}")
+                ]
                 close_arms = [
                     names.index(tag) for tag in
                     ("UI.Action.Escape", "UI.Action.Mordecai.PauseMenu.Back")
