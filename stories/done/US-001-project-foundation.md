@@ -147,7 +147,7 @@ Added 2026-10-22 by the Phase 3 Playability Recovery sweep (`Specs/story_playtes
 | 18 | `walk_lane_reset2` | walk_to(-700, -800) -> within 60 cm | - |
 | 19 | `sprint_l3` | tap Gamepad_LeftThumbstick (L3), hold W 1s -> dx > 700 cm (then tap L3 again) | AC-1.3.3, AC-2.1.3 |
 | 20 | `jump_space` | tap SpaceBar -> wait_until player.movement_mode=="Falling" within 1s | AC-2.1.4 |
-| 21 | `facing_mouse_physical` | Win32 SetCursorPos to client (1100, 360) (right of the player, +Y; no bridge mouse command) -> wait_until player.rotation yaw 90 (+-30) within 1s | AC-2.1.2 |
+| 21 | `facing_mouse_physical` | Win32 SetCursorPos to client (1100, 360) (right of the player, +Y; no bridge mouse command) -> when focus.cursor is available it lands within 5 viewport pixels; wait_until player.rotation yaw 90 (+-30) within 1s | AC-2.1.2 |
 | 22 | `single_cursor_mouse` | after physical mouse movement -> focus.input_type is MouseAndKeyboard and focus.mouse_cursor_shown=false; the screenshot-visible HUD reticle is the one gameplay cursor | AC-2.1.2 |
 | 23 | `attack_click_physical` | with the physical OS cursor still at the aim point, bridge click LMB through Slate -> Mordecai.State.Attacking appears in player.tags | AC-2.1.2 |
 | 24 | `combo_hit2` | wait for Mordecai.State.ComboWindow after Hit 1, click LMB through Slate again -> stamina is consumed again and Mordecai.State.AttackCommitted appears for Hit 2 without Mordecai.Attack.Heavy | US-004:AC-004.14 |

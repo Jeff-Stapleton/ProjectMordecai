@@ -109,7 +109,7 @@ void UMordecaiPauseMenuWidget::NativeOnDeactivated()
 	// A closed menu does not listen to the pawn; the next activation rebinds (US-094)
 	UnbindTabContent(CurrentContentWidget);
 
-	// When CommonUI back action deactivates this widget, notify the subsystem (AC-069.10)
+	// Any close binding deactivates this widget; notify the subsystem to unpause and pop it (AC-069.10)
 	if (UGameInstance* GI = GetGameInstance())
 	{
 		if (UMordecaiPauseMenuSubsystem* Sub = GI->GetSubsystem<UMordecaiPauseMenuSubsystem>())
