@@ -170,6 +170,13 @@ def _infra(message, code, response=None):
     return BridgeError(message, kind="infra", response=response, code=code)
 
 
+def report_cli_error(error, prefix="[Agent-Bridge]", stream=None):
+    """Print one concise BridgeError and return its documented process exit code."""
+    stream = sys.stderr if stream is None else stream
+    print(f"{prefix} {error.kind.upper()} ERROR: {error}", file=stream, flush=True)
+    return EXIT_GAMEPLAY if error.kind == "gameplay" else EXIT_INFRA
+
+
 # ---------------------------------------------------------------------------
 # Transcript (<run_dir>/bridge.jsonl)
 # ---------------------------------------------------------------------------

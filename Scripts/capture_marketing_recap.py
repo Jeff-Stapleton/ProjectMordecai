@@ -522,9 +522,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     selected = ("us090", "us096") if args.feature == "all" else (args.feature,)
     results = {}
-    for feature in selected:
-        results[feature] = capture_feature(
-            os.path.join(os.path.abspath(args.output_root), feature), feature)
+    try:
+        for feature in selected:
+            results[feature] = capture_feature(
+                os.path.join(os.path.abspath(args.output_root), feature), feature)
+    except ab.BridgeError as error:
+        return ab.report_cli_error(error, prefix="[Marketing]")
     print(json.dumps(results, indent=2))
     return 0
 

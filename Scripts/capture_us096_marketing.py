@@ -370,7 +370,10 @@ def main(argv=None):
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--seconds", type=float, default=6.5)
     args = parser.parse_args(argv)
-    result = capture(args.output_dir, args.seconds)
+    try:
+        result = capture(args.output_dir, args.seconds)
+    except ab.BridgeError as error:
+        return ab.report_cli_error(error, prefix="[Marketing]")
     print(json.dumps(result, indent=2))
     return 0
 

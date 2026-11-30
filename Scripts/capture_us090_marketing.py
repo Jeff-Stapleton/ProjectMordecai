@@ -436,7 +436,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.max_seconds < MIN_CLIP_SECONDS or args.max_seconds > 20.0:
         parser.error("--max-seconds must be between 5 and 20")
-    result = capture(args.output_dir, args.max_seconds)
+    try:
+        result = capture(args.output_dir, args.max_seconds)
+    except ab.BridgeError as error:
+        return ab.report_cli_error(error, prefix="[Marketing]")
     print(json.dumps(result, indent=2))
     return 0
 
