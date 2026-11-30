@@ -875,19 +875,10 @@ class TestUs001Plan(unittest.TestCase):
         self.assertEqual(error, 0)
         sleep.assert_called_once_with(us001.FACING_CURSOR_POLL_S)
 
-    def test_harness_opts_into_dpi_awareness_before_the_playtest(self):
-        events = []
-        with mock.patch.object(
-                us001.pb, "make_dpi_aware",
-                side_effect=lambda: events.append("dpi") or "per-monitor"), \
-                mock.patch.object(
-                    us001.kit, "log",
-                    side_effect=lambda *_args, **_kwargs: events.append("log")), \
-                mock.patch.object(
-                    us001.kit, "main",
-                    side_effect=lambda *_args, **_kwargs: events.append("main") or 0):
+    def test_harness_delegates_to_the_shared_dpi_aware_playtest_runner(self):
+        with mock.patch.object(us001.kit, "main", return_value=0) as shared_main:
             self.assertEqual(us001.main(["--plan"]), 0)
-        self.assertEqual(events, ["dpi", "log", "main"])
+        shared_main.assert_called_once_with(us001.Us001Run, ["--plan"])
 
     def test_physical_cursor_scales_viewport_coordinates_for_dpi_virtualized_client(self):
         self.assertEqual(

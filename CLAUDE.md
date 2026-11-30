@@ -314,6 +314,7 @@ py Scripts/playtest_boot.py --settle 10 --shots 5 --shot-interval 2.0
 - Use `--frontend` whenever the story touches the front end, menus, or playlists (how a player reaches a map).
 - Each run writes `Saved\Playtests\<YYYYmmdd-HHMMSS>-boot\`: `report.md`, `report.json`, `game.log`, `engine_loading.png` (the loading screen when it first shows) and `engine_01.png`, ... (saved by the game itself from its own viewport, via `-PlaytestCapture` / `UMordecaiPlaytestCaptureSubsystem`) and `shot_01.png`, ... (desktop capture of the game window)
 - `engine_NN.png` is the primary evidence: it works when the machine is locked or the window is covered, as it is on unattended runs. `shot_NN.png` is all black whenever the workstation is locked, so treat a black `shot_NN.png` with good `engine_NN.png` as expected. A missing or black `engine_NN.png` (`engine_screenshots` FAIL/WARN) means you have no visual evidence.
+- Every playtest/capture process initializes `Scripts/capture_dpi.py` before window-coordinate work and logs process awareness, monitor DPI/scale, viewport size and physical client size. Normal Tier 3/Tier 4 playtests may use 1280x720. Marketing launches carrying `-MordecaiMarketingCapture` must pass the shared 1920x1080 capture preflight; failure names the actual resolution, DPI scale and monitor and exits non-zero.
 
 **4. Look at the screenshots (MANDATORY):**
 - Read `report.md`, then open `engine_loading.png` and EVERY `engine_NN.png` (and any non-black `shot_NN.png`) with the Read tool.

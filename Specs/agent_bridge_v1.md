@@ -393,6 +393,15 @@ The bridge replies `{"ok":true,"cmd":"quit"}`, flushes every connection, release
 
 The client uses the standard library only, plus optional Pillow.
 
+Every CLI/library entry calls `Scripts/capture_dpi.py` before launch. The helper selects
+per-monitor-v2 awareness on Windows (with older API fallbacks), is idempotent, and is a no-op on
+other platforms. After a normal playtest launch, Agent Bridge logs process awareness, viewport and
+physical client dimensions, monitor DPI/scale, and monitor name; a playtest does not fail merely
+because it uses the normal 1280x720 viewport. A launch carrying `-MordecaiMarketingCapture` instead
+runs the shared capture preflight before returning from `Bridge.launch`: both its capture/viewport
+size and any discovered client size must be at least 1920x1080. Failure is infrastructure exit 2
+and names the actual resolution, DPI scale, and monitor.
+
 **Classes**
 - `BridgeError(Exception)` has `.kind` set to `"gameplay"` or `"infra"` and `.response` holding the raw response.
 - `BridgeConnection(port, host="127.0.0.1")` is one socket with `TCP_NODELAY`.

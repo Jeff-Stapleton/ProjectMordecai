@@ -70,6 +70,11 @@ Write every story's **Tests Required** and **Playtest** sections against this la
 - **Visible on screen:** concrete things the screenshots must show (widgets, actors, text) — specific enough that a wrong screen clearly fails
 - **Proof:** which tier/script/run proves each step; every input-driven step names the Tier 4 check in `Scripts/playtests/usXXX_<name>.py` that proves it (or `PENDING TIER 4 (bridge cannot drive: <reason>)`)
 - **Playable alone:** `YES`, or `NO — playable after US-XXX` for a paired story whose feature needs the other half
+- **Capture/DPI:** playtest entry points use the shared per-monitor-aware
+  `Scripts/capture_dpi.py` helper and log monitor DPI plus viewport/client size. Normal Tier 3/Tier
+  4 playtests may remain below 1920x1080; marketing capture (`-MordecaiMarketingCapture`) must
+  pass the shared 1920x1080 preflight, whose failure names the actual resolution, DPI scale, and
+  monitor
 
 ## 4. Playable Status Line Format
 

@@ -1054,7 +1054,12 @@ the OS cursor landed outside the game and aim stayed near yaw 135 instead of +Y/
 coordinate spaces on the same monitor: bridge `game.viewport_size` is real viewport pixels,
 while Win32 virtualizes `GetClientRect` for a DPI-unaware caller.
 
-**Fix:** Call `playtest_boot.make_dpi_aware()` in the harness before any Win32 window/cursor API.
+**Fix:** Every playtest and capture entry point calls the idempotent shared
+`Scripts/capture_dpi.py` helper before any Win32 window/cursor API. It selects per-monitor-v2
+awareness on Windows, falls back through older APIs, and is a no-op off Windows. Normal
+playtests log awareness, physical client/viewport size, monitor DPI/scale and monitor name but
+may remain 1280×720. Marketing launches (`-MordecaiMarketingCapture`) and packaged gallery
+captures run the shared preflight and fail non-zero below 1920×1080 with those actual metrics.
 Still scale viewport coordinates by `client_size / viewport_size` as a fallback for mismatched
 client sizes, warn when `viewport_size` is unavailable, and—when bridge `focus.cursor` is
 available—assert that Slate reports the intended viewport landing point. Do not infer success

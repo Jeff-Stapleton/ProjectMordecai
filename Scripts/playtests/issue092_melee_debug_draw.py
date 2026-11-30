@@ -24,6 +24,7 @@ if SCRIPTS_DIR not in sys.path:
 
 import playtest_boot as pb  # noqa: E402
 import playtest_kit as kit  # noqa: E402
+import capture_dpi  # noqa: E402
 from playtest_kit import Step  # noqa: E402
 
 STORY = "ISSUE-92"
@@ -377,12 +378,15 @@ def parse_args(argv=None):
 
 def main(argv=None):
     """Issue runs use ISSUE-N, so bypass only playtest_kit's US-NNN declaration-name lint."""
+    dpi = capture_dpi.make_dpi_aware()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
     args = parse_args(argv)
+    if not args.plan:
+        kit.log(f"Win32 harness DPI awareness: {dpi}", STORY)
     Issue092Run.PLAN = plan_for_mode(args.draw_off)
     if args.plan:
         try:
