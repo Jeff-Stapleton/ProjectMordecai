@@ -486,6 +486,8 @@ class TestUs001TodaysGame(PlaytestCase):
         self.assertIn("need > 700", checks["sprint_l3"]["detail"])
         self.assertNotIn(" -- ", checks["sprint_l3"]["detail"])
         self.assertIn("yaw 90", checks["facing_mouse_physical"]["detail"])
+        self.assertIn("focus.cursor landed at (1100, 360)",
+                      checks["facing_mouse_physical"]["detail"])
         self.assertIn("yaw 90.0", checks["movement_keeps_aim"]["detail"])
         self.assertIn("release preserved yaw -90", checks["facing_stick"]["detail"])
         self.assertIn("need > 100", checks["gamepad_move"]["detail"])
@@ -824,6 +826,68 @@ class TestUs001Failures(PlaytestCase):
 # Offline: the PLAN, the AC ids, the route
 # ---------------------------------------------------------------------------
 class TestUs001Plan(unittest.TestCase):
+    def test_physical_cursor_waits_for_slate_to_consume_the_win32_move(self):
+        run = object.__new__(us001.Us001Run)
+        run.bridge = mock.Mock()
+        run.bridge.state.side_effect = [
+            {"focus": {"valid": True, "cursor": [629, 391]}},
+            {"focus": {"valid": True, "cursor": [1100, 360]}},
+        ]
+        with mock.patch.object(us001.time, "sleep") as sleep:
+            cursor, error = run._wait_focus_cursor(1100, 360)
+        self.assertEqual(cursor, [1100, 360])
+        self.assertEqual(error, 0)
+        sleep.assert_called_once_with(us001.FACING_CURSOR_POLL_S)
+
+    def test_harness_opts_into_dpi_awareness_before_the_playtest(self):
+        events = []
+        with mock.patch.object(
+                us001.pb, "make_dpi_aware",
+                side_effect=lambda: events.append("dpi") or "per-monitor"), \
+                mock.patch.object(
+                    us001.kit, "log",
+                    side_effect=lambda *_args, **_kwargs: events.append("log")), \
+                mock.patch.object(
+                    us001.kit, "main",
+                    side_effect=lambda *_args, **_kwargs: events.append("main") or 0):
+            self.assertEqual(us001.main(["--plan"]), 0)
+        self.assertEqual(events, ["dpi", "log", "main"])
+
+    def test_physical_cursor_scales_viewport_coordinates_for_dpi_virtualized_client(self):
+        self.assertEqual(
+            us001.Win32PhysicalMouse.scale_viewport_point(
+                1100.0, 360.0,
+                client_size=(853, 480),
+                viewport_size=(1280, 720),
+            ),
+            (733, 240),
+        )
+
+    def test_physical_mouse_factory_wires_viewport_scaling_into_the_win32_driver(self):
+        run = object.__new__(us001.Us001Run)
+        run.bridge = mock.Mock(pid=123)
+        run.bridge.state.return_value = {
+            "game": {"valid": True, "viewport_size": [1280, 720]},
+        }
+        run.warnings = []
+        with mock.patch.object(us001, "Win32PhysicalMouse", return_value=object()) as driver:
+            run._physical_mouse()
+        driver.assert_called_once_with(123, viewport_size=(1280, 720))
+        self.assertEqual(run.warnings, [])
+
+    def test_physical_mouse_factory_warns_when_viewport_size_is_missing(self):
+        run = object.__new__(us001.Us001Run)
+        run.bridge = mock.Mock(pid=123)
+        run.bridge.state.return_value = {"game": {"valid": True}}
+        run.warnings = []
+        run.log = mock.Mock()
+        with mock.patch.object(us001, "Win32PhysicalMouse", return_value=object()) as driver:
+            run._physical_mouse()
+        driver.assert_called_once_with(123, viewport_size=None)
+        self.assertEqual(len(run.warnings), 1)
+        self.assertIn("viewport_size is missing", run.warnings[0])
+        run.log.assert_called_once()
+
     def test_physical_cursor_retries_a_transient_winerror_zero_failure(self):
         class Call:
             def __init__(self, values):

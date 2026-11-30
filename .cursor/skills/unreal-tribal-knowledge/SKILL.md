@@ -544,8 +544,9 @@ in the packaged gallery; do not infer High Contrast from a Diorama pass.
 3. `RegisterUIActionBinding(FBindUIActionArgs(FUIActionTag::ConvertChecked(Tag), /*bDisplayInActionBar*/ false, Delegate))` **once, in `NativeOnInitialized`**. This is Lyra's `LyraHUDLayout` pattern.
    - The handles live as long as the pooled widget object. `UCommonUserWidget::OnWidgetRebuilt` re-attaches them on every reopen; `NativeDestruct` only detaches them.
    - Registering again in `NativeConstruct` is a duplicate: `TryCreate` refuses the same action, event, widget and user, with an Error log. The engine's back handler registers in `NativeConstruct` and unregisters in `NativeDestruct` instead. Use one pattern, never both.
-4. **A close key that also opens the menu through Enhanced Input (I) needs two bindings on its tag:** one `IE_Pressed` binding that arms the close, and one `IE_Released` binding (`KeyEvent = IE_Released`) that closes only if armed. Reset the arm in `NativeOnActivated` and `NativeOnDeactivated`. `TryCreate`'s duplicate check includes the input event, so both bindings can coexist.
-   - **Closing on the press** consumes the press. The OS repeats of a held key then reach the game once the menu is gone, as `IE_Repeat` in Game mode. `UPlayerInput` treats the first repeat after the menu's `FlushPressedKeys` as a press, and the action's `Started` reopens the menu about 0.5 s later. Found by the review of US-095. Escape has this through the engine's back action.
+4. **A close key that also acts in gameplay needs two bindings on its tag:** one `IE_Pressed` binding that arms the close, and one `IE_Released` binding (`KeyEvent = IE_Released`) that closes only if armed. Reset separate arm flags for I, Escape/Start and B in `NativeOnActivated` and `NativeOnDeactivated`; a lost key-up for one action must not let another action's release close the menu. `TryCreate`'s duplicate check includes the input event, so both bindings can coexist.
+   - **Closing on the press** consumes only that press. Device repeats of a held key then reach the game once the menu is gone, as `IE_Repeat` in Game mode. `UPlayerInput` treats the first repeat after the menu's `FlushPressedKeys` as a fresh press. Escape/Start can reopen the menu; gamepad B can fire Dodge (its XInput repeat starts after about 0.2 s).
+   - The engine's default back handler is registered in `UCommonActivatableWidget::NativeConstruct` and closes on press. Register the consuming Escape and B arm bindings in `NativeOnInitialized`, which runs earlier, so the router reaches them first and the engine handler never sees that press. A release-only B binding is too late: the widget has already deactivated and detached it.
    - **Closing on any key-up** would close the menu on the key-up of the press that opened it.
 
 **Testing:**
@@ -555,7 +556,7 @@ in the packaged gallery; do not infer High Contrast from a Diorama pass.
 - The widget exposes the exact args it registers (`MakeUIActionBindingArgs`) and, for Tier 2, the registered names (`GetUIActionBindingNames`, read by `verify_pie_pause_menu.py` against PIE's live router).
 - Acceptance still needs the Tier 4 key presses (`us069_pause_menu.py` `shoulder_switches_tab`, `shoulder_rb_switches_tab`, `i_closes`).
 
-**Known limit (Escape only):** holding Escape for more than about 0.5 s after the press that closed the menu probably reopens it, for the reason in item 4. This comes from reading the code and two reviewers' traces; it was not reproduced. The back action closes on the press and is engine code. I does not have the problem since its close moved to the key-up.
+**Issue #178 fix:** I, Escape/Start and B now arm on press and close on their own release. The Tier 4 held-close checks keep each key down through its repeat delay and then watch one second for a reopen, Dodge tag, stamina spend or movement burst. The RED run on package `712e441e` proved the former B release-only binding leaked into Dodge: stamina fell from 100 to a sampled minimum of 85.75 and the pawn moved 500.1 cm while the menu stayed closed.
 
 ### CommonUI pools activatable widgets: a reopened menu is the same instance, and its content was unbound by NativeDestruct (issue #28, US-094)
 
@@ -1046,6 +1047,23 @@ UMG reticle while CommonInput reports MouseAndKeyboard, hide it for Gamepad, and
 cursor every local-player tick. Reject projected points within the capsule radius to prevent
 near-centre jitter. Acceptance must use Win32 `SetCursorPos`/`SendInput`; the bridge's virtual Slate
 cursor remains useful for other playtests but cannot prove this physical-mouse contract.
+
+### A Win32 playtest harness must opt into DPI awareness before mapping viewport coordinates (issue #178)
+
+**Problem:** US-001 asked the Python harness to move the physical cursor to viewport pixel
+`(1100, 360)` in a 1280×720 packaged game. On a 150% display, the DPI-unaware harness saw
+`GetClientRect` as 853×480 and passed the unscaled viewport coordinate to `ClientToScreen`, so
+the OS cursor landed outside the game and aim stayed near yaw 135 instead of +Y/yaw 90.
+
+**Root cause:** DPI awareness is per process. The game and the Python harness can see different
+coordinate spaces on the same monitor: bridge `game.viewport_size` is real viewport pixels,
+while Win32 virtualizes `GetClientRect` for a DPI-unaware caller.
+
+**Fix:** Call `playtest_boot.make_dpi_aware()` in the harness before any Win32 window/cursor API.
+Still scale viewport coordinates by `client_size / viewport_size` as a fallback for mismatched
+client sizes, warn when `viewport_size` is unavailable, and—when bridge `focus.cursor` is
+available—assert that Slate reports the intended viewport landing point. Do not infer success
+only from `SetCursorPos` returning nonzero.
 
 ### The `mcp` Python SDK 2.x moved FastMCP: `mcp.server.fastmcp` raises ModuleNotFoundError
 

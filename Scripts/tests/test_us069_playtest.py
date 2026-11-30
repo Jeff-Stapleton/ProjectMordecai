@@ -53,11 +53,11 @@ class PauseMenuWorld(fb.FakeWorld):
     """FakeWorld plus the pause menu's tab contents and its gamepad bindings.
 
     Defaults model the US-093 game: Character, Skills and Feats have their real content,
-    Settings shows the placeholder, B (Gamepad_FaceButton_Right) closes the menu (CommonUI
-    DefaultBack), Start
-    (Gamepad_Special_Right) toggles it, and since US-095 LB/RB select the previous/next tab
-    (wrapping) and I closes the menu (CommonUI UI action bindings) on the key-up of an I press
-    made in the open menu.  shoulder_steps maps a shoulder key to the tab step it makes
+    Settings shows the placeholder, B (Gamepad_FaceButton_Right), Escape and Start
+    (Gamepad_Special_Right) close the menu on release, and since US-095 LB/RB select the
+    previous/next tab (wrapping) and I closes the menu (CommonUI UI action bindings) on the
+    key-up of an I press made in the open menu. shoulder_steps maps a shoulder key to the tab step
+    it makes
     (NO_SHOULDERS = the game before US-095); i_closes_menu=False is the game before US-095;
     i_close_on="press" closes on the I press instead (the first US-095 build, whose held-I
     repeats would reopen the menu; the fake models no repeats, so a held I simply leaves the
@@ -67,6 +67,7 @@ class PauseMenuWorld(fb.FakeWorld):
     def __init__(self, *, character_sheet=True, skills_tab=True, feats_tab=True,
                  shoulder_steps=SHOULDERS, gamepad_back_closes=True, start_toggles=True,
                  menu_blocks_input=True, i_close_on="release",
+                 held_close_reopens=(), held_close_dodges=(),
                  lowercase_attribute_codes=False, resource_line_count=4,
                  attribute_missing_value=False, attribute_missing_modifier=False,
                  attribute_clipped=False, **kwargs):
@@ -78,6 +79,13 @@ class PauseMenuWorld(fb.FakeWorld):
         self.shoulder_steps = dict(shoulder_steps)
         self.i_close_on = i_close_on
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
+        self.held_close_reopens = set(held_close_reopens)
+        self.held_close_dodges = set(held_close_dodges)
+        self.held_close_pressed_at = {}
+        self.stamina = 100.0
+        self.dodge_until = 0.0
         self.gamepad_back_closes = gamepad_back_closes
         self.start_toggles = start_toggles
         self.menu_blocks_input = menu_blocks_input
@@ -94,10 +102,14 @@ class PauseMenuWorld(fb.FakeWorld):
 
     def open_menu(self, tab="character"):
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
         super().open_menu(tab)
 
     def close_menu(self):
         self.i_close_armed = False
+        self.pause_close_armed = False
+        self.back_close_armed = False
         super().close_menu()
 
     def _log_ups(self, before):
@@ -105,19 +117,39 @@ class PauseMenuWorld(fb.FakeWorld):
         super()._log_ups(before)
         if "I" in released and self.i_close_armed and self.menu_open:
             self.close_menu()
+        if (set(released) & {"Escape", "Gamepad_Special_Right"}
+                and self.pause_close_armed and self.menu_open):
+            self.close_menu()
+        if ("Gamepad_FaceButton_Right" in released and self.back_close_armed
+                and self.menu_open):
+            self.close_menu()
+        for key in released:
+            if key in self.held_close_reopens and not self.menu_open:
+                self.open_menu(self.last_tab or "character")
+            pressed_at = self.held_close_pressed_at.pop(key, None)
+            if (key in self.held_close_dodges and not self.menu_open
+                    and pressed_at is not None and self.real_time() - pressed_at >= 0.2):
+                self.dodge_until = self.real_time() + 0.3
+                self.stamina -= 20.0
+                self.pos[0] -= 400.0
 
     def _on_key_pressed(self, key):
         if not self.ready:
             return
+        if self.menu_open and key in self.held_close_dodges:
+            self.held_close_pressed_at[key] = self.real_time()
         if self.menu_open:
             if key == "I" and self.i_closes_menu and self.i_close_on == "release":
                 self.i_close_armed = True
                 return
             if key == "Gamepad_FaceButton_Right" and self.gamepad_back_closes:
-                self.close_menu()
+                self.back_close_armed = True
                 return
             if key == "Gamepad_Special_Right" and self.start_toggles:
-                self.close_menu()
+                self.pause_close_armed = True
+                return
+            if key == "Escape" and self.escape_closes_menu:
+                self.pause_close_armed = True
                 return
             if key in self.shoulder_steps:
                 i = TAB_IDS.index(self.active_tab)
@@ -132,6 +164,14 @@ class PauseMenuWorld(fb.FakeWorld):
             self.open_menu(self.last_tab or "character")
             return
         super()._on_key_pressed(key)
+
+    def _s_player(self):
+        out = super()._s_player()
+        if out.get("valid") is True:
+            out["attributes"]["stamina"] = self.stamina
+            if self.real_time() < self.dodge_until:
+                out["tags"].append("Mordecai.State.Dodging")
+        return out
 
     def _content(self):
         tab = self.active_tab
@@ -286,6 +326,11 @@ class PlaytestCase(unittest.TestCase):
 CONTENT_CHECKS = ["character_tab_content", "skills_tab_content", "click_magic_category",
                   "feats_tab_content"]
 US095_CHECKS = ["shoulder_switches_tab", "shoulder_rb_switches_tab", "i_closes"]
+ISSUE178_CHECKS = [
+    "escape_held_close_stays_closed",
+    "gamepad_b_held_close_stays_closed",
+    "gamepad_start_held_close_stays_closed",
+]
 
 
 class TestUs069CurrentGame(PlaytestCase):
@@ -307,9 +352,12 @@ class TestUs069CurrentGame(PlaytestCase):
                      "settings_placeholder", "shoulder_switches_tab", "shoulder_rb_switches_tab",
                      "escape_closes", "reopen_restores_tab",
                      "gamepad_back_closes", "start_button_opens", "escape_closes_again",
-                     "i_opens_inventory", "i_closes", "i_held_closes_on_key_up"):
+                     "i_opens_inventory", "i_closes", "i_held_closes_on_key_up",
+                     *ISSUE178_CHECKS):
             self.assertEqual(checks[name]["status"], "PASS", f"{name}: {checks[name]['detail']}")
         self.assertIn("still closed", checks["i_held_closes_on_key_up"]["detail"])
+        for name in ISSUE178_CHECKS:
+            self.assertIn("stayed closed", checks[name]["detail"])
         self.assertIn(fb.MOVEMENT_TEST_MAP, checks["map"]["detail"])
         # The '[I] Inventory' hint is on screen with no pickup in the world
         self.assertEqual(world.world_pickups, [])
@@ -503,6 +551,43 @@ class TestUs069BeforeUs095(PlaytestCase):
         self.assertFalse(world.menu_open)
         self.assertNotIn("I", world._held_union(), "the held I must be released")
 
+    def test_each_held_close_reopen_is_caught_and_cleanup_isolates_the_next_check(self):
+        cases = {
+            "Escape": "escape_held_close_stays_closed",
+            "Gamepad_FaceButton_Right": "gamepad_b_held_close_stays_closed",
+            "Gamepad_Special_Right": "gamepad_start_held_close_stays_closed",
+        }
+        for key, failed_check in cases.items():
+            with self.subTest(key=key):
+                world, server = self.serve(held_close_reopens=(key,))
+                code, rep = self.play(server)
+                self.assertEqual(code, 1)
+                checks = self.by_name(rep)
+                self.assertEqual(checks[failed_check]["status"], "FAIL")
+                self.assertIn("menu did not close", checks[failed_check]["detail"])
+                self.assertEqual(
+                    [name for name in ISSUE178_CHECKS if checks[name]["status"] == "FAIL"],
+                    [failed_check],
+                )
+                self.assertFalse(world.menu_open, "cleanup must leave the next check isolated")
+
+    def test_gamepad_b_dodge_leak_is_caught_even_when_the_menu_stays_closed(self):
+        world, server = self.serve(held_close_dodges=("Gamepad_FaceButton_Right",))
+        code, rep = self.play(server)
+        self.assertEqual(code, 1)
+        checks = self.by_name(rep)
+        leaked = checks["gamepad_b_held_close_stays_closed"]
+        self.assertEqual(leaked["status"], "FAIL")
+        self.assertIn("leaked into gameplay", leaked["detail"])
+        self.assertIn("stamina 100 -> minimum 80", leaked["detail"])
+        self.assertIn("max movement 400.0 cm", leaked["detail"])
+        self.assertEqual(
+            [name for name in ISSUE178_CHECKS if checks[name]["status"] == "FAIL"],
+            ["gamepad_b_held_close_stays_closed"],
+        )
+        self.assertFalse(world.menu_open)
+        self.assertEqual(world.stamina, 80.0)
+
     def test_rb_alone_wraps_from_the_last_tab_to_the_first(self):
         _, server = self.serve(shoulder_steps={"Gamepad_RightShoulder": 1})
         code, rep = self.play(server)
@@ -604,10 +689,13 @@ class TestUs069Plan(unittest.TestCase):
                 story, ac_id = kit.split_ac(ac, "US-069")
                 self.assertIn(ac_id, self.story_ac_ids(story), f"{step.check}: {ac}")
         names = [s.check for s in us069.PLAN]
-        self.assertEqual(len(names), 23)
+        self.assertEqual(len(names), 26)
         self.assertEqual(names.index("shoulder_rb_switches_tab"),
                          names.index("shoulder_switches_tab") + 1)
-        self.assertEqual(names[-3:], ["i_closes", "i_held_closes_on_key_up", "final_close"])
+        self.assertEqual(
+            names[-5:],
+            ["i_held_closes_on_key_up", *ISSUE178_CHECKS, "final_close"],
+        )
         known = {s.check for s in us069.PLAN if s.known_issue}
         self.assertEqual(known, set())
         run = us069.Us069Run(us069.parse_args([]))

@@ -79,6 +79,7 @@ if SCRIPTS_DIR not in sys.path:  # sys.path[0] is Scripts/playtests
     sys.path.insert(0, SCRIPTS_DIR)
 
 import agent_bridge as ab  # noqa: E402
+import playtest_boot as pb  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 from playtest_kit import Step  # noqa: E402
 
@@ -137,6 +138,8 @@ JUMP_KEY = "SpaceBar"
 JUMP_TIMEOUT_S = 1.0
 FACING_MOUSE = (1100.0, 360.0)              # right of the player (screen right = +Y): yaw 90
 FACING_MOUSE_YAW = 90.0
+FACING_CURSOR_TOL = 5.0
+FACING_CURSOR_POLL_S = 0.05
 FACING_STICK = {"Gamepad_RightX": -1.0}     # stick left = -Y: yaw -90
 FACING_STICK_YAW = -90.0
 FACING_TOL = 30.0
@@ -184,12 +187,27 @@ class Win32PhysicalMouse:
     real-input path.
     """
 
-    def __init__(self, pid, fallback_move=None, fallback_click=None, prefer_physical=False):
+    def __init__(self, pid, fallback_move=None, fallback_click=None, prefer_physical=False,
+                 viewport_size=None):
         self.pid = int(pid or 0)
         self.fallback_move = fallback_move
         self.fallback_click = fallback_click
         self.prefer_physical = bool(prefer_physical)
+        self.viewport_size = viewport_size
         self.is_physical = fallback_move is None and fallback_click is None
+
+    @staticmethod
+    def scale_viewport_point(x, y, client_size, viewport_size):
+        """Map game-viewport coordinates into Win32's potentially DPI-virtualized client."""
+        client_w, client_h = client_size
+        viewport_w, viewport_h = viewport_size
+        if min(client_w, client_h, viewport_w, viewport_h) <= 0:
+            raise RuntimeError(
+                f"invalid client {client_size} or viewport {viewport_size} size")
+        return (
+            int(round(float(x) * client_w / viewport_w)),
+            int(round(float(y) * client_h / viewport_h)),
+        )
 
     def _game_window(self):
         if sys.platform != "win32":
@@ -218,7 +236,18 @@ class Win32PhysicalMouse:
 
         user32 = ctypes.windll.user32
         hwnd = self._game_window()
-        point = wintypes.POINT(int(x), int(y))
+        win32_x, win32_y = int(x), int(y)
+        if self.viewport_size:
+            client_rect = wintypes.RECT()
+            if not user32.GetClientRect(hwnd, ctypes.byref(client_rect)):
+                raise ctypes.WinError()
+            win32_x, win32_y = self.scale_viewport_point(
+                x, y,
+                (client_rect.right - client_rect.left,
+                 client_rect.bottom - client_rect.top),
+                self.viewport_size,
+            )
+        point = wintypes.POINT(win32_x, win32_y)
         if not user32.ClientToScreen(hwnd, ctypes.byref(point)):
             raise ctypes.WinError()
         user32.ShowWindow(hwnd, 5)
@@ -249,6 +278,8 @@ class Win32PhysicalMouse:
                 }
             raise RuntimeError(reason)
         return {"physical": True, "hwnd": int(hwnd), "client": [x, y],
+                "win32_client": [win32_x, win32_y],
+                "viewport_size": list(self.viewport_size) if self.viewport_size else None,
                 "screen": [point.x, point.y], "foreground": foreground_ok}
 
     def click_left(self, x, y):
@@ -343,6 +374,7 @@ PLAN = (
     Step("facing_mouse_physical", f"Win32 SetCursorPos to client ({FACING_MOUSE[0]:g}, "
          f"{FACING_MOUSE[1]:g}) when the interactive desktop permits it, otherwise the "
          f"bridge's Slate-routed real-input mouse fallback (right of the player, +Y) -> "
+         f"when focus.cursor is available it lands within {FACING_CURSOR_TOL:g} viewport pixels; "
          f"wait_until player.rotation yaw {FACING_MOUSE_YAW:g} (+-{FACING_TOL:g}) within "
          f"{FACING_TIMEOUT_S:g}s", proves=("AC-2.1.2",)),
     Step("single_cursor_mouse", "after physical mouse movement -> focus.input_type is "
@@ -949,7 +981,34 @@ class Us001Run(kit.PlaytestRun):
     def _physical_mouse(self):
         # Acceptance requires the physical Win32 input route. A locked or disconnected input
         # desktop makes SetCursorPos fail and therefore fails facing_mouse_physical.
-        return Win32PhysicalMouse(self.bridge.pid)
+        game = _section(self.bridge.state(["game"]), "game")
+        viewport = game.get("viewport_size")
+        viewport_size = tuple(viewport[:2]) if isinstance(viewport, list) and len(viewport) >= 2 else None
+        if viewport_size is None:
+            warning = ("game.viewport_size is missing; physical mouse coordinates cannot be "
+                       "scaled against a DPI-virtualized Win32 client")
+            if warning not in self.warnings:
+                self.warnings.append(warning)
+                self.log(f"WARN {warning}")
+        return Win32PhysicalMouse(self.bridge.pid, viewport_size=viewport_size)
+
+    def _wait_focus_cursor(self, x, y):
+        """Wait for Slate to consume the asynchronous Win32 mouse-move message."""
+        deadline = time.monotonic() + FACING_TIMEOUT_S
+        cursor = None
+        cursor_error = None
+        while True:
+            focus = _section(self.bridge.state(["focus"]), "focus")
+            candidate = focus.get("cursor")
+            if (isinstance(candidate, list) and len(candidate) >= 2
+                    and all(isinstance(v, (int, float)) for v in candidate[:2])):
+                cursor = list(candidate[:2])
+                cursor_error = math.hypot(float(cursor[0]) - x, float(cursor[1]) - y)
+                if cursor_error <= FACING_CURSOR_TOL:
+                    return cursor, cursor_error
+            if time.monotonic() >= deadline:
+                return cursor, cursor_error
+            time.sleep(FACING_CURSOR_POLL_S)
 
     def step_facing(self):
         def mouse():
@@ -957,9 +1016,22 @@ class Us001Run(kit.PlaytestRun):
             r = self._physical_mouse().move_client(x, y)
             route = ("physical OS cursor" if r.get("physical") else
                      "Slate-routed bridge mouse (physical desktop unavailable)")
+            cursor, cursor_error = self._wait_focus_cursor(x, y)
+            if cursor is not None:
+                r["focus_cursor"] = cursor
+                r["focus_cursor_error"] = cursor_error
+                if cursor_error > FACING_CURSOR_TOL:
+                    return ("FAIL", f"{route} targeted game client ({x:g}, {y:g}), but "
+                            f"focus.cursor landed at ({float(cursor[0]):g}, "
+                            f"{float(cursor[1]):g}), {cursor_error:.1f} viewport pixels away "
+                            f"(max {FACING_CURSOR_TOL:g})", r)
+                cursor_detail = (f"; focus.cursor landed at ({float(cursor[0]):g}, "
+                                 f"{float(cursor[1]):g})")
+            else:
+                cursor_detail = "; focus.cursor unavailable"
             return self._wait_yaw(
                 FACING_MOUSE_YAW,
-                f"{route} moved to game client ({x:g}, {y:g})",
+                f"{route} moved to game client ({x:g}, {y:g}){cursor_detail}",
                 r)
 
         mouse_ok, _ = self.attempt("facing_mouse_physical", mouse)
@@ -1206,6 +1278,8 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    dpi = pb.make_dpi_aware()
+    kit.log(f"Win32 harness DPI awareness: {dpi}", STORY)
     return kit.main(Us001Run, argv)
 
 

@@ -29,7 +29,7 @@
 | Use Item B | Items | D-pad Left — not yet bound | 2 — not yet bound | Not yet bound: no code maps item-use inputs. Design intent: quickslot item use. |
 | Use Item C | Items | D-pad Up — not yet bound | 3 — not yet bound | Not yet bound: no code maps item-use inputs; D-pad Up is used by Use Skill D. Design intent: quickslot item use. |
 | Use Item D | Items | D-pad Right — not yet bound | 4 — not yet bound | Not yet bound: no code maps item-use inputs. Design intent: quickslot item use. |
-| Pause / Menu | System | Start/Menu | Esc | Inventory, character sheet, settings. |
+| Pause / Menu | System | Start/Menu; B backs out while open | Esc | Opens with Start/Esc. In the open menu Start, Esc and B are consumed from press through release and close on key-up, so a held close cannot repeat into gameplay (B also remains Dodge in game). |
 | Inventory (Toggle) | System | — | I | Opens the pause menu on the Inventory tab; I in the open menu closes it. Closes on key-up (a held I closes on release), and the key-up of the press that opened the menu is ignored. No gamepad binding (use Start/Menu). Source: US-095. |
 | Previous / Next Menu Tab | System (Menu) | LB / RB | — (click tab headers) | Pause menu open only; wraps at either end. No keyboard key bound. In game LB/RB use skills; the open menu blocks game input. Source: US-095. |
 | Map / Objective | System | View/Select — not yet bound | M — not yet bound | Not yet bound: no code maps a Map input. Design intent: Metroidvania navigation support. |
