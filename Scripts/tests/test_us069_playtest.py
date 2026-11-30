@@ -38,6 +38,13 @@ def load_playtest():
 
 
 us069 = load_playtest()
+# Exercise one representative case in each full fake-world run; the static test below locks the
+# shipped 6x5 matrix, and the actual Tier 4 script process retains all 30 real timing cases.
+REAL_I_REPRESS_HOLDS_S = us069.I_REPRESS_HOLDS_S
+REAL_I_REPRESS_GAPS_S = us069.I_REPRESS_GAPS_S
+us069.I_REPRESS_HOLDS_S = (0.001,)
+us069.I_REPRESS_GAPS_S = (0.0,)
+us069.I_REPRESS_TIMEOUT_S = 0.02
 
 
 def read_jsonl(path):
@@ -61,12 +68,13 @@ class PauseMenuWorld(fb.FakeWorld):
     (NO_SHOULDERS = the game before US-095); i_closes_menu=False is the game before US-095;
     i_close_on="press" closes on the I press instead (the first US-095 build, whose held-I
     repeats would reopen the menu; the fake models no repeats, so a held I simply leaves the
-    menu closed during the hold).
+    menu closed during the hold). lose_next_i_press_after_close_number models issue #185.
     """
 
     def __init__(self, *, character_sheet=True, skills_tab=True, feats_tab=True,
                  shoulder_steps=SHOULDERS, gamepad_back_closes=True, start_toggles=True,
                  menu_blocks_input=True, i_close_on="release",
+                 lose_next_i_press_after_close_number=None,
                  held_close_reopens=(), held_close_dodges=(), held_close_early=(),
                  lowercase_attribute_codes=False, resource_line_count=4,
                  attribute_missing_value=False, attribute_missing_modifier=False,
@@ -79,6 +87,9 @@ class PauseMenuWorld(fb.FakeWorld):
         self.shoulder_steps = dict(shoulder_steps)
         self.i_close_on = i_close_on
         self.i_close_armed = False
+        self.i_close_count = 0
+        self.lose_next_i_press_after_close_number = lose_next_i_press_after_close_number
+        self.drop_next_i_press = False
         self.pause_close_armed = False
         self.back_close_armed = False
         self.held_close_reopens = set(held_close_reopens)
@@ -118,6 +129,9 @@ class PauseMenuWorld(fb.FakeWorld):
         super()._log_ups(before)
         if "I" in released and self.i_close_armed and self.menu_open:
             self.close_menu()
+            self.i_close_count += 1
+            if self.i_close_count == self.lose_next_i_press_after_close_number:
+                self.drop_next_i_press = True
         if (set(released) & {"Escape", "Gamepad_Special_Right"}
                 and self.pause_close_armed and self.menu_open):
             self.close_menu()
@@ -136,6 +150,9 @@ class PauseMenuWorld(fb.FakeWorld):
 
     def _on_key_pressed(self, key):
         if not self.ready:
+            return
+        if not self.menu_open and key == "I" and self.drop_next_i_press:
+            self.drop_next_i_press = False
             return
         if self.menu_open and key in self.held_close_dodges:
             self.held_close_pressed_at[key] = self.real_time()
@@ -357,9 +374,11 @@ class TestUs069CurrentGame(PlaytestCase):
                      "escape_closes", "reopen_restores_tab",
                      "gamepad_back_closes", "start_button_opens", "escape_closes_again",
                      "i_opens_inventory", "i_closes", "i_held_closes_on_key_up",
+                     "i_release_next_press_trials",
                      *ISSUE178_CHECKS):
             self.assertEqual(checks[name]["status"], "PASS", f"{name}: {checks[name]['detail']}")
         self.assertIn("still closed", checks["i_held_closes_on_key_up"]["detail"])
+        self.assertIn("0/1 failures", checks["i_release_next_press_trials"]["detail"])
         for name in ISSUE178_CHECKS:
             self.assertIn("stayed closed", checks[name]["detail"])
         self.assertIn(fb.MOVEMENT_TEST_MAP, checks["map"]["detail"])
@@ -433,11 +452,12 @@ class TestUs069CurrentGame(PlaytestCase):
         for k in ("Escape", "W", "Q", "Gamepad_LeftShoulder", "Gamepad_RightShoulder",
                   "Gamepad_FaceButton_Right", "Gamepad_Special_Right", "I"):
             self.assertIn(k, keys)
-        # i_opens_inventory and i_closes tap; i_held_closes_on_key_up taps, presses, releases
-        self.assertEqual(keys.count("I"), 5)
+        # Existing I checks use five commands; the representative issue-185 trial uses six more.
+        self.assertEqual(keys.count("I"), 11)
         actions = [r.get("action") for r in server.received
                    if r.get("cmd") == "key" and r.get("key") == "I"]
-        self.assertEqual(actions, ["tap", "tap", "tap", "press", "release"])
+        self.assertEqual(actions[:5], ["tap", "tap", "tap", "press", "release"])
+        self.assertEqual(actions[5:], ["tap", "press", "release", "press", "release", "tap"])
         self.assertFalse([r for r in server.received if r.get("route") == "viewport"])
         self.assertFalse([r for r in server.received if r.get("unsafe")])
         self.assertEqual(len([r for r in server.received if r.get("cmd") == "click"]), 4)
@@ -554,6 +574,18 @@ class TestUs069BeforeUs095(PlaytestCase):
         self.assertIn("i_held_closes_on_key_up", rep["new_failures"])
         self.assertFalse(world.menu_open)
         self.assertNotIn("I", world._held_union(), "the held I must be released")
+
+    def test_lost_next_i_press_after_held_close_fails_issue185_guard(self):
+        # i_closes and i_held_closes_on_key_up are closes 1 and 2. Lose the very next
+        # press after the first issue-185 matrix close (close 3), inside the new check.
+        world, server = self.serve(lose_next_i_press_after_close_number=3)
+        code, rep = self.play(server)
+        self.assertEqual(code, 1)
+        check = self.by_name(rep)["i_release_next_press_trials"]
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("very next I press did not open Inventory", check["detail"])
+        self.assertIn("i_release_next_press_trials", rep["new_failures"])
+        self.assertNotIn("I", world._held_union(), "failure recovery must release I")
 
     def test_each_held_close_reopen_is_caught_and_cleanup_isolates_the_next_check(self):
         cases = {
@@ -702,12 +734,13 @@ class TestUs069Plan(unittest.TestCase):
                 story, ac_id = kit.split_ac(ac, "US-069")
                 self.assertIn(ac_id, self.story_ac_ids(story), f"{step.check}: {ac}")
         names = [s.check for s in us069.PLAN]
-        self.assertEqual(len(names), 26)
+        self.assertEqual(len(names), 27)
         self.assertEqual(names.index("shoulder_rb_switches_tab"),
                          names.index("shoulder_switches_tab") + 1)
         self.assertEqual(
-            names[-5:],
-            ["i_held_closes_on_key_up", *ISSUE178_CHECKS, "final_close"],
+            names[-6:],
+            ["i_held_closes_on_key_up", "i_release_next_press_trials",
+             *ISSUE178_CHECKS, "final_close"],
         )
         known = {s.check for s in us069.PLAN if s.known_issue}
         self.assertEqual(known, set())
@@ -719,6 +752,13 @@ class TestUs069Plan(unittest.TestCase):
             self.assertEqual(run.plan_step(check).proves, ("US-095:AC-095.2",), check)
         for check in ("shoulder_switches_tab", "shoulder_rb_switches_tab"):
             self.assertEqual(run.plan_step(check).proves, ("AC-069.4", "US-095:AC-095.4"))
+
+    def test_issue185_matrix_is_30_varied_trials(self):
+        self.assertEqual(REAL_I_REPRESS_HOLDS_S, (0.03, 0.10, 0.49, 0.51, 0.75, 1.20))
+        self.assertEqual(REAL_I_REPRESS_GAPS_S, (0.0, 0.005, 0.016, 0.05, 0.10))
+        self.assertEqual(len(REAL_I_REPRESS_HOLDS_S) * len(REAL_I_REPRESS_GAPS_S), 30)
+        self.assertEqual(us069.I_REPRESS_FOCUS, ("none", "before", "during"))
+        self.assertIn("30 varied trials", us069.PLAN[-5].does)
 
     def test_plan_prints_the_steps_table(self):
         out = io.StringIO()

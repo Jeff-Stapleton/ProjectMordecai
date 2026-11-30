@@ -21,7 +21,9 @@ tabs and I closes the menu, issues #23 and #32).  About 60 s of play:
   6.  Escape closes and resumes; Escape reopens on the last tab; B (Gamepad_FaceButton_Right)
       closes; Start (Gamepad_Special_Right) opens; Escape closes.
   7.  I opens the menu on Inventory; I closes it (AC-095.2); I reopens it, and I held for 1.2 s
-      (key repeats included) keeps it open until the key-up, which closes it for good (AC-095.5);
+      (key repeats included) keeps it open until the key-up, which closes it for good (AC-095.5).
+      Thirty varied held-I close trials then prove that the very next I press opens Inventory,
+      including release-to-repress timing boundaries and tab-click focus changes (issue #185).
       Escape closes it if it is still open.
 A failed check SKIPs the checks that depend on it (every dependency reads the menu's real state
 first); a lost bridge connection SKIPs everything after it.
@@ -102,6 +104,10 @@ TAB_TIMEOUT_S = 3.0
 CONTENT_TIMEOUT_S = 3.0
 SHOULDER_TIMEOUT_S = 2.0
 I_HOLD_S = 1.2        # past the 0.5 s keyboard repeat delay: the bridge sends repeats like the OS
+I_REPRESS_HOLDS_S = (0.03, 0.10, 0.49, 0.51, 0.75, 1.20)
+I_REPRESS_GAPS_S = (0.0, 0.005, 0.016, 0.05, 0.10)
+I_REPRESS_FOCUS = ("none", "before", "during")
+I_REPRESS_TIMEOUT_S = 0.75
 HELD_CLOSE_S = 1.2    # past keyboard and gamepad repeat delays
 REOPEN_WATCH_S = 1.0  # after the key-up: long enough for a reopen to show
 BLOCKED_SETTLE_S = 1.0
@@ -201,6 +207,10 @@ PLAN = (
          f"{I_HOLD_S:g}s (key repeats from 0.5s) -> pause_menu.open==true while held; release I "
          f"-> wait_until pause_menu.open==false && game.paused==false; wait {REOPEN_WATCH_S:g}s "
          "-> still closed (a held I never reopens the menu)", proves=("US-095:AC-095.5",)),
+    Step("i_release_next_press_trials", "30 varied trials: open Inventory; hold I for "
+         "0.03/0.10/0.49/0.51/0.75/1.20s with no focus change or a Settings-tab click before/"
+         "during the hold; release to close; wait 0/0.005/0.016/0.05/0.10s; the very next I "
+         "press opens Inventory (issue #185 regression guard)"),
     Step("escape_held_close_stays_closed", f"open the menu; press Escape, wait {HELD_CLOSE_S:g}s "
          f"(key repeats included), release -> menu closed and unpaused; for "
          f"{NO_LEAK_WATCH_S:g}s after unpause: still closed, no {DODGE_TAG}, no stamina spend "
@@ -681,6 +691,9 @@ class Us069Run(kit.PlaytestRun):
         self.shot("menu_closed_by_i", needs=closed, needs_why="not taken: I did not close the menu")
         self.measure("i_held_closes_on_key_up", self._held_i, needs=self.is_closed(),
                      needs_why="not run: the pause menu is not closed")
+        self.measure("i_release_next_press_trials", self._i_release_next_press_trials,
+                     needs=self.is_closed(),
+                     needs_why="not run: the pause menu is not closed")
         for check, key in (
             ("escape_held_close_stays_closed", "Escape"),
             ("gamepad_b_held_close_stays_closed", "Gamepad_FaceButton_Right"),
@@ -736,6 +749,110 @@ class Us069Run(kit.PlaytestRun):
             return ("FAIL", f"{what}; {REOPEN_WATCH_S:g}s later pause_menu.open={after.get('open')} "
                     "(the held key reopened it)", None)
         return "PASS", f"{what}; still closed {REOPEN_WATCH_S:g}s later", None
+
+    def _i_release_next_press_trials(self, b):
+        """Issue #185: after every held-I release close, the immediately following I down is new."""
+        results = []
+        failures = []
+        trial = 0
+        for gap_s in I_REPRESS_GAPS_S:
+            for hold_s in I_REPRESS_HOLDS_S:
+                trial += 1
+                focus = I_REPRESS_FOCUS[(trial - 1) % len(I_REPRESS_FOCUS)]
+                row = {
+                    "trial": trial,
+                    "hold_s": hold_s,
+                    "post_release_gap_s": gap_s,
+                    "focus_change": focus,
+                }
+
+                b.tap("I", hold_s=0.03)
+                try:
+                    b.wait_until("pause_menu.open==true && pause_menu.active_tab==\"inventory\"",
+                                 timeout_s=OPEN_TIMEOUT_S)
+                except ab.BridgeError as e:
+                    if e.code != "timeout":
+                        raise
+                    row["failure"] = "setup I did not open Inventory"
+                    failures.append(row)
+                    results.append(row)
+                    continue
+
+                if focus == "before":
+                    b.click_button(button_id="settings")
+
+                released = False
+                b.press("I")
+                try:
+                    if focus == "during":
+                        b.click_button(button_id="settings")
+                    b.wait(hold_s)
+                    release = b.release("I")
+                    released = True
+                    row["release_was_held"] = release.get("was_held")
+                finally:
+                    if not released:
+                        try:
+                            b.release("I")
+                        except ab.BridgeError:
+                            pass
+
+                try:
+                    b.wait_until("pause_menu.open==false && game.paused==false",
+                                 timeout_s=CLOSE_TIMEOUT_S)
+                    row["closed_on_release"] = True
+                except ab.BridgeError as e:
+                    if e.code != "timeout":
+                        raise
+                    row["closed_on_release"] = False
+                    row["failure"] = "held I release did not close"
+
+                if gap_s > 0:
+                    b.wait(gap_s)
+
+                next_opened = False
+                b.press("I")
+                try:
+                    b.wait_until("pause_menu.open==true && pause_menu.active_tab==\"inventory\"",
+                                 timeout_s=I_REPRESS_TIMEOUT_S)
+                    next_opened = True
+                except ab.BridgeError as e:
+                    if e.code != "timeout":
+                        raise
+                    row["failure"] = row.get("failure") or "very next I press did not open Inventory"
+                finally:
+                    try:
+                        b.release("I")
+                    except ab.BridgeError:
+                        pass
+                row["next_press_opened"] = next_opened
+
+                # If the next press was lost the menu is already closed. Otherwise close with I
+                # so the following trial also guards the press immediately after this release.
+                if self.is_open():
+                    b.tap("I", hold_s=0.03)
+                    try:
+                        b.wait_until("pause_menu.open==false", timeout_s=CLOSE_TIMEOUT_S)
+                    except ab.BridgeError as e:
+                        if e.code != "timeout":
+                            raise
+                        row["failure"] = row.get("failure") or "I cleanup did not close"
+
+                if row.get("failure"):
+                    failures.append(row)
+                results.append(row)
+
+        data = {"trials": results, "failures": failures}
+        if failures:
+            failed = ", ".join(
+                f"#{row['trial']} hold={row['hold_s']:g}s gap={row['post_release_gap_s']:g}s "
+                f"focus={row['focus_change']}: {row['failure']}"
+                for row in failures
+            )
+            return "FAIL", f"{len(failures)}/{trial} trials failed: {failed}", data
+        return ("PASS", f"0/{trial} failures: every held-I release closed and the very next I "
+                "press opened Inventory across 6 hold durations, 5 release gaps and focus "
+                "changes before/during the hold", data)
 
     def _held_close(self, b, close_key):
         """One held close press must be fully consumed before gameplay input resumes."""
