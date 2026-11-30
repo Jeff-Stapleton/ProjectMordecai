@@ -1,10 +1,14 @@
 """Offline contract tests for DPI-aware playtest and marketing capture."""
 
 import ast
+import contextlib
 import glob
+import importlib
+import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 
 SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -176,6 +180,38 @@ class CaptureDpiContractCase(unittest.TestCase):
             "capture_dpi.capture_preflight_for_process(" in gallery,
             "Tin Tally gallery does not run the shared capture preflight",
         )
+
+    def test_marketing_entry_points_map_preflight_failure_to_infra_exit(self):
+        import agent_bridge
+
+        message = (
+            r"Capture preflight FAIL: capture 1280x720, client 1280x720, "
+            r"144 DPI (150%), monitor \\.\DISPLAY1; requires at least 1920x1080"
+        )
+        cases = (
+            ("capture_us090_marketing", "capture", ["--output-dir", "unused"]),
+            ("capture_us096_marketing", "capture", ["--output-dir", "unused"]),
+            ("capture_us099_marketing", "capture", ["--output-dir", "unused"]),
+            (
+                "capture_marketing_recap",
+                "capture_feature",
+                ["--output-root", "unused", "--feature", "us090"],
+            ),
+        )
+        for module_name, callable_name, argv in cases:
+            with self.subTest(module=module_name):
+                module = importlib.import_module(module_name)
+                stderr = io.StringIO()
+                error = agent_bridge.BridgeError(
+                    message,
+                    kind="infra",
+                    code="capture_preflight",
+                )
+                with mock.patch.object(module, callable_name, side_effect=error):
+                    with contextlib.redirect_stderr(stderr):
+                        exit_code = module.main(argv)
+                self.assertEqual(exit_code, agent_bridge.EXIT_INFRA)
+                self.assertIn(message, stderr.getvalue())
 
 
 if __name__ == "__main__":
