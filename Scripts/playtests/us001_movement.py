@@ -139,6 +139,7 @@ JUMP_TIMEOUT_S = 1.0
 FACING_MOUSE = (1100.0, 360.0)              # right of the player (screen right = +Y): yaw 90
 FACING_MOUSE_YAW = 90.0
 FACING_CURSOR_TOL = 5.0
+FACING_CURSOR_POLL_S = 0.05
 FACING_STICK = {"Gamepad_RightX": -1.0}     # stick left = -Y: yaw -90
 FACING_STICK_YAW = -90.0
 FACING_TOL = 30.0
@@ -991,18 +992,33 @@ class Us001Run(kit.PlaytestRun):
                 self.log(f"WARN {warning}")
         return Win32PhysicalMouse(self.bridge.pid, viewport_size=viewport_size)
 
+    def _wait_focus_cursor(self, x, y):
+        """Wait for Slate to consume the asynchronous Win32 mouse-move message."""
+        deadline = time.monotonic() + FACING_TIMEOUT_S
+        cursor = None
+        cursor_error = None
+        while True:
+            focus = _section(self.bridge.state(["focus"]), "focus")
+            candidate = focus.get("cursor")
+            if (isinstance(candidate, list) and len(candidate) >= 2
+                    and all(isinstance(v, (int, float)) for v in candidate[:2])):
+                cursor = list(candidate[:2])
+                cursor_error = math.hypot(float(cursor[0]) - x, float(cursor[1]) - y)
+                if cursor_error <= FACING_CURSOR_TOL:
+                    return cursor, cursor_error
+            if time.monotonic() >= deadline:
+                return cursor, cursor_error
+            time.sleep(FACING_CURSOR_POLL_S)
+
     def step_facing(self):
         def mouse():
             x, y = FACING_MOUSE
             r = self._physical_mouse().move_client(x, y)
             route = ("physical OS cursor" if r.get("physical") else
                      "Slate-routed bridge mouse (physical desktop unavailable)")
-            focus = _section(self.bridge.state(["focus"]), "focus")
-            cursor = focus.get("cursor")
-            if (isinstance(cursor, list) and len(cursor) >= 2
-                    and all(isinstance(v, (int, float)) for v in cursor[:2])):
-                cursor_error = math.hypot(float(cursor[0]) - x, float(cursor[1]) - y)
-                r["focus_cursor"] = list(cursor[:2])
+            cursor, cursor_error = self._wait_focus_cursor(x, y)
+            if cursor is not None:
+                r["focus_cursor"] = cursor
                 r["focus_cursor_error"] = cursor_error
                 if cursor_error > FACING_CURSOR_TOL:
                     return ("FAIL", f"{route} targeted game client ({x:g}, {y:g}), but "

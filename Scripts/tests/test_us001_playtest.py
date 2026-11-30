@@ -826,6 +826,19 @@ class TestUs001Failures(PlaytestCase):
 # Offline: the PLAN, the AC ids, the route
 # ---------------------------------------------------------------------------
 class TestUs001Plan(unittest.TestCase):
+    def test_physical_cursor_waits_for_slate_to_consume_the_win32_move(self):
+        run = object.__new__(us001.Us001Run)
+        run.bridge = mock.Mock()
+        run.bridge.state.side_effect = [
+            {"focus": {"valid": True, "cursor": [629, 391]}},
+            {"focus": {"valid": True, "cursor": [1100, 360]}},
+        ]
+        with mock.patch.object(us001.time, "sleep") as sleep:
+            cursor, error = run._wait_focus_cursor(1100, 360)
+        self.assertEqual(cursor, [1100, 360])
+        self.assertEqual(error, 0)
+        sleep.assert_called_once_with(us001.FACING_CURSOR_POLL_S)
+
     def test_harness_opts_into_dpi_awareness_before_the_playtest(self):
         events = []
         with mock.patch.object(
