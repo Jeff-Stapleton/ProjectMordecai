@@ -11,6 +11,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonUITypes.h"
 #include "Components/HorizontalBox.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Input/CommonUIInputSettings.h"
@@ -18,6 +19,7 @@
 #include "Input/UIActionBinding.h"
 #include "Input/UIActionBindingHandle.h"
 #include "InputCoreTypes.h"
+#include "ICommonInputModule.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
 #include "Mordecai/UI/MordecaiFeatDisplayWidget.h"
@@ -48,12 +50,35 @@ namespace MordecaiRecoveryPauseMenuInputTest
 	struct FMenuActionBindings
 	{
 		TArray<FUIActionBindingHandle> Handles;
+		int32 MenuBindingCount = 0;
+		UMordecaiPauseMenuWidget* MenuWidget = nullptr;
+		TArray<FKey> EngineBackKeys;
+		FName EngineBackActionName;
+		bool bEngineBackRowResolved = false;
 
 		explicit FMenuActionBindings(UMordecaiPauseMenuWidget& Menu)
+			: MenuWidget(&Menu)
 		{
 			for (const FBindUIActionArgs& BindArgs : Menu.MakeUIActionBindingArgs())
 			{
 				Handles.Add(FUIActionBinding::TryCreate(Menu, BindArgs, /*UserIndex*/ 0));
+			}
+			MenuBindingCount = Handles.Num();
+
+			// UCommonActivatableWidget::NativeConstruct registers this after the menu's
+			// NativeOnInitialized bindings. Include it so Dispatch exercises the ordering that
+			// matters for held Escape/B, rather than testing the menu bindings in isolation.
+			UCommonInputSettings& Settings = ICommonInputModule::GetSettings();
+			Settings.LoadData();
+			const FDataTableRowHandle BackAction = Settings.GetDefaultBackAction();
+			EngineBackActionName = BackAction.RowName;
+			if (const FCommonInputActionDataBase* Row =
+				BackAction.GetRow<FCommonInputActionDataBase>(TEXT("RecoveryPauseMenuInputEngineBack")))
+			{
+				bEngineBackRowResolved = true;
+				EngineBackKeys.Add(
+					Row->GetInputTypeInfo(ECommonInputType::MouseAndKeyboard, FCommonInputDefaults::GamepadGeneric).GetKey());
+				EngineBackKeys.Add(Row->GetDefaultGamepadInputTypeInfo().GetKey());
 			}
 		}
 
@@ -80,9 +105,9 @@ namespace MordecaiRecoveryPauseMenuInputTest
 
 		TSharedPtr<FUIActionBinding> Find(const FGameplayTag& ActionTag, EInputEvent InputEvent = IE_Pressed) const
 		{
-			for (const FUIActionBindingHandle& Handle : Handles)
+			for (int32 Index = 0; Index < MenuBindingCount; ++Index)
 			{
-				TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
+				TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handles[Index]);
 				if (Binding && Binding->ActionName == ActionTag.GetTagName() && Binding->InputEvent == InputEvent)
 				{
 					return Binding;
@@ -93,9 +118,9 @@ namespace MordecaiRecoveryPauseMenuInputTest
 
 		TSharedPtr<FUIActionBinding> FindByKey(const FKey& Key, EInputEvent InputEvent) const
 		{
-			for (const FUIActionBindingHandle& Handle : Handles)
+			for (int32 Index = 0; Index < MenuBindingCount; ++Index)
 			{
-				TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
+				TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handles[Index]);
 				if (Binding && Binding->InputEvent == InputEvent
 					&& Binding->NormalMappings.ContainsByPredicate([&Key](const FUIActionKeyMapping& Mapping)
 						{ return Mapping.Key == Key; }))
@@ -107,9 +132,10 @@ namespace MordecaiRecoveryPauseMenuInputTest
 		}
 
 		/**
-		 * Emulation of FActionRouterBindingCollection::ProcessNormalInput (UIActionRouterTypes.cpp) for a Menu-mode root:
-		 * a binding fires when the active input mode accepts it (Menu == its InputMode), one of its normal key mappings
-		 * is the key and its input event is the event; a consuming binding ends the search. Returns what fired.
+		 * Emulation of FActionRouterBindingCollection::ProcessNormalInput
+		 * (UIActionRouterTypes.cpp) for a Menu-mode root. Handles are in registration order:
+		 * the menu's NativeOnInitialized bindings, then the engine default back handler from
+		 * NativeConstruct. A consuming binding ends the search. Returns what fired.
 		 */
 		TArray<FName> Dispatch(const FKey& Key, EInputEvent InputEvent) const
 		{
@@ -134,6 +160,11 @@ namespace MordecaiRecoveryPauseMenuInputTest
 						break;
 					}
 				}
+			}
+			if (InputEvent == IE_Pressed && EngineBackKeys.Contains(Key))
+			{
+				Fired.Add(EngineBackActionName);
+				MenuWidget->DeactivateWidget();
 			}
 			return Fired;
 		}
@@ -371,7 +402,11 @@ bool FMordecai_Recovery_PauseMenu_HeldCloseBindingsUseRelease::RunTest(const FSt
 	Menu->ActivateWidget();
 	const FMenuActionBindings Bindings(*Menu);
 
-	TestEqual("LB, RB, I press/release, B press/release, and Escape/Start press/release", Bindings.NumValid(), 8);
+	TestEqual("the menu binds 8 UI actions; Dispatch also emulates the engine default back handler", Bindings.NumValid(), 8);
+	TestTrue("the configured engine default-back row resolves", Bindings.bEngineBackRowResolved);
+	TestTrue("the engine default-back handler maps Escape", Bindings.EngineBackKeys.Contains(EKeys::Escape));
+	TestTrue("the engine default-back handler maps gamepad B",
+		Bindings.EngineBackKeys.Contains(EKeys::Gamepad_FaceButton_Right));
 	for (const FKey& Key : { EKeys::Escape, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_Special_Right })
 	{
 		const TSharedPtr<FUIActionBinding> Pressed = Bindings.FindByKey(Key, IE_Pressed);
@@ -382,38 +417,86 @@ bool FMordecai_Recovery_PauseMenu_HeldCloseBindingsUseRelease::RunTest(const FSt
 			Released && Released->InputMode == ECommonInputMode::Menu && Released->bConsumesInput);
 	}
 
-	TestEqual("Escape press is consumed", Bindings.Dispatch(EKeys::Escape, IE_Pressed).Num(), 1);
-	TestTrue("held Escape leaves the menu open until release", Menu->IsActivated());
-	TestEqual("an unrelated B release is consumed", Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Released).Num(), 1);
+	auto ExerciseHeldClose = [&](const FKey& Key, const FString& Label)
+	{
+		Menu->ActivateWidget();
+		int32 GameplayPauseEvents = 0;
+		int32 GameplayDodgeEvents = 0;
+		auto RouteGameplayRepeat = [&]()
+		{
+			if (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Right)
+			{
+				++GameplayPauseEvents;
+				Menu->ActivateWidget(); // the gameplay Pause action would reopen it
+			}
+			else if (Key == EKeys::Gamepad_FaceButton_Right)
+			{
+				++GameplayDodgeEvents; // the gameplay Dodge action consumed stamina/movement
+			}
+		};
+
+		const int32 PressBindings = Bindings.Dispatch(Key, IE_Pressed).Num();
+		if (PressBindings == 0 && Key == EKeys::Gamepad_Special_Right)
+		{
+			// Before #178 Start had no menu binding, so the gameplay Pause action handled
+			// the press and closed the menu while the physical button was still down.
+			++GameplayPauseEvents;
+			Menu->DeactivateWidget();
+		}
+		TestEqual(Label + TEXT(": press fires one menu binding"), PressBindings, 1);
+		TestTrue(Label + TEXT(": press is consumed before the engine back handler"),
+			Menu->IsActivated());
+
+		for (int32 Repeat = 1; Repeat <= 3; ++Repeat)
+		{
+			if (Menu->IsActivated())
+			{
+				TestEqual(FString::Printf(TEXT("%s: repeat #%d fires no menu action"), *Label, Repeat),
+					Bindings.Dispatch(Key, IE_Repeat).Num(), 0);
+			}
+			else
+			{
+				RouteGameplayRepeat();
+			}
+		}
+
+		if (Menu->IsActivated())
+		{
+			TestEqual(Label + TEXT(": release fires one menu binding"),
+				Bindings.Dispatch(Key, IE_Released).Num(), 1);
+		}
+		TestFalse(Label + TEXT(": release leaves the menu closed"), Menu->IsActivated());
+		TestEqual(Label + TEXT(": no held repeat reached gameplay Pause"), GameplayPauseEvents, 0);
+		TestEqual(Label + TEXT(": no held repeat reached gameplay Dodge"), GameplayDodgeEvents, 0);
+	};
+
+	ExerciseHeldClose(EKeys::Escape, TEXT("held Escape"));
+	ExerciseHeldClose(EKeys::Gamepad_FaceButton_Right, TEXT("held B"));
+	ExerciseHeldClose(EKeys::Gamepad_Special_Right, TEXT("held Start"));
+
+	Menu->ActivateWidget();
+	Bindings.Dispatch(EKeys::Escape, IE_Pressed);
+	TestEqual("an unrelated B release is consumed",
+		Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Released).Num(), 1);
 	TestTrue("B release cannot use Escape's arm", Menu->IsActivated());
-	TestEqual("Escape release is consumed", Bindings.Dispatch(EKeys::Escape, IE_Released).Num(), 1);
-	TestFalse("Escape release closes the menu", Menu->IsActivated());
+	Bindings.Dispatch(EKeys::Escape, IE_Released);
 
 	Menu->ActivateWidget();
-	TestEqual("B press is consumed before the engine back handler", Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Pressed).Num(), 1);
-	TestTrue("held B leaves the menu open until release", Menu->IsActivated());
-	TestEqual("an unrelated Start release is consumed", Bindings.Dispatch(EKeys::Gamepad_Special_Right, IE_Released).Num(), 1);
+	Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+	TestEqual("an unrelated Start release is consumed",
+		Bindings.Dispatch(EKeys::Gamepad_Special_Right, IE_Released).Num(), 1);
 	TestTrue("Start release cannot use B's arm", Menu->IsActivated());
-	TestEqual("B repeats fire nothing", Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Repeat).Num(), 0);
-	TestEqual("B release is consumed", Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Released).Num(), 1);
-	TestFalse("B release closes the menu", Menu->IsActivated());
-
-	Menu->ActivateWidget();
-	TestEqual("Start press is consumed", Bindings.Dispatch(EKeys::Gamepad_Special_Right, IE_Pressed).Num(), 1);
-	TestTrue("held Start leaves the menu open until release", Menu->IsActivated());
-	TestEqual("Start repeats fire nothing", Bindings.Dispatch(EKeys::Gamepad_Special_Right, IE_Repeat).Num(), 0);
-	TestEqual("Start release is consumed", Bindings.Dispatch(EKeys::Gamepad_Special_Right, IE_Released).Num(), 1);
-	TestFalse("Start release closes the menu", Menu->IsActivated());
+	Bindings.Dispatch(EKeys::Gamepad_FaceButton_Right, IE_Released);
 	return true;
 }
 
 // ---------------------------------------------------------------------------
 // 4. Mordecai.Recovery.PauseMenu.InventoryKeyClosesMenu (AC-095.1)
-// While the menu is open, pressing I closes it through the same path as Escape: the widget deactivates and
+// While the menu is open, pressing then releasing I closes it through the same deactivation path as Escape/B/Start:
 // NativeOnDeactivated closes the menu through the subsystem (which unpauses; this test world has no player controller
 // to pause). The menu consumes the whole press and closes on its key-up, so a held I's repeats never reach the game
 // (whose Inventory action would reopen the menu). The key-up and repeats of the I press that opened the menu do not
-// close it, and the back keys stay with the back action.
+// close it, and each close action has its own arm flag.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Recovery_PauseMenu_InventoryKeyClosesMenu,
 	"Mordecai.Recovery.PauseMenu.InventoryKeyClosesMenu",

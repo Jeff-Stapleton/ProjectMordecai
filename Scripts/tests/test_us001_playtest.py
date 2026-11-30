@@ -324,6 +324,24 @@ class MouseTurnsCameraWorld(HudWorld):
             self.control_yaw = (x - fb.VIEWPORT_W / 2.0) / 10.0
 
 
+class OffTargetCursorWorld(HudWorld):
+    """Slate reports a valid cursor, but it never reaches the requested viewport point."""
+
+    def _s_focus(self):
+        out = super()._s_focus()
+        out["cursor"] = [700.0, 400.0]
+        return out
+
+
+class NullCursorWorld(HudWorld):
+    """A bridge/runtime that cannot report focus.cursor; yaw remains the fallback oracle."""
+
+    def _s_focus(self):
+        out = super()._s_focus()
+        out["cursor"] = None
+        return out
+
+
 class MissingArrowStateWorld(HudWorld):
     """An old package whose bridge predates player.facing_arrow state."""
 
@@ -689,6 +707,24 @@ class TestUs001FixedGame(PlaytestCase):
 
 
 class TestUs001Failures(PlaytestCase):
+    def test_cursor_that_never_lands_fails_and_names_the_landed_coordinates(self):
+        _, server = self.serve(OffTargetCursorWorld)
+        code, rep = self.play(server)
+        self.assertEqual(code, 1)
+        check = self.by_name(rep)["facing_mouse_physical"]
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("focus.cursor landed at (700, 400)", check["detail"])
+        self.assertIn("viewport pixels away", check["detail"])
+
+    def test_null_cursor_falls_through_to_the_yaw_check(self):
+        _, server = self.serve(NullCursorWorld)
+        code, rep = self.play(server)
+        self.assertEqual(code, 0, self.log.getvalue()[-3000:])
+        check = self.by_name(rep)["facing_mouse_physical"]
+        self.assertEqual(check["status"], "PASS")
+        self.assertIn("focus.cursor unavailable", check["detail"])
+        self.assertIn("yaw 90", check["detail"])
+
     def test_missing_runtime_arrow_state_fails_n12_check(self):
         _, server = self.serve(MissingArrowStateWorld)
         code, rep = self.play(server)

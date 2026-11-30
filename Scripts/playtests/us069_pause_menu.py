@@ -772,6 +772,11 @@ class Us069Run(kit.PlaytestRun):
                 except ab.BridgeError:
                     pass
 
+        held_menu = _menu(held_state)
+        if held_menu["open"] is not True:
+            return ("FAIL", f"held {close_key} for {HELD_CLOSE_S:g}s: pause_menu.open="
+                    f"{held_menu.get('open')} while held (it must stay open until key-up)", None)
+
         try:
             closed = b.wait_until("pause_menu.open==false && game.paused==false",
                                   timeout_s=CLOSE_TIMEOUT_S)

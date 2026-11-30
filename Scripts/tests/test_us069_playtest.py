@@ -67,7 +67,7 @@ class PauseMenuWorld(fb.FakeWorld):
     def __init__(self, *, character_sheet=True, skills_tab=True, feats_tab=True,
                  shoulder_steps=SHOULDERS, gamepad_back_closes=True, start_toggles=True,
                  menu_blocks_input=True, i_close_on="release",
-                 held_close_reopens=(), held_close_dodges=(),
+                 held_close_reopens=(), held_close_dodges=(), held_close_early=(),
                  lowercase_attribute_codes=False, resource_line_count=4,
                  attribute_missing_value=False, attribute_missing_modifier=False,
                  attribute_clipped=False, **kwargs):
@@ -83,6 +83,7 @@ class PauseMenuWorld(fb.FakeWorld):
         self.back_close_armed = False
         self.held_close_reopens = set(held_close_reopens)
         self.held_close_dodges = set(held_close_dodges)
+        self.held_close_early = set(held_close_early)
         self.held_close_pressed_at = {}
         self.stamina = 100.0
         self.dodge_until = 0.0
@@ -139,6 +140,9 @@ class PauseMenuWorld(fb.FakeWorld):
         if self.menu_open and key in self.held_close_dodges:
             self.held_close_pressed_at[key] = self.real_time()
         if self.menu_open:
+            if key in self.held_close_early:
+                self.close_menu()
+                return
             if key == "I" and self.i_closes_menu and self.i_close_on == "release":
                 self.i_close_armed = True
                 return
@@ -587,6 +591,15 @@ class TestUs069BeforeUs095(PlaytestCase):
         )
         self.assertFalse(world.menu_open)
         self.assertEqual(world.stamina, 80.0)
+
+    def test_a_held_close_that_closes_before_key_up_is_caught(self):
+        _, server = self.serve(held_close_early=("Gamepad_FaceButton_Right",))
+        code, rep = self.play(server)
+        self.assertEqual(code, 1)
+        check = self.by_name(rep)["gamepad_b_held_close_stays_closed"]
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("while held", check["detail"])
+        self.assertIn("pause_menu.open=False", check["detail"])
 
     def test_rb_alone_wraps_from_the_last_tab_to_the_first(self):
         _, server = self.serve(shoulder_steps={"Gamepad_RightShoulder": 1})
