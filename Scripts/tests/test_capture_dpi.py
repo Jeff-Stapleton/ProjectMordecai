@@ -1,5 +1,6 @@
 """Offline contract tests for DPI-aware playtest and marketing capture."""
 
+import ast
 import glob
 import os
 import sys
@@ -94,15 +95,48 @@ class CaptureDpiContractCase(unittest.TestCase):
             "capture_us099_marketing.py",
             "tin_tally_gallery.py",
         )
-        missing = []
+        missing_import = []
+        missing_first_call = []
         for relative in entry_points:
             with open(os.path.join(SCRIPTS, relative), encoding="utf-8") as stream:
-                if "capture_dpi" not in stream.read():
-                    missing.append(relative)
+                source = stream.read()
+            if "capture_dpi" not in source:
+                missing_import.append(relative)
+                continue
+            tree = ast.parse(source, filename=relative)
+            main = next(
+                (
+                    node
+                    for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and node.name == "main"
+                ),
+                None,
+            )
+            body = list(main.body if main else ())
+            if body and isinstance(body[0], ast.Expr) and isinstance(
+                body[0].value, ast.Constant
+            ) and isinstance(body[0].value.value, str):
+                body.pop(0)
+            first = body[0] if body else None
+            first_call = first.value if isinstance(first, (ast.Assign, ast.Expr)) else None
+            if not (
+                isinstance(first_call, ast.Call)
+                and isinstance(first_call.func, ast.Attribute)
+                and isinstance(first_call.func.value, ast.Name)
+                and first_call.func.value.id == "capture_dpi"
+                and first_call.func.attr == "make_dpi_aware"
+            ):
+                missing_first_call.append(relative)
         self.assertEqual(
-            missing,
+            missing_import,
             [],
-            "entry points missing the shared DPI helper: " + ", ".join(missing),
+            "entry points missing the shared DPI helper: " + ", ".join(missing_import),
+        )
+        self.assertEqual(
+            missing_first_call,
+            [],
+            "entry points do not initialize DPI first in main: "
+            + ", ".join(missing_first_call),
         )
 
     def test_all_story_entry_points_use_the_dpi_aware_shared_runner(self):
@@ -118,7 +152,10 @@ class CaptureDpiContractCase(unittest.TestCase):
         for path in story_scripts:
             with open(path, encoding="utf-8") as stream:
                 source = stream.read()
-            if "kit.main(" not in source:
+            if (
+                "kit.main(" not in source
+                and "capture_dpi.make_dpi_aware(" not in source
+            ):
                 missing.append(os.path.basename(path))
         self.assertEqual(missing, [], "story scripts bypass playtest_kit.main: " + ", ".join(missing))
 
@@ -130,7 +167,7 @@ class CaptureDpiContractCase(unittest.TestCase):
             "Agent Bridge marketing launches do not run the shared capture preflight",
         )
         self.assertTrue(
-            "MordecaiMarketingCapture" in bridge,
+            "mordecaimarketingcapture" in bridge.casefold(),
             "Agent Bridge does not detect marketing launches",
         )
         with open(os.path.join(SCRIPTS, "tin_tally_gallery.py"), encoding="utf-8") as stream:

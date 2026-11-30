@@ -77,6 +77,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import agent_bridge as ab  # noqa: E402
+import capture_dpi  # noqa: E402
 import playtest_boot as pb  # noqa: E402
 
 try:
@@ -996,6 +997,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
     if MCP_IMPORT_ERROR is not None:
         print(f"[Play-MCP] ERROR: the mcp package is not installed ({MCP_IMPORT_ERROR}).\n"
               f"[Play-MCP] Install it once: {INSTALL_HINT}", file=sys.stderr, flush=True)
@@ -1010,6 +1012,7 @@ def main(argv=None):
     # stdout is the protocol channel: every log line goes to stderr.
     ab.set_log_stream(sys.stderr)
     pb.set_log_stream(sys.stderr)
+    log(f"Win32 harness DPI awareness: {dpi}")
     overrides = {}
     if args.test_exe_argv:
         overrides["exe_argv"] = json.loads(args.test_exe_argv)

@@ -1278,8 +1278,6 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    dpi = pb.make_dpi_aware()
-    kit.log(f"Win32 harness DPI awareness: {dpi}", STORY)
     return kit.main(Us001Run, argv)
 
 

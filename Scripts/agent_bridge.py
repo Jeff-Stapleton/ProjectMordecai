@@ -73,6 +73,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import playtest_boot as pb  # noqa: E402
+import capture_dpi  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -657,6 +658,7 @@ class Bridge:
         self._bind_failure = None
         self._t0 = time.time()
         self.shutdown_note = None
+        self.capture_environment = None
         self.transcript = Transcript.for_run_dir(run_dir)
 
     # --- construction -----------------------------------------------------------------
@@ -672,6 +674,7 @@ class Bridge:
         game runs in a kill-on-close job unless detach.  Test-only: exe_argv (the program part
         of the command line, e.g. [python, fake_game.py]), skip_freshness, run_dir.
         """
+        capture_dpi.make_dpi_aware()
         with pb.log_stream(_log_out()):
             return cls._launch(map, expect_experience, frontend, allow_stale, detach, run_suffix,
                                timeout, extra_args, exe, exe_argv, skip_freshness, run_dir,
@@ -680,6 +683,7 @@ class Bridge:
     @classmethod
     def _launch(cls, map, expect_experience, frontend, allow_stale, detach, run_suffix, timeout,
                 extra_args, exe, exe_argv, skip_freshness, run_dir, ready_timeout, port, host):
+        test_launch = bool(exe_argv)
         if exe_argv:
             exe_argv = [str(a) for a in exe_argv]
             exe = os.path.abspath(exe or exe_argv[0])
@@ -746,6 +750,34 @@ class Bridge:
             self.warnings.append("no kill-on-close job: the game will not die with this process")
         try:
             self._wait_until_ready(t0, timeout, ready_timeout)
+            if not test_launch:
+                state = self.state(["game"])
+                game = state.get("game") if isinstance(state, dict) else {}
+                game = game if isinstance(game, dict) else {}
+                viewport_size = game.get("viewport_size")
+                marketing = any(
+                    str(arg).lstrip("-").casefold() == "mordecaimarketingcapture"
+                    for arg in extra_args
+                )
+                if marketing:
+                    try:
+                        self.capture_environment = (
+                            capture_dpi.capture_preflight_for_process(
+                                self.pid,
+                                capture_size=viewport_size,
+                                viewport_size=viewport_size,
+                                log=log,
+                            )
+                        )
+                    except capture_dpi.CapturePreflightError as error:
+                        raise _infra(str(error), "capture_preflight", error.environment) from error
+                else:
+                    self.capture_environment = capture_dpi.log_environment_for_process(
+                        self.pid,
+                        capture_size=viewport_size,
+                        viewport_size=viewport_size,
+                        log=log,
+                    )
         except BaseException:
             self._teardown_failed_launch()
             raise
@@ -982,7 +1014,8 @@ class Bridge:
                 "build": build or None, "stale": self.stale,
                 "stale_reasons": (self.fresh or {}).get("reasons") or [],
                 "started_at": self.started_at, "detached": self.detached,
-                "job": self.job is not None, "warnings": list(self.warnings)}
+                "job": self.job is not None, "warnings": list(self.warnings),
+                "capture_environment": self.capture_environment}
 
     # --- commands ---------------------------------------------------------------------
     def ping(self):
@@ -1638,11 +1671,13 @@ def run_command(args):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+    log(f"Win32 harness DPI awareness: {dpi}")
     args = build_parser().parse_args(argv)
     try:
         result = run_command(args)

@@ -68,6 +68,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import playtest_boot as pb  # noqa: E402
+import capture_dpi  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -863,11 +864,13 @@ def _gate_record(fresh, skipped=None):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+    log(f"Win32 harness DPI awareness: {dpi}")
     try:
         args = parse_args(argv)
     except SystemExit as e:

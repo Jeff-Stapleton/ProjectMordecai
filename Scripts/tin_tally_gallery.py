@@ -11,6 +11,7 @@ import time
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 import playtest_boot
+import capture_dpi
 
 
 FOUNDATION_COMPONENTS = ("Plate", "Tag", "Keycap", "Tally", "Glyphs")
@@ -749,10 +750,30 @@ def _capture_one(exe, run_dir, build_info, component, theme, state):
         f'-TinTallyGalleryOutput="{full_path.replace(os.sep, "/")}"',
     ]
     process, job, _ = playtest_boot.launch_game(exe, game_args)
+    preflight_problem = None
     try:
         deadline = time.time() + 90
         while time.time() < deadline and process.poll() is None:
             if os.path.isfile(full_path) and os.path.isfile(metadata_path):
+                with Image.open(full_path) as captured:
+                    capture_size = captured.size
+                try:
+                    if getattr(process, "pid", None):
+                        capture_dpi.capture_preflight_for_process(
+                            process.pid,
+                            capture_size=capture_size,
+                            viewport_size=CAPTURE_SIZE,
+                            wait_s=2.0,
+                            log=lambda message: print(f"[Gallery] {message}", flush=True),
+                        )
+                    else:  # Offline fake process: validate the produced frame directly.
+                        capture_dpi.capture_preflight(
+                            capture_size=capture_size,
+                            client_size=capture_size,
+                            monitor="offline fake",
+                        )
+                except capture_dpi.CapturePreflightError as error:
+                    preflight_problem = str(error)
                 break
             time.sleep(0.25)
         else:
@@ -783,6 +804,8 @@ def _capture_one(exe, run_dir, build_info, component, theme, state):
         expected_component=component,
         expected_state=state,
     )
+    if preflight_problem:
+        reasons.insert(0, preflight_problem)
     crop_path = os.path.join(run_dir, f"{stem}-crop.png")
     if not reasons:
         with Image.open(full_path) as image:
@@ -816,6 +839,8 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
+    print(f"[Gallery] Win32 harness DPI awareness: {dpi}", flush=True)
     args = parse_args(argv)
     exe = playtest_boot.DEFAULT_EXE
     freshness, exit_code = playtest_boot.gate(exe, allow_stale=False)

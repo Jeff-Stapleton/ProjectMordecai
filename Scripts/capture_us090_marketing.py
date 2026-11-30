@@ -17,6 +17,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import agent_bridge as ab  # noqa: E402
+import capture_dpi  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 
 FPS = 30
@@ -427,6 +428,8 @@ def capture(output_dir, max_clip_seconds=DEFAULT_MAX_CLIP_SECONDS):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
+    print(f"[Marketing] Win32 harness DPI awareness: {dpi}", file=sys.stderr, flush=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--max-seconds", type=float, default=DEFAULT_MAX_CLIP_SECONDS)

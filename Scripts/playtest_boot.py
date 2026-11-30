@@ -73,6 +73,10 @@ import time
 # ---------------------------------------------------------------------------
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+import capture_dpi  # noqa: E402
 
 PLAYTEST_ARCHIVE = os.path.join(PROJECT_ROOT, "PackagedBuilds", "Playtest")
 BUILD_INFO = os.path.join(PLAYTEST_ARCHIVE, "build_info.json")
@@ -708,22 +712,7 @@ HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
 
 
-def make_dpi_aware():
-    import ctypes
-    try:
-        hr = ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
-        if hr == 0:
-            return "per-monitor"
-        if hr & 0xFFFFFFFF == 0x80070005:  # E_ACCESSDENIED: awareness already set
-            return "already-set"
-    except (AttributeError, OSError):
-        pass
-    try:
-        if ctypes.windll.user32.SetProcessDPIAware():
-            return "system"
-    except (AttributeError, OSError):
-        pass
-    return "unaware"
+make_dpi_aware = capture_dpi.make_dpi_aware  # compatibility for existing importers
 
 
 class Win32:
@@ -1528,6 +1517,7 @@ def parse_args():
 
 
 def main():
+    dpi = capture_dpi.make_dpi_aware()
     # Game log lines can contain characters the console/pipe encoding (cp1252 when captured)
     # cannot encode; a UnicodeEncodeError mid-run would otherwise abort without a report.
     for stream in (sys.stdout, sys.stderr):
@@ -1535,6 +1525,7 @@ def main():
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+    log(f"Win32 harness DPI awareness: {dpi}")
     args = parse_args()
     expected = experience_name(
         args.expect_experience or (FRONTEND_EXPERIENCE if args.frontend else DEFAULT_EXPERIENCE))
@@ -1558,7 +1549,6 @@ def main():
         return gate_code
 
     # --- Step 3: Launch ---
-    dpi = make_dpi_aware()
     if args.run_dir:
         run_dir = os.path.abspath(args.run_dir)
         os.makedirs(run_dir, exist_ok=True)
@@ -1639,6 +1629,13 @@ def main():
                     add_check(checks, "game_window", "FAIL",
                               f"no visible top-level window owned by pid {proc.pid}", kind="infra")
                 else:
+                    capture_dpi.log_environment_for_process(
+                        proc.pid,
+                        capture_size=(RES_X, RES_Y),
+                        viewport_size=(RES_X, RES_Y),
+                        wait_s=0,
+                        log=log,
+                    )
                     add_check(checks, "game_window", "PASS",
                               f"hwnd {window['hwnd']} class={window['class']} "
                               f"title={window['title']!r} client={window['client_rect']}",

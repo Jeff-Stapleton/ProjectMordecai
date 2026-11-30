@@ -16,6 +16,7 @@ if SCRIPT_DIR not in sys.path:
 
 import agent_bridge as ab  # noqa: E402
 import capture_us099_marketing as fixed  # noqa: E402
+import capture_dpi  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 from capture_us090_marketing import _sha256  # noqa: E402
 from verify_marketing_media import verify_still, verify_video  # noqa: E402
@@ -513,6 +514,8 @@ def capture_feature(output_dir, feature):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
+    print(f"[Marketing] Win32 harness DPI awareness: {dpi}", file=sys.stderr, flush=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-root", required=True)
     parser.add_argument("--feature", choices=("us090", "us096", "all"), default="all")

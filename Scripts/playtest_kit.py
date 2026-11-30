@@ -68,6 +68,7 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import agent_bridge as ab  # noqa: E402
+import capture_dpi  # noqa: E402
 import playtest_boot as pb  # noqa: E402
 
 DEFAULT_MAP = pb.DEFAULT_MAP
@@ -1239,12 +1240,15 @@ def parse_args(run_class, argv=None):
 
 def main(run_class, argv=None):
     """Parse the common CLI and run `run_class` (a PlaytestRun subclass).  Returns the exit code."""
+    dpi = capture_dpi.make_dpi_aware()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
     args = parse_args(run_class, argv)
+    if not args.plan:
+        log(f"Win32 harness DPI awareness: {dpi}", run_class.STORY or "playtest")
     tag = run_class.STORY or "playtest"
     problems = plan_problems(run_class)
     if problems:

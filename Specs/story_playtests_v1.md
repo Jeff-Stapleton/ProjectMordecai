@@ -22,6 +22,12 @@
 
 Standard library only (plus optional Pillow), like `agent_bridge.py`. It is the framework `Scripts/playtests/us079_inventory.py` grew; us079 is refactored onto it with unchanged behaviour (its offline tests keep passing).
 
+`playtest_kit.main` initializes the shared `Scripts/capture_dpi.py` helper before parsing or
+launching, so every story script is per-monitor DPI-aware. The bridge logs awareness,
+monitor/DPI, viewport and physical client dimensions. Tier 3/Tier 4 playtests intentionally keep
+support for a 1280x720 viewport and do not apply the marketing floor; only a launch with
+`-MordecaiMarketingCapture` must pass the shared 1920x1080 capture preflight.
+
 ### 2.1 A story script
 
 ```python

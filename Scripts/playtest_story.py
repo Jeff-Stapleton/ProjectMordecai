@@ -67,6 +67,7 @@ if SCRIPTS_DIR not in sys.path:
 
 import playtest_boot as pb  # noqa: E402
 import playtest_kit as kit  # noqa: E402
+import capture_dpi  # noqa: E402
 
 PROJECT_ROOT = pb.PROJECT_ROOT
 PLAYTEST_SCRIPTS_DIR = os.path.join(SCRIPTS_DIR, "playtests")
@@ -1466,12 +1467,15 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    dpi = capture_dpi.make_dpi_aware()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
     args = parse_args(argv)
+    if not (args.plan or args.lint or args.list):
+        log(f"Win32 harness DPI awareness: {dpi}")
     scripts, import_errors = discover(args.test_playtests_dir)
     for p, e in import_errors:
         log(f"WARNING: could not import {rel(p)}: {e}")
