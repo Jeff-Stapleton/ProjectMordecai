@@ -411,6 +411,11 @@ void UMordecaiStatusEffectComponent::StopRootedBreakFreeTracking()
 
 void UMordecaiStatusEffectComponent::OnBreakFreeEvent(const FGameplayEventData* Payload)
 {
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
 	if (!bTrackingRootedBreakFree)
 	{
 		return;

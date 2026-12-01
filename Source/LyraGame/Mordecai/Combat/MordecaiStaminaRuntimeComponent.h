@@ -13,8 +13,9 @@ class UMordecaiStaminaSystem;
 /**
  * One authority-side runtime for the PlayerState ASC's stamina.
  *
- * Observing the Stamina attribute here means every spend path (attack, dodge,
- * block, parry, sprint, and future GameplayEffects) resets the same delay.
+ * Every stamina spend must go through SpendStamina so the same regeneration
+ * delay restarts. A GameplayEffect spend at the floor does not change the
+ * attribute, so it cannot restart the delay.
  * The component lives on AMordecaiPlayerState, alongside the ASC, so it is not
  * recreated when the pawn respawns.
  */
