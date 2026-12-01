@@ -101,6 +101,7 @@ class TestDefaultMaps(unittest.TestCase):
         self.assertNotRegex(text, r'(?m)^call "%runuat%" buildcookrun')
         self.assertIn('set "uat_exit=!errorlevel!"', text)
         self.assertIn('if not "!uat_exit!"=="0" (', text)
+        self.assertIn("packaging failed ^(exit code !uat_exit!^)", text)
         self.assertIn('set "zip_exit=!errorlevel!"', text)
         self.assertIn('if not "!zip_exit!"=="0" (', text)
         self.assertNotRegex(text, r"if\s+%errorlevel%\s+neq")

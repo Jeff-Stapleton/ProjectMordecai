@@ -36,7 +36,7 @@ set "UAT_EXIT=!ERRORLEVEL!"
 if not "!UAT_EXIT!"=="0" (
     echo.
     echo ============================================
-    echo  PACKAGING FAILED (exit code !UAT_EXIT!)
+    echo  PACKAGING FAILED ^(exit code !UAT_EXIT!^)
     echo ============================================
     exit /b !UAT_EXIT!
 )
