@@ -91,6 +91,7 @@ Added 2026-10-22 by the Phase 3 Playability Recovery sweep (`Specs/story_playtes
 | 7 | `enemy_aggro` | stand at the spawn -> every enemy ai_state != 'Idle' within 3s | US-051:AC-051.3 |
 | 8 | `enemy_approaches` | stand -> some enemy > 100 cm from every spawn within 6s | US-051:AC-051.4 |
 | 9 | `enemy_damages_player` | stand at the spawn -> wait_until player.attributes.health < player.attributes.max_health within 20s | AC-054.13, US-051:AC-051.5 |
+| 10 | `burning_on_hit` | keep standing beside the one BP_MordecaiEnemy_Frontliner_Fire_C -> within 30s 'Mordecai.Status.Burning' in player.tags and a widget text 'Burning' | - |
 
 <!-- Scripts/playtests/us054_combat.py -->
 

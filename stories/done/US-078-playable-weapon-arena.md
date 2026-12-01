@@ -106,6 +106,11 @@ Added 2026-10-22 by the Phase 3 Playability Recovery sweep (`Specs/story_playtes
 | 9 | `cycle_prev_backslash` | tap BackSlash on the first weapon -> wait_until player.weapon.index==4, display_name 'Mace' | AC-078.8, US-077:AC-077.4 |
 | 10 | `cycle_prev_shift_tab` | tap LeftShift+Tab on the Mace -> wait_until player.weapon.index==3, display_name 'Spear', visible weapon HUD reads 'Spear', and Mordecai.State.Sprinting presence is unchanged | AC-078.7, US-096:AC-096.2 |
 | 11 | `cycle_gamepad_y` | tap Gamepad_FaceButton_Top (Y) -> wait_until player.weapon.index==(index+1)%5 with the matching display_name | AC-078.6 |
-| 12 | `weapon_hud_updates` | tap Tab -> the new weapon is equipped and visible MordecaiEquippedWeaponWidget text equals its display_name within 3 s (needs weapon_hud_text) | AC-078.12, AC-078.14, US-077:AC-077.8 |
-| 13 | `light_attack_lmb` | alive, no Mordecai.State.Attacking -> click Left at (640, 360) -> Mordecai.State.Attacking without Mordecai.Attack.Heavy in player.tags within 1 s | AC-078.14 |
-| 14 | `heavy_attack_hold` | alive, no Mordecai.State.Attacking -> click Left at (640, 360) held 0.8 s -> Mordecai.Attack.Heavy in player.tags within 0.5 s | AC-078.13 |
+| 12 | `cycle_prev_shift_tab_same_frame` | tap LeftShift+Tab in one input frame -> wait_until player.weapon.index==(index-1)%5, with Mordecai.State.Sprinting presence unchanged | US-096:AC-096.2 |
+| 13 | `cycle_prev_release_shift_first` | hold LeftShift+Tab, release LeftShift while Tab stays held -> one previous cycle only; releasing the modifier does not re-fire plain Tab | US-096:AC-096.1, US-096:AC-096.2 |
+| 14 | `cycle_shift_tap_while_tab_held` | hold Tab, tap LeftShift, then release Tab -> fresh Tab cycles next exactly once; releasing LeftShift does not re-fire plain Tab, and the plain Shift tap toggles sprint | US-096:AC-096.1 |
+| 15 | `cycle_prev_right_shift_tab` | tap RightShift+Tab -> one previous cycle with Mordecai.State.Sprinting presence unchanged | US-096:AC-096.1, US-096:AC-096.2 |
+| 16 | `cycle_prev_shift_tab_while_sprinting` | tap LeftShift to start sprinting, then LeftShift+Tab -> one previous cycle and Mordecai.State.Sprinting remains present | US-096:AC-096.2 |
+| 17 | `weapon_hud_updates` | tap Tab -> the new weapon is equipped and visible MordecaiEquippedWeaponWidget text equals its display_name within 3 s (needs weapon_hud_text) | AC-078.12, AC-078.14, US-077:AC-077.8 |
+| 18 | `light_attack_lmb` | alive, no Mordecai.State.Attacking -> click Left at (640, 360) -> Mordecai.State.Attacking without Mordecai.Attack.Heavy in player.tags within 1 s | AC-078.14 |
+| 19 | `heavy_attack_hold` | alive, no Mordecai.State.Attacking -> click Left at (640, 360) held 0.8 s -> Mordecai.Attack.Heavy in player.tags within 0.5 s | AC-078.13 |

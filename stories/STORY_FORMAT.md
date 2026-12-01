@@ -60,6 +60,12 @@ Write every story's **Tests Required** and **Playtest** sections against this la
 | 3 | Packaged playtest | `py Scripts/package_playtest.py`, then `py Scripts/playtest_boot.py [flags]`; the agent opens every screenshot with the Read tool | Player can reach it in a real build |
 | 4 | Real-input playtest | The story's `py Scripts/playtests/usXXX_<name>.py` on the same fresh package (model: `Scripts/playtests/us079_inventory.py`); the agent opens every `bridge_NN.png`. It drives the in-game agent bridge (non-Shipping, `-AgentBridge`; `Specs/agent_bridge_v1.md`), which injects OS-level key/axis/mouse/click events through Slate, CommonUI and Enhanced Input and returns state JSON + screenshots. Ad hoc: `py Scripts/agent_bridge.py`, the `mordecai-play` MCP server | Player can actually do it |
 
+**Tier notes — Capture/DPI:** playtest entry points use the shared per-monitor-aware
+`Scripts/capture_dpi.py` helper and log monitor DPI plus viewport/client size. Normal Tier 3/Tier
+4 playtests may remain below 1920x1080; marketing capture (`-MordecaiMarketingCapture`) must
+pass the shared 1920x1080 preflight, whose failure names the actual resolution, DPI scale, and
+monitor.
+
 - PIE smoke checks that call gameplay functions directly (teleport + `try_pickup_focused()`, `toggle_pause_menu_to_tab()`) are **LOGIC/diagnostic** checks — label them that way in Tests Required.
 - Tier 3 = staleness gate + boot + experience check + log errors + screenshots; it presses no keys. Write out the player's full steps anyway. Every step and AC that needs input (keys, movement, mouse, menus) is accepted **only** by the story's Tier 4 playtest, which must exit 0 on the same fresh package before the story closes. A player-facing story with input-driven ACs therefore lists a Tier 4 script in Tests Required. `PENDING TIER 4` is retired, except `PENDING TIER 4 (bridge cannot drive: <reason>)` for an input the bridge cannot drive yet — that AC is not claimed, and the feature's Playable Status says so.
 - All tiers are plain local Python scripts — no BuildGraph, Horde, CI, or Gauntlet pipelines (`agent_rules_v2.md`). Packaging is slow (the first package can take an hour+; `package_playtest.py` cooks iteratively unless `--clean`) — that cost is accepted; never plan Tier 3 away to save time.
@@ -70,11 +76,6 @@ Write every story's **Tests Required** and **Playtest** sections against this la
 - **Visible on screen:** concrete things the screenshots must show (widgets, actors, text) — specific enough that a wrong screen clearly fails
 - **Proof:** which tier/script/run proves each step; every input-driven step names the Tier 4 check in `Scripts/playtests/usXXX_<name>.py` that proves it (or `PENDING TIER 4 (bridge cannot drive: <reason>)`)
 - **Playable alone:** `YES`, or `NO — playable after US-XXX` for a paired story whose feature needs the other half
-- **Capture/DPI:** playtest entry points use the shared per-monitor-aware
-  `Scripts/capture_dpi.py` helper and log monitor DPI plus viewport/client size. Normal Tier 3/Tier
-  4 playtests may remain below 1920x1080; marketing capture (`-MordecaiMarketingCapture`) must
-  pass the shared 1920x1080 preflight, whose failure names the actual resolution, DPI scale, and
-  monitor
 
 ## 4. Playable Status Line Format
 
