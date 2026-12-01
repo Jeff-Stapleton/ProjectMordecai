@@ -19,6 +19,7 @@
 #include "Mordecai/Combat/MordecaiGA_Dodge.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiGA_Parry.h"
+#include "Mordecai/Combat/MordecaiStaminaRuntimeComponent.h"
 #include "Mordecai/Combat/MordecaiStaminaSystem.h"
 #include "Mordecai/MordecaiCharacter.h"
 #include "Mordecai/MordecaiGameplayTags.h"
@@ -307,6 +308,174 @@ bool FMordecai_StaminaRuntime_BreakFreeAtFloorRestartsDelay::RunTest(
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_NonAuthorityBreakFreeDoesNotSpend,
+	"Mordecai.Stamina.Runtime.NonAuthorityBreakFreeDoesNotSpend",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_NonAuthorityBreakFreeDoesNotSpend::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	UMordecaiStatusEffectComponent* Status =
+		NewObject<UMordecaiStatusEffectComponent>(Env.Player);
+	Status->SetAbilitySystemComponentOverride(Env.GetASC());
+	Status->RegisterComponent();
+	TestTrue("real Rooted effect applied",
+		Status->ApplyStatusEffect(UMordecaiGE_Rooted::StaticClass(), Env.Player).IsValid());
+	Env.SetStamina(50.f);
+	Env.Player->SetRole(ROLE_SimulatedProxy);
+	Env.PlayerState->SetRole(ROLE_SimulatedProxy);
+
+	FGameplayEventData EventData;
+	EventData.Instigator = Env.Player;
+	Env.GetASC()->HandleGameplayEvent(MordecaiGameplayTags::Event_BreakFree, &EventData);
+
+	TestEqual("non-authority break-free cannot change stamina", Env.Stamina(), 50.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_DodgeAtFloorRestartsDelay,
+	"Mordecai.Stamina.Runtime.DodgeAtFloorRestartsDelay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_DodgeAtFloorRestartsDelay::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.SetStamina(-50.f);
+	Env.TickSeconds(0.75f);
+	Env.Press(MordecaiGameplayTags::Input_Dodge);
+	TestTrue("real dodge activates at the floor",
+		Env.Active(UMordecaiGA_Dodge::StaticClass()));
+	Env.TickSeconds(0.5f);
+	TestEqual("dodge at the floor restarts the full regen delay",
+		Env.Stamina(), -50.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_MeleeAtFloorRestartsDelay,
+	"Mordecai.Stamina.Runtime.MeleeAtFloorRestartsDelay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_MeleeAtFloorRestartsDelay::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.SetStamina(-50.f);
+	Env.TickSeconds(0.75f);
+	Env.Press(MordecaiGameplayTags::Input_LightAttack);
+	TestTrue("real melee activates at the floor",
+		Env.Active(UMordecaiGA_MeleeAttack::StaticClass()));
+	Env.TickSeconds(0.5f);
+	TestEqual("melee at the floor restarts the full regen delay",
+		Env.Stamina(), -50.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_ParryAtFloorRestartsDelay,
+	"Mordecai.Stamina.Runtime.ParryAtFloorRestartsDelay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_ParryAtFloorRestartsDelay::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.SetStamina(-50.f);
+	Env.TickSeconds(0.75f);
+	Env.Press(MordecaiGameplayTags::Input_Parry);
+	TestTrue("real parry activates at the floor",
+		Env.Active(UMordecaiGA_Parry::StaticClass()));
+	Env.TickSeconds(0.5f);
+	TestEqual("parry at the floor restarts the full regen delay",
+		Env.Stamina(), -50.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_BlockAtFloorRestartsDelay,
+	"Mordecai.Stamina.Runtime.BlockAtFloorRestartsDelay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_BlockAtFloorRestartsDelay::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.Press(MordecaiGameplayTags::Input_Block);
+	UMordecaiGA_Block* Block = Env.Instance<UMordecaiGA_Block>();
+	if (!TestNotNull("real block instance", Block))
+	{
+		return true;
+	}
+	Env.TickSeconds(Block->GetPerfectBlockWindowSeconds() + 0.05f);
+	Env.SetStamina(-50.f);
+	Env.TickSeconds(0.75f);
+	Block->ReceiveBlockedHit(10.f, Env.World->GetTimeSeconds());
+	Env.TickSeconds(0.5f);
+	TestEqual("blocked hit at the floor restarts the full regen delay",
+		Env.Stamina(), -50.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_SprintAtFloorRestartsDelay,
+	"Mordecai.Stamina.Runtime.SprintAtFloorRestartsDelay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_StaminaRuntime_SprintAtFloorRestartsDelay::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiStaminaRuntimeTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.SetStamina(-50.f);
+	Env.TickSeconds(0.75f);
+	Env.Player->SetSprinting(true);
+	Env.TickMovingSeconds(FrameSeconds);
+	Env.Player->SetSprinting(false);
+	Env.TickSeconds(0.5f);
+	TestEqual("moving sprint at the floor restarts the full regen delay",
+		Env.Stamina(), -50.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_StaminaRuntime_SpendClampsAtFloor,
 	"Mordecai.Stamina.Runtime.SpendClampsAtFloor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -322,11 +491,9 @@ bool FMordecai_StaminaRuntime_SpendClampsAtFloor::RunTest(const FString& Paramet
 	}
 
 	Env.SetStamina(-45.f);
-	Env.GetASC()->ApplyModToAttribute(
-		UMordecaiAttributeSet::GetStaminaAttribute(), EGameplayModOp::Additive, -25.f);
+	UMordecaiStaminaRuntimeComponent::SpendStamina(Env.GetASC(), 25.f);
 	TestEqual("spending near the floor clamps at -50", Env.Stamina(), -50.f);
-	Env.GetASC()->ApplyModToAttribute(
-		UMordecaiAttributeSet::GetStaminaAttribute(), EGameplayModOp::Additive, -25.f);
+	UMordecaiStaminaRuntimeComponent::SpendStamina(Env.GetASC(), 25.f);
 	TestEqual("spending at the floor never goes below -50", Env.Stamina(), -50.f);
 	return true;
 }
