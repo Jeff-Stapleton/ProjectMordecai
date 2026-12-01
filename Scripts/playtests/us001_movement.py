@@ -16,10 +16,12 @@ PlayerStart at (0, 0) facing +X, lane L1 (y=-800, x -1000..+1600: plain floor) a
 shoves, blocks or kills the player mid-measurement.
 
 Steps (every step is a check: PASS, FAIL, SKIP or WARN; --plan prints them as a table):
-  1. Boot MovementTestMap: the combat HUD with its Health / Stamina bars and the SP text
+  1. Boot MovementTestMap: capture the earliest frame available after bridge readiness, then
+     verify the combat HUD with its Health / Stamina bars and the SP text
      '10 / 10' is on screen; the player is a live MordecaiCharacter at the spawn (0, 0); the
      runtime input mapping context is active; the green FacingArrow is registered, visible to
-     every player and points along the pawn's world forward vector.  Screenshot.
+     every player and points along the pawn's world forward vector.  Capture a settled start
+     frame and reject debug-message pixels in either boot sample.
   2. WASD from the spawn, A -> W -> D -> S (a square on the open floor that ends back at the
      spawn): each key held 0.4 s moves the player > 100 cm the right way along its world axis
      (W=+X, S=-X, D=+Y, A=-Y) and < 30 cm along the other.
@@ -163,14 +165,17 @@ DEBUG_REGION_HEIGHT_RATIO = 0.60
 ON_SCREEN_LOG_RE = re.compile(
     r"AddOnScreenDebugMessage|LogBlueprintUserMessages|PrintString", re.IGNORECASE)
 STEAM_SOCKET_RE = re.compile(
-    r"(?:SocketSubsystemSteamIP|Steam.{0,80}socket|socket.{0,80}Steam)."
-    r"{0,120}(?:deprecated|deprecation|obsolete)",
+    r"(?:\bLogSockets\s*:\s*Warning\s*:|"
+    r"\b(?:Log\w+\s*:\s*)?Warning\s*:.*\b(?:Steam|SocketSubsystemSteamIP)\b)",
     re.IGNORECASE,
 )
 
 KNOWN_ISSUES = ()
 
 SCREENSHOTS = {
+    "boot_earliest": "the earliest rendered MovementTestMap frame available after the bridge "
+                     "reports the experience ready; sampled for short-lived yellow/cyan engine "
+                     "messages before the HUD and spawn observations complete",
     "start": "MovementTestMap from the fixed overhead camera (pitch -50, looking +X): the open "
              "grid floor, the player at the centre, no enemies or pickups, the combat HUD "
              "(Health / Stamina / Posture / SP bars top-left with '10 / 10', 'Kills: 0' "
@@ -349,10 +354,11 @@ PLAN = (
          "registered with a scene proxy, recently rendered, owner visibility unrestricted, "
          f"length={ARROW_LENGTH:g}, size={ARROW_SIZE:g}, and world forward aligned with the "
          "pawn forward vector", proves=("AC-2.1.5",)),
-    Step("player_hygiene_debug_text", "analyze the packaged start screenshot -> fewer than "
+    Step("player_hygiene_debug_text", "analyze the earliest post-readiness boot frame and the "
+         "settled packaged start screenshot -> each has fewer than "
          f"{MIN_DEBUG_COLORED_PIXELS} pixels matching UE's default yellow or cyan screen-message "
          "colors in the HUD/upper-screen region; scan game.log -> no AddOnScreenDebugMessage, "
-         "Blueprint PrintString, or deprecated Steam socket warning source"),
+         "Blueprint PrintString, LogSockets warning, or Steam configuration warning source"),
     *[Step(check, f"hold {key} {MOVE_HOLD_S:g}s (retry once if a frame hitch yields a short "
            f"correct-direction move) -> player.location moves > {MOVE_MIN:g} cm along {d}, "
            f"< {CROSS_MAX:g} cm across",
@@ -502,6 +508,10 @@ class Us001Run(kit.PlaytestRun):
 
     # --- step 1: boot --------------------------------------------------------------------
     def step_boot(self):
+        # Bridge.launch has already waited for readiness.  Capture before the observations below
+        # consume more time so short-lived boot messages cannot expire before the settled sample.
+        self.shot("boot_earliest")
+
         def hud_ok(st):
             widgets = st.get("widgets") if isinstance(st.get("widgets"), list) else []
             classes = " ".join(str(w.get("class")) for w in widgets if isinstance(w, dict)).lower()
@@ -588,19 +598,29 @@ class Us001Run(kit.PlaytestRun):
         self.attempt("player_hygiene_debug_text", self._player_hygiene_check)
 
     def _player_hygiene_check(self):
-        frame = self.screens[-1]["path"] if self.screens else None
-        if not frame:
-            return "FAIL", "the packaged start screenshot is unavailable", None
+        labels = ("boot_earliest", "start")
+        frames = [entry["path"] for label in labels for entry in self.screens
+                  if entry.get("label") == label and entry.get("path")]
+        missing = [label for label in labels
+                   if not any(entry.get("label") == label and entry.get("path")
+                              for entry in self.screens)]
+        if missing:
+            return ("FAIL", f"required packaged hygiene frame(s) unavailable: {missing}", None)
         log_path = self.game_log if self.game_log and os.path.isfile(self.game_log) else None
-        result = analyze_player_hygiene(frame, log_path)
+        result = analyze_player_hygiene(frames, log_path)
         if self.mode == "launch" and not result["log_checked"]:
             result["passed"] = False
             result["analysis_errors"].append("game.log was unavailable during the launched run")
+        samples = ", ".join(
+            f"{os.path.basename(frame['image'])}: {frame['yellow_pixels']} yellow/"
+            f"{frame['cyan_pixels']} cyan"
+            for frame in result["frames"]
+        )
         detail = (
-            f"upper-screen region {result['region']} of {result['image_size']}: "
-            f"{result['yellow_pixels']} yellow and {result['cyan_pixels']} cyan debug-color "
-            f"pixels (fail at {MIN_DEBUG_COLORED_PIXELS}); "
-            f"{len(result['log_violations'])} on-screen/Steam deprecation log violation(s)"
+            f"{len(result['frames'])} boot frame(s), upper-screen region {result['region']} of "
+            f"{result['image_size']} ({samples}); each fails at "
+            f"{MIN_DEBUG_COLORED_PIXELS} debug-color pixels; "
+            f"{len(result['log_violations'])} on-screen/socket/Steam warning log violation(s)"
         )
         if result["log_violations"]:
             detail += ": " + " | ".join(result["log_violations"][:4])
@@ -1291,29 +1311,47 @@ class Us001Run(kit.PlaytestRun):
 Run = Us001Run  # the story runner (Scripts/playtest_story.py) reads a script's Run class
 
 
-def analyze_player_hygiene(image_path, log_path=None):
-    """Numerically reject issue #29's default-color screen text and runtime warning sources."""
+def analyze_player_hygiene(image_paths, log_path=None):
+    """Reject issue #29 screen text in every sampled boot frame and runtime warning source."""
     from PIL import Image
 
     errors = []
-    with Image.open(image_path) as source:
-        image = source.convert("RGB")
-        region = (
-            0,
-            0,
-            max(1, int(image.width * DEBUG_REGION_WIDTH_RATIO)),
-            max(1, int(image.height * DEBUG_REGION_HEIGHT_RATIO)),
-        )
-        pixels = image.crop(region).get_flattened_data()
-        yellow = sum(
-            red >= 200 and green >= 200 and blue <= 90 and abs(red - green) <= 70
-            for red, green, blue in pixels
-        )
-        pixels = image.crop(region).get_flattened_data()
-        cyan = sum(
-            red <= 90 and green >= 180 and blue >= 180 and abs(green - blue) <= 70
-            for red, green, blue in pixels
-        )
+    if isinstance(image_paths, (str, bytes, os.PathLike)):
+        paths = [image_paths]
+    else:
+        paths = list(image_paths)
+    frames = []
+    for image_path in paths:
+        with Image.open(image_path) as source:
+            image = source.convert("RGB")
+            region = (
+                0,
+                0,
+                max(1, int(image.width * DEBUG_REGION_WIDTH_RATIO)),
+                max(1, int(image.height * DEBUG_REGION_HEIGHT_RATIO)),
+            )
+            yellow = 0
+            cyan = 0
+            for red, green, blue in image.crop(region).getdata():
+                yellow += (
+                    red >= 200 and green >= 200 and blue <= 90 and abs(red - green) <= 70
+                )
+                cyan += (
+                    red <= 90 and green >= 180 and blue >= 180 and abs(green - blue) <= 70
+                )
+            frames.append({
+                "image": os.path.abspath(image_path),
+                "image_size": [image.width, image.height],
+                "region": list(region),
+                "yellow_pixels": yellow,
+                "cyan_pixels": cyan,
+            })
+    if not frames:
+        errors.append("no boot frames were supplied for player-hygiene analysis")
+    yellow = max((frame["yellow_pixels"] for frame in frames), default=0)
+    cyan = max((frame["cyan_pixels"] for frame in frames), default=0)
+    image_size = frames[0]["image_size"] if frames else None
+    region = frames[0]["region"] if frames else None
 
     violations = []
     log_checked = bool(log_path and os.path.isfile(log_path))
@@ -1334,9 +1372,11 @@ def analyze_player_hygiene(image_path, log_path=None):
     )
     return {
         "passed": passed,
-        "image": os.path.abspath(image_path),
-        "image_size": [image.width, image.height],
-        "region": list(region),
+        "image": frames[0]["image"] if len(frames) == 1 else None,
+        "images": [frame["image"] for frame in frames],
+        "frames": frames,
+        "image_size": image_size,
+        "region": region,
         "minimum_colored_pixels": MIN_DEBUG_COLORED_PIXELS,
         "yellow_pixels": yellow,
         "cyan_pixels": cyan,

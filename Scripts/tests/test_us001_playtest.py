@@ -560,7 +560,8 @@ class TestUs001TodaysGame(PlaytestCase):
         code, rep = self.play(server)
         self.assertEqual(code, 0)
         self.assertEqual([s["label"] for s in rep["screenshots"]],
-                         ["start", "after_moves", "physical_mouse_off_axis", "facing_arrow"])
+                         ["boot_earliest", "start", "after_moves",
+                          "physical_mouse_off_axis", "facing_arrow"])
         for s in rep["screenshots"]:
             self.assertTrue(ab.file_complete(s["path"]), s["path"])
             self.assertEqual(s["expect"], us001.SCREENSHOTS[s["label"]])
@@ -913,6 +914,37 @@ class TestPlayerHygieneRegression(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["cyan_pixels"], us001.MIN_DEBUG_COLORED_PIXELS)
         self.assertEqual(len(result["log_violations"]), 2)
+
+    def test_real_steam_socket_config_warning_text_fails(self):
+        self.write_frame()
+        self.write_log(
+            "LogSockets: Warning: bAllowP2PPacketRelay has moved from OnlineSubsystemSteam "
+            "to SocketSubsystemSteamIP, previous location is depreceated\n"
+            "LogSockets: Warning: P2PConnectionTimeout has moved from OnlineSubsystemSteam "
+            "to SocketSubsystemSteamIP, previous location is depreceated\n"
+            "LogSockets: Warning: Missing P2PCleanupTimeout key in SocketSubsystemSteamIP "
+            "of DefaultEngine.ini\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["log_violations"]), 3)
+
+    def test_every_sampled_frame_is_checked_for_expiring_boot_messages(self):
+        self.write_frame()
+        early = os.path.join(self._tmp.name, "boot_earliest.png")
+        image = Image.new("RGB", (1280, 720), (32, 32, 32))
+        for index in range(us001.MIN_DEBUG_COLORED_PIXELS):
+            image.putpixel((300 + index, 120), (255, 255, 0))
+        image.save(early)
+        self.write_log()
+
+        result = us001.analyze_player_hygiene([early, self.image], self.log)
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["frames"]), 2)
+        self.assertEqual(result["frames"][0]["yellow_pixels"],
+                         us001.MIN_DEBUG_COLORED_PIXELS)
+        self.assertEqual(result["frames"][1]["yellow_pixels"], 0)
 
 
 # ---------------------------------------------------------------------------

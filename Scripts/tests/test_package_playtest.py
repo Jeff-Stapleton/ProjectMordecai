@@ -93,6 +93,16 @@ class TestDefaultMaps(unittest.TestCase):
         self.assertIn("-cookmapsonly", text)
         self.assertNotIn("-allmaps", text)
 
+    def test_package_bat_captures_tool_exit_codes_before_branching(self):
+        with open(PACKAGE_BAT, encoding="utf-8") as stream:
+            text = stream.read().lower()
+        self.assertIn("setlocal enableextensions enabledelayedexpansion", text)
+        self.assertIn('set "uat_exit=!errorlevel!"', text)
+        self.assertIn('if not "!uat_exit!"=="0" (', text)
+        self.assertIn('set "zip_exit=!errorlevel!"', text)
+        self.assertIn('if not "!zip_exit!"=="0" (', text)
+        self.assertNotRegex(text, r"if\s+%errorlevel%\s+neq")
+
     def test_every_playtest_script_map_is_cooked(self):
         scripts, errors = ps.discover()
         self.assertEqual(errors, [], "a playtest script does not import, so its map is unknown")

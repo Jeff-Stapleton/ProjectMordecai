@@ -608,7 +608,7 @@ The contract is `Specs/story_playtests_v1.md`.
 2. Tier 3 for **every** story (current rule) or only player-facing ones?
 3. HEADLESS stories may launch the editor for Tier 2: confirm.
 4. ~~`Package.bat`: switch to `-CookAll -CookMapsOnly`, or retire it?~~
-   **Resolved 2026-12-01 (Jeff): keep `Package.bat` and use `-CookAll -CookMapsOnly`.**
+   **Resolved 2026-12-01 (coordinator): keep `Package.bat` and use `-CookAll -CookMapsOnly`.**
 5. ~~The cron prompts reference removed `stories/` folders~~ **Resolved 2026-10-19.** All Mordecai context moved from `~/.openclaw` into the repo: `CLAUDE.md`, `Specs/`, `stories/` (restored from git history), `.claude/skills/`, `Scripts/check_editor.py`, `Scripts/ue_remote_exec.py`. The superseded `AGENT_RULES.md` was not migrated. All four OpenClaw Mordecai cron jobs are disabled, so nothing is scheduled; the prompts are kept for reference in `stories/agent-prompts/`. Choosing a new scheduler is a later decision.
 6. ~~Phase 2 transport/port and whether the MCP server should be registered globally or per-project.~~ **Resolved 2026-10-20** (Jeff may revisit).
    - **Transport:** localhost-only TCP on `127.0.0.1`, newline-delimited JSON (`Specs/agent_bridge_v1.md` §2-§3).

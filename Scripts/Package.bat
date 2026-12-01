@@ -1,5 +1,5 @@
 @echo off
-setlocal
+setlocal EnableExtensions EnableDelayedExpansion
 
 set ENGINE_DIR=C:\Users\jeffd\Documents\Gamedev\UnrealEngine
 set PROJECT_DIR=C:\Users\jeffd\Documents\Gamedev\ProjectMordecai
@@ -32,12 +32,13 @@ call "%RUNUAT%" BuildCookRun ^
     -unattended ^
     -utf8output
 
-if %ERRORLEVEL% NEQ 0 (
+set "UAT_EXIT=!ERRORLEVEL!"
+if not "!UAT_EXIT!"=="0" (
     echo.
     echo ============================================
-    echo  PACKAGING FAILED (exit code %ERRORLEVEL%)
+    echo  PACKAGING FAILED (exit code !UAT_EXIT!)
     echo ============================================
-    exit /b %ERRORLEVEL%
+    exit /b !UAT_EXIT!
 )
 
 echo.
@@ -53,13 +54,14 @@ set ZIP_PATH=%ARCHIVE_DIR%\%ZIP_NAME%
 
 powershell -NoProfile -Command "Compress-Archive -Path '%ARCHIVE_DIR%\Windows\*' -DestinationPath '%ZIP_PATH%' -Force"
 
-if %ERRORLEVEL% NEQ 0 (
+set "ZIP_EXIT=!ERRORLEVEL!"
+if not "!ZIP_EXIT!"=="0" (
     echo.
     echo ============================================
     echo  ZIP FAILED — staged build is still at:
     echo  %ARCHIVE_DIR%\Windows\
     echo ============================================
-    exit /b %ERRORLEVEL%
+    exit /b !ZIP_EXIT!
 )
 
 echo.
