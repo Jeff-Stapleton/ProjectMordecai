@@ -67,6 +67,7 @@ Exit codes:
 
 import math
 import os
+import re
 import sys
 import time
 import threading
@@ -153,6 +154,19 @@ GAMEPAD_MIN = 100.0
 GAMEPAD_TIMEOUT_S = 1.0
 ARROW_LENGTH = 80.0
 ARROW_SIZE = 1.5
+
+# Issue #29: UE's default screen-message colors. The MovementTestMap start frame has no
+# yellow/cyan world art, so a small anti-aliased text run in the upper screen is significant.
+MIN_DEBUG_COLORED_PIXELS = 8
+DEBUG_REGION_WIDTH_RATIO = 0.82
+DEBUG_REGION_HEIGHT_RATIO = 0.60
+ON_SCREEN_LOG_RE = re.compile(
+    r"AddOnScreenDebugMessage|LogBlueprintUserMessages|PrintString", re.IGNORECASE)
+STEAM_SOCKET_RE = re.compile(
+    r"(?:SocketSubsystemSteamIP|Steam.{0,80}socket|socket.{0,80}Steam)."
+    r"{0,120}(?:deprecated|deprecation|obsolete)",
+    re.IGNORECASE,
+)
 
 KNOWN_ISSUES = ()
 
@@ -335,6 +349,10 @@ PLAN = (
          "registered with a scene proxy, recently rendered, owner visibility unrestricted, "
          f"length={ARROW_LENGTH:g}, size={ARROW_SIZE:g}, and world forward aligned with the "
          "pawn forward vector", proves=("AC-2.1.5",)),
+    Step("player_hygiene_debug_text", "analyze the packaged start screenshot -> fewer than "
+         f"{MIN_DEBUG_COLORED_PIXELS} pixels matching UE's default yellow or cyan screen-message "
+         "colors in the HUD/upper-screen region; scan game.log -> no AddOnScreenDebugMessage, "
+         "Blueprint PrintString, or deprecated Steam socket warning source"),
     *[Step(check, f"hold {key} {MOVE_HOLD_S:g}s (retry once if a frame hitch yields a short "
            f"correct-direction move) -> player.location moves > {MOVE_MIN:g} cm along {d}, "
            f"< {CROSS_MAX:g} cm across",
@@ -567,6 +585,28 @@ class Us001Run(kit.PlaytestRun):
 
         self.observe("facing_arrow", ["player"], arrow_ok, arrow_text, timeout_s=3)
         self.shot("start")
+        self.attempt("player_hygiene_debug_text", self._player_hygiene_check)
+
+    def _player_hygiene_check(self):
+        frame = self.screens[-1]["path"] if self.screens else None
+        if not frame:
+            return "FAIL", "the packaged start screenshot is unavailable", None
+        log_path = self.game_log if self.game_log and os.path.isfile(self.game_log) else None
+        result = analyze_player_hygiene(frame, log_path)
+        if self.mode == "launch" and not result["log_checked"]:
+            result["passed"] = False
+            result["analysis_errors"].append("game.log was unavailable during the launched run")
+        detail = (
+            f"upper-screen region {result['region']} of {result['image_size']}: "
+            f"{result['yellow_pixels']} yellow and {result['cyan_pixels']} cyan debug-color "
+            f"pixels (fail at {MIN_DEBUG_COLORED_PIXELS}); "
+            f"{len(result['log_violations'])} on-screen/Steam deprecation log violation(s)"
+        )
+        if result["log_violations"]:
+            detail += ": " + " | ".join(result["log_violations"][:4])
+        if result["analysis_errors"]:
+            detail += "; " + "; ".join(result["analysis_errors"])
+        return ("PASS" if result["passed"] else "FAIL"), detail, result
 
     # --- step 2: WASD ----------------------------------------------------------------------
     def step_moves(self):
@@ -1249,6 +1289,62 @@ class Us001Run(kit.PlaytestRun):
 
 
 Run = Us001Run  # the story runner (Scripts/playtest_story.py) reads a script's Run class
+
+
+def analyze_player_hygiene(image_path, log_path=None):
+    """Numerically reject issue #29's default-color screen text and runtime warning sources."""
+    from PIL import Image
+
+    errors = []
+    with Image.open(image_path) as source:
+        image = source.convert("RGB")
+        region = (
+            0,
+            0,
+            max(1, int(image.width * DEBUG_REGION_WIDTH_RATIO)),
+            max(1, int(image.height * DEBUG_REGION_HEIGHT_RATIO)),
+        )
+        pixels = image.crop(region).get_flattened_data()
+        yellow = sum(
+            red >= 200 and green >= 200 and blue <= 90 and abs(red - green) <= 70
+            for red, green, blue in pixels
+        )
+        pixels = image.crop(region).get_flattened_data()
+        cyan = sum(
+            red <= 90 and green >= 180 and blue >= 180 and abs(green - blue) <= 70
+            for red, green, blue in pixels
+        )
+
+    violations = []
+    log_checked = bool(log_path and os.path.isfile(log_path))
+    if log_checked:
+        try:
+            with open(log_path, encoding="utf-8", errors="replace") as stream:
+                for number, line in enumerate(stream, 1):
+                    text = line.strip()
+                    if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
+                        violations.append(f"line {number}: {text}")
+        except OSError as exc:
+            errors.append(f"could not read game.log: {exc}")
+    passed = (
+        yellow < MIN_DEBUG_COLORED_PIXELS
+        and cyan < MIN_DEBUG_COLORED_PIXELS
+        and not violations
+        and not errors
+    )
+    return {
+        "passed": passed,
+        "image": os.path.abspath(image_path),
+        "image_size": [image.width, image.height],
+        "region": list(region),
+        "minimum_colored_pixels": MIN_DEBUG_COLORED_PIXELS,
+        "yellow_pixels": yellow,
+        "cyan_pixels": cyan,
+        "log_checked": log_checked,
+        "log": os.path.abspath(log_path) if log_path else None,
+        "log_violations": violations,
+        "analysis_errors": errors,
+    }
 
 
 def _pawn_native(st):

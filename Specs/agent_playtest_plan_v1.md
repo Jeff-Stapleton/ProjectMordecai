@@ -179,7 +179,15 @@ The contract is `Specs/story_playtests_v1.md`.
   - Fix: the label is a billboard. It uses absolute rotation (the actor's rotation never turns it), defaults to (50, 180, 0) (square to the default diorama camera), and every frame, in `TG_PostUpdateWork` after the camera update, `AMordecaiItemPickup::Tick` turns it to the local player's camera: X = the camera's backward vector, Z = its up (`ComputeNameLabelRotation`). It never ticks on a dedicated server.
   - Tier 1: `Mordecai.Items.ItemPickup.NameLabel*` (red before the fix). Tier 2: `verify_pie_inventory.py` phase 1 measures every label against the PIE camera. Tier 4: us079 `pickup_labels` requires `facing` and `upright` ≥ 0.99.
   - Verified on `92e7575` (fresh package): Tier 3 `Saved/Playtests/20261028-232530-boot` `engine_01.png`..`engine_03.png` show all six labels level, reading left to right (before: `Saved/Playtests/20261028-195434-boot/engine_02.png`). Tier 4 `pickup_labels` PASS, 6/6 at facing 1.000 and upright 1.000 (`Saved/Playtests/20261028-232550-us079`). The label text renders light gray and the far labels are faint on the light floor (the engine's default lit text material): readability beyond orientation, not filed yet.
-- Steam socket config deprecation warnings print on screen (`DefaultEngine.ini` SocketSubsystemSteamIP keys).
+- **Player-facing debug text and Steam socket warnings (FIXED, issue #29).**
+  - The three named `MORDECAI: ...` messages are now `UE_LOG` only
+    (`MordecaiHeroComponent.cpp`, `MordecaiCharacter.cpp`), and the source audit found no
+    `AddOnScreenDebugMessage` / Blueprint `PrintString` in Mordecai runtime content and no
+    `SocketSubsystemSteamIP` keys in `Config/`.
+  - Tier 4 `us001_movement.py` check `player_hygiene_debug_text` has no `known_issue`: it
+    numerically rejects UE's default yellow/cyan screen-message colors in the packaged start
+    frame and rejects Blueprint/on-screen-message and deprecated Steam socket sources in
+    `game.log`.
 - **Loading screen is Lyra-branded (FIXED, issue #39).** Found by Phase 1: `Saved/Playtests/20261018-223717-boot/engine_01.png` and `engine_02.png` (`-PlaytestShotDelay=0`) show the glowing LYRA logo, plus the debug line "Keeping loading screen up for an additional 2.00 seconds to allow texture streaming...".
   - Cause:
     - `Config/DefaultGame.ini` set `CommonLoadingScreenSettings.LoadingScreenWidget` to Lyra's `W_LoadingScreen_Host`. Unless `ULyraLoadingScreenSubsystem` has a content widget, the host shows `W_LoadingScreen_DefaultContent` (`W_LyraLogo_LoadingScreen`) and `W_LoadingScreenReasonDebugText`.
@@ -225,7 +233,8 @@ The contract is `Specs/story_playtests_v1.md`.
   - Verified on `9b53480`: Tier 1 682 passed / 0 failed (`Saved/TestLogs/tests-20261023-084222.log`); PIE 10/10. Tier 3 boot PASS on a fresh package (`Saved/Playtests/20261023-122030-boot`): B_MordecaiArenaExperience in 5.2 s, `content_cooked` PASS, no crash, no GC-verification error in `game.log`. Regression check with `us054_arena.py` on the same package (`20261023-122238-us054`, `20261023-122636-us054`): the same FAIL set as the base commit `32d3927` (`20261023-150847-us054`). The only check that differs between runs is `walk_to_frontliner3` (N14).
 - `BP_CameraMode_Diorama.uasset` references the missing class `/Script/MordecaiCoreRuntime.MordecaiCameraMode_Diorama` (cook warning). Stale asset, so delete it or re-parent it.
 - 23 path-string content loads in Mordecai C++. They are safe now that all of `/MordecaiCore` is cooked, but better as `UPROPERTY` references.
-- `Scripts/Package.bat` uses `-allmaps`, which isn't a UAT flag. It cooks only `MapsToCook`.
+- **`Scripts/Package.bat` ignored all-map request (FIXED, issue #43).** It now passes UAT's
+  real `-CookAll -CookMapsOnly` switches, matching `package_playtest.py --all-maps`.
 - Commit `52735cd`'s subject starts with a UTF-8 BOM (cosmetic).
 
 **Found by Phase 2** (by the bridge's `state` and the first Tier 4 run, `Saved/Playtests/20261020-144643-us079`; see also `Specs/agent_bridge_v1.md` §9). Each item is a game bug to fix or file. None of them may be worked around in a playtest.
@@ -279,7 +288,6 @@ The contract is `Specs/story_playtests_v1.md`.
   - Tier 3 `Saved/Playtests/20261028-085310-boot`: three red bodies under the three bars in `engine_01..03.png`, and 0 errors in `game.log` (before: three "no visible mesh").
   - Tier 4 `enemies_visible` PASS, 3/3 `mesh=True`, in `Saved/Playtests/20261028-085332-us054` and the sweep's `20261028-090901-us054`.
 - **The inventory filter bar overlaps the "Stored Resources" header.** The category buttons (Materials, Quest) draw over the ledger heading (`Saved/Playtests/20261020-144643-us079/bridge_02.png`).
-- **On-screen debug text is shown to players.** "MORDECAI: Programmatic IMC created and input bound successfully (including 4 spell actions)." appears in yellow under the HUD bars (`bridge_02.png`; message from `MordecaiHeroComponent.cpp:402`).
 - **The CommonUI pool left inventory rows stale on a second menu open.** Confirmed by the first Phase 3 sweep (below). **FIXED in code** (issue #28, US-094, `a8aaa51`).
   - CommonUI pools the pause-menu widget. On close, the menu's Slate tree is released one core tick later, and the content's `NativeDestruct` unbinds the inventory tab.
   - A reopen reuses the same instance. `NativeOnInitialized` does not run again, and `RebuildContentArea` short-circuits on the unchanged content class, so the tab stayed unbound: stale rows, '--' after a filter click, and Identify silently failing.
@@ -413,7 +421,6 @@ The contract is `Specs/story_playtests_v1.md`.
   - Open the inventory before any pickup ("Inventory is empty.", correct), close it, then pick up all six items: the second open still shows "Inventory is empty." and "No resources stored." (`us079_inventory.py` checks `menu_rows`, `menu_ledger_rows`, `identify_button`, `filter_*`; `bridge_03.png`).
   - A player who opens the inventory twice sees a stale, empty list.
 - **A false PASS in that sweep, now fixed.** `us054_arena.py` `melee_lmb` passed only because it compared enemy health (100, N13) against the AC's 200. It now compares against the nearest enemy's health before the click, so a sweep before US-083 would show it FAIL (attacks were not bound). Since US-083 `melee_lmb` and `dodge_lalt` carry no `known_issue` and are expected to PASS: a FAIL there is NEW.
-- **More on-screen debug text.** "MORDECAI: Weapon loadout initialized — 5 weapons available" and "MORDECAI: SetupPlayerInputComponent called…" appear alongside the IMC message and the Steam warnings.
 
 **Found by the first exploratory-agent run** (2026-10-22, `py Scripts/explore_playtest.py --minutes 10` on the same fresh package of `8ea853b`, `Saved/Playtests/20261022-185207-explore/report.md`; 7.8 min, $3.07, 210 tool calls). The run independently re-found N7, N15, N14 and the stale inventory. The latter goes further: after several reopens the tab shows "--" placeholders, so the widget is unbound (`bridge_14.png`). New:
 - **N19 (state evidence) The player's invulnerability sticks after Blink.** `Mordecai.State.Invulnerable` stayed on the player after Blink ended (Casting tag gone, `spells[1].active` false) and was still there 6+ s later. This is an i-frame tag that is never removed.
@@ -600,7 +607,8 @@ The contract is `Specs/story_playtests_v1.md`.
 1. Worker timeouts (3600/4500s) vs packaging time (86 min first, 3-12 min after): raise them, or package in the background across cron runs?
 2. Tier 3 for **every** story (current rule) or only player-facing ones?
 3. HEADLESS stories may launch the editor for Tier 2: confirm.
-4. `Package.bat`: switch to `-CookAll -CookMapsOnly`, or retire it?
+4. ~~`Package.bat`: switch to `-CookAll -CookMapsOnly`, or retire it?~~
+   **Resolved 2026-12-01 (Jeff): keep `Package.bat` and use `-CookAll -CookMapsOnly`.**
 5. ~~The cron prompts reference removed `stories/` folders~~ **Resolved 2026-10-19.** All Mordecai context moved from `~/.openclaw` into the repo: `CLAUDE.md`, `Specs/`, `stories/` (restored from git history), `.claude/skills/`, `Scripts/check_editor.py`, `Scripts/ue_remote_exec.py`. The superseded `AGENT_RULES.md` was not migrated. All four OpenClaw Mordecai cron jobs are disabled, so nothing is scheduled; the prompts are kept for reference in `stories/agent-prompts/`. Choosing a new scheduler is a later decision.
 6. ~~Phase 2 transport/port and whether the MCP server should be registered globally or per-project.~~ **Resolved 2026-10-20** (Jeff may revisit).
    - **Transport:** localhost-only TCP on `127.0.0.1`, newline-delimited JSON (`Specs/agent_bridge_v1.md` §2-§3).

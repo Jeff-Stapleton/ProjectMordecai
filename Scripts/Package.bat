@@ -23,7 +23,8 @@ call "%RUNUAT%" BuildCookRun ^
     -clientconfig=%CONFIG% ^
     -build ^
     -cook ^
-    -allmaps ^
+    -CookAll ^
+    -CookMapsOnly ^
     -stage ^
     -pak ^
     -archive ^
