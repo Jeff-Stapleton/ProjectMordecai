@@ -170,6 +170,49 @@ def _infra(message, code, response=None):
     return BridgeError(message, kind="infra", response=response, code=code)
 
 
+def capture_environment_for_launch(bridge, extra_args, backend=None, log=log):
+    """Apply the marketing preflight or best-effort normal-launch DPI logging."""
+    marketing = any(
+        str(arg).lstrip("-").casefold() == "mordecaimarketingcapture"
+        for arg in extra_args
+    )
+    if marketing:
+        state = bridge.state(["game"])
+        game = state.get("game") if isinstance(state, dict) else {}
+        game = game if isinstance(game, dict) else {}
+        viewport_size = game.get("viewport_size")
+        try:
+            environment = capture_dpi.capture_preflight_for_process(
+                bridge.pid,
+                capture_size=viewport_size,
+                viewport_size=viewport_size,
+                log=log,
+                backend=backend,
+            )
+        except capture_dpi.CapturePreflightError as error:
+            raise _infra(str(error), "capture_preflight", error.environment) from error
+    else:
+        try:
+            state = bridge.state(["game"])
+            game = state.get("game") if isinstance(state, dict) else {}
+            game = game if isinstance(game, dict) else {}
+            viewport_size = game.get("viewport_size")
+            environment = capture_dpi.log_environment_for_process(
+                bridge.pid,
+                capture_size=viewport_size,
+                viewport_size=viewport_size,
+                log=log,
+                backend=backend,
+            )
+        except Exception as error:
+            warning = f"WARNING: DPI capture environment logging failed: {error}"
+            bridge.warnings.append(warning)
+            log(warning)
+            return None
+    bridge.capture_environment = environment
+    return environment
+
+
 def report_cli_error(error, prefix="[Agent-Bridge]", stream=None):
     """Print one concise BridgeError and return its documented process exit code."""
     stream = sys.stderr if stream is None else stream
@@ -758,33 +801,7 @@ class Bridge:
         try:
             self._wait_until_ready(t0, timeout, ready_timeout)
             if not test_launch:
-                state = self.state(["game"])
-                game = state.get("game") if isinstance(state, dict) else {}
-                game = game if isinstance(game, dict) else {}
-                viewport_size = game.get("viewport_size")
-                marketing = any(
-                    str(arg).lstrip("-").casefold() == "mordecaimarketingcapture"
-                    for arg in extra_args
-                )
-                if marketing:
-                    try:
-                        self.capture_environment = (
-                            capture_dpi.capture_preflight_for_process(
-                                self.pid,
-                                capture_size=viewport_size,
-                                viewport_size=viewport_size,
-                                log=log,
-                            )
-                        )
-                    except capture_dpi.CapturePreflightError as error:
-                        raise _infra(str(error), "capture_preflight", error.environment) from error
-                else:
-                    self.capture_environment = capture_dpi.log_environment_for_process(
-                        self.pid,
-                        capture_size=viewport_size,
-                        viewport_size=viewport_size,
-                        log=log,
-                    )
+                capture_environment_for_launch(self, extra_args)
         except BaseException:
             self._teardown_failed_launch()
             raise

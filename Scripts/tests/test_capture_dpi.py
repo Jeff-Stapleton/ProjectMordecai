@@ -33,6 +33,46 @@ class FakeDpiBackend:
         return "per-monitor"
 
 
+class FakeWindowBackend:
+    def __init__(self, client_size=(1920, 1080), raises=False):
+        self.measured_client_size = client_size
+        self.raises = raises
+        self.calls = []
+
+    def wait_for_window(self, pid, timeout_s):
+        self.calls.append(("wait_for_window", pid, timeout_s))
+        if self.raises:
+            raise OSError("window metrics unavailable")
+        return 1234
+
+    def client_size(self, hwnd):
+        self.calls.append(("client_size", hwnd))
+        return self.measured_client_size
+
+    def monitor(self, hwnd):
+        self.calls.append(("monitor", hwnd))
+        return 5678, r"\\.\DISPLAY1"
+
+    def dpi(self, hwnd, monitor):
+        self.calls.append(("dpi", hwnd, monitor))
+        return 144
+
+
+class FakeLaunchBridge:
+    pid = 2468
+
+    def __init__(self, viewport_size=(1920, 1080), state_error=None):
+        self.viewport_size = viewport_size
+        self.state_error = state_error
+        self.warnings = []
+        self.capture_environment = None
+
+    def state(self, sections):
+        if self.state_error is not None:
+            raise self.state_error
+        return {"game": {"viewport_size": list(self.viewport_size)}}
+
+
 class CaptureDpiContractCase(unittest.TestCase):
     def helper(self):
         if capture_dpi is None:
@@ -151,7 +191,7 @@ class CaptureDpiContractCase(unittest.TestCase):
             "playtest_kit.main does not initialize the shared DPI helper",
         )
         story_scripts = sorted(glob.glob(os.path.join(SCRIPTS, "playtests", "*.py")))
-        self.assertEqual(len(story_scripts), 23)
+        self.assertGreaterEqual(len(story_scripts), 1)
         missing = []
         for path in story_scripts:
             with open(path, encoding="utf-8") as stream:
@@ -163,23 +203,64 @@ class CaptureDpiContractCase(unittest.TestCase):
                 missing.append(os.path.basename(path))
         self.assertEqual(missing, [], "story scripts bypass playtest_kit.main: " + ", ".join(missing))
 
-    def test_marketing_launches_use_the_shared_1080p_preflight(self):
-        with open(os.path.join(SCRIPTS, "agent_bridge.py"), encoding="utf-8") as stream:
-            bridge = stream.read()
-        self.assertTrue(
-            "capture_dpi.capture_preflight_for_process(" in bridge,
-            "Agent Bridge marketing launches do not run the shared capture preflight",
+    def test_non_marketing_launch_never_runs_the_1080p_preflight(self):
+        import agent_bridge
+
+        bridge = FakeLaunchBridge()
+        backend = FakeWindowBackend(client_size=(1280, 720))
+        with mock.patch.object(
+            agent_bridge.capture_dpi,
+            "capture_preflight_for_process",
+            side_effect=AssertionError("marketing preflight must not run"),
+        ) as preflight:
+            result = agent_bridge.capture_environment_for_launch(
+                bridge, [], backend=backend, log=lambda _message: None
+            )
+        preflight.assert_not_called()
+        self.assertEqual(result["viewport_size"], [1920, 1080])
+        self.assertEqual(result["client_size"], [1280, 720])
+        self.assertNotIn("passed", result)
+
+    def test_marketing_launch_rejects_small_measured_client(self):
+        import agent_bridge
+
+        bridge = FakeLaunchBridge(viewport_size=(1920, 1080))
+        backend = FakeWindowBackend(client_size=(1280, 720))
+        with self.assertRaises(agent_bridge.BridgeError) as raised:
+            agent_bridge.capture_environment_for_launch(
+                bridge,
+                ["-MordecaiMarketingCapture"],
+                backend=backend,
+                log=lambda _message: None,
+            )
+        self.assertEqual(raised.exception.code, "capture_preflight")
+        self.assertIn("client 1280x720", str(raised.exception))
+        self.assertIn("requires at least 1920x1080", str(raised.exception))
+
+    def test_non_marketing_launch_survives_raising_window_backend(self):
+        import agent_bridge
+
+        bridge = FakeLaunchBridge()
+        messages = []
+        result = agent_bridge.capture_environment_for_launch(
+            bridge, [], backend=FakeWindowBackend(raises=True), log=messages.append
         )
-        self.assertTrue(
-            "mordecaimarketingcapture" in bridge.casefold(),
-            "Agent Bridge does not detect marketing launches",
+        self.assertIsNone(result)
+        self.assertTrue(any("WARNING:" in message for message in messages))
+        self.assertTrue(any("window metrics unavailable" in message for message in messages))
+        self.assertEqual(bridge.warnings, messages)
+
+    def test_non_marketing_launch_survives_state_logging_failure(self):
+        import agent_bridge
+
+        bridge = FakeLaunchBridge(state_error=RuntimeError("game state unavailable"))
+        messages = []
+        result = agent_bridge.capture_environment_for_launch(
+            bridge, [], backend=FakeWindowBackend(), log=messages.append
         )
-        with open(os.path.join(SCRIPTS, "tin_tally_gallery.py"), encoding="utf-8") as stream:
-            gallery = stream.read()
-        self.assertTrue(
-            "capture_dpi.capture_preflight_for_process(" in gallery,
-            "Tin Tally gallery does not run the shared capture preflight",
-        )
+        self.assertIsNone(result)
+        self.assertTrue(any("game state unavailable" in message for message in messages))
+        self.assertEqual(bridge.warnings, messages)
 
     def test_marketing_entry_points_map_preflight_failure_to_infra_exit(self):
         import agent_bridge

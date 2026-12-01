@@ -1631,8 +1631,6 @@ def main():
                 else:
                     capture_dpi.log_environment_for_process(
                         proc.pid,
-                        capture_size=(RES_X, RES_Y),
-                        viewport_size=(RES_X, RES_Y),
                         wait_s=0,
                         log=log,
                     )
