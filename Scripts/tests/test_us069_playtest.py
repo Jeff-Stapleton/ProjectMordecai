@@ -633,6 +633,29 @@ class TestUs069BeforeUs095(PlaytestCase):
         self.assertIn("while held", check["detail"])
         self.assertIn("pause_menu.open=False", check["detail"])
 
+    def test_missing_pause_menu_section_during_held_close_is_a_clean_fail(self):
+        world, server = self.serve()
+        original_state = world.state
+        omitted = False
+
+        def state_without_one_pause_menu(sections=None, radius=1500.0,
+                                         include_all_actors=False):
+            nonlocal omitted
+            state = original_state(sections, radius, include_all_actors)
+            if (not omitted and sections == ["player", "pause_menu", "game"]
+                    and world.menu_open):
+                omitted = True
+                state.pop("pause_menu")
+            return state
+
+        world.state = state_without_one_pause_menu
+        code, rep = self.play(server)
+        self.assertTrue(omitted, "the fake must feed a state without pause_menu")
+        self.assertEqual(code, 1, self.log.getvalue()[-3000:])
+        check = self.by_name(rep)["escape_held_close_stays_closed"]
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("pause_menu.open=None while held", check["detail"])
+
     def test_rb_alone_wraps_from_the_last_tab_to_the_first(self):
         _, server = self.serve(shoulder_steps={"Gamepad_RightShoulder": 1})
         code, rep = self.play(server)

@@ -372,8 +372,7 @@ PLAN = (
     Step("jump_space", f"tap {JUMP_KEY} -> wait_until player.movement_mode==\"Falling\" "
          f"within {JUMP_TIMEOUT_S:g}s", proves=("AC-2.1.4",)),
     Step("facing_mouse_physical", f"Win32 SetCursorPos to client ({FACING_MOUSE[0]:g}, "
-         f"{FACING_MOUSE[1]:g}) when the interactive desktop permits it, otherwise the "
-         f"bridge's Slate-routed real-input mouse fallback (right of the player, +Y) -> "
+         f"{FACING_MOUSE[1]:g}) (right of the player, +Y; no bridge mouse command) -> "
          f"when focus.cursor is available it lands within {FACING_CURSOR_TOL:g} viewport pixels; "
          f"wait_until player.rotation yaw {FACING_MOUSE_YAW:g} (+-{FACING_TOL:g}) within "
          f"{FACING_TIMEOUT_S:g}s", proves=("AC-2.1.2",)),

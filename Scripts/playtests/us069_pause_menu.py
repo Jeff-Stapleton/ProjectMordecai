@@ -890,7 +890,7 @@ class Us069Run(kit.PlaytestRun):
                     pass
 
         held_menu = _menu(held_state)
-        if held_menu["open"] is not True:
+        if held_menu.get("open") is not True:
             return ("FAIL", f"held {close_key} for {HELD_CLOSE_S:g}s: pause_menu.open="
                     f"{held_menu.get('open')} while held (it must stay open until key-up)", None)
 

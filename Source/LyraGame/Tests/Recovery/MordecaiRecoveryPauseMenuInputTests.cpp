@@ -65,9 +65,9 @@ namespace MordecaiRecoveryPauseMenuInputTest
 			}
 			MenuBindingCount = Handles.Num();
 
-			// UCommonActivatableWidget::NativeConstruct registers this after the menu's
-			// NativeOnInitialized bindings. Include it so Dispatch exercises the ordering that
-			// matters for held Escape/B, rather than testing the menu bindings in isolation.
+			// Tier 1 assumes the runtime order from NativeOnInitialized then NativeConstruct; it
+			// does not verify that order. Include the engine handler after the menu bindings so
+			// Dispatch exercises the assumed ordering that matters for held Escape/B.
 			UCommonInputSettings& Settings = ICommonInputModule::GetSettings();
 			Settings.LoadData();
 			const FDataTableRowHandle BackAction = Settings.GetDefaultBackAction();
@@ -435,15 +435,17 @@ bool FMordecai_Recovery_PauseMenu_HeldCloseBindingsUseRelease::RunTest(const FSt
 			}
 		};
 
-		const int32 PressBindings = Bindings.Dispatch(Key, IE_Pressed).Num();
-		if (PressBindings == 0 && Key == EKeys::Gamepad_Special_Right)
+		const TArray<FName> PressedBindings = Bindings.Dispatch(Key, IE_Pressed);
+		if (PressedBindings.IsEmpty() && Key == EKeys::Gamepad_Special_Right)
 		{
 			// Before #178 Start had no menu binding, so the gameplay Pause action handled
 			// the press and closed the menu while the physical button was still down.
 			++GameplayPauseEvents;
 			Menu->DeactivateWidget();
 		}
-		TestEqual(Label + TEXT(": press fires one menu binding"), PressBindings, 1);
+		TestEqual(Label + TEXT(": press fires one menu binding"), PressedBindings.Num(), 1);
+		TestFalse(Label + TEXT(": press does not fire the engine back action"),
+			PressedBindings.Contains(Bindings.EngineBackActionName));
 		TestTrue(Label + TEXT(": press is consumed before the engine back handler"),
 			Menu->IsActivated());
 
