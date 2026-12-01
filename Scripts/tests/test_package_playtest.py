@@ -97,6 +97,8 @@ class TestDefaultMaps(unittest.TestCase):
         with open(PACKAGE_BAT, encoding="utf-8") as stream:
             text = stream.read().lower()
         self.assertIn("setlocal enableextensions enabledelayedexpansion", text)
+        self.assertIn('cmd /d /c call "%runuat%" buildcookrun', text)
+        self.assertNotRegex(text, r'(?m)^call "%runuat%" buildcookrun')
         self.assertIn('set "uat_exit=!errorlevel!"', text)
         self.assertIn('if not "!uat_exit!"=="0" (', text)
         self.assertIn('set "zip_exit=!errorlevel!"', text)

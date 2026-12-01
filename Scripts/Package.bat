@@ -16,7 +16,7 @@ echo  Output: %ARCHIVE_DIR%
 echo ============================================
 echo.
 
-call "%RUNUAT%" BuildCookRun ^
+cmd /d /c call "%RUNUAT%" BuildCookRun ^
     -project="%PROJECT_FILE%" ^
     -noP4 ^
     -platform=Win64 ^
