@@ -3,4 +3,4 @@
 #
 # agent_bridge.py and Scripts/playtests/*.py need only the standard library (plus Pillow for image checks).
 mcp>=2.3,<3     # Scripts/mordecai_play_mcp.py (2.x API: mcp.server.mcpserver.MCPServer)
-pillow>=10      # playtest_boot.py / agent_bridge.py screenshot checks
+pillow>=10,<14  # playtest_boot.py / agent_bridge.py screenshot checks; getdata() is removed in Pillow 14

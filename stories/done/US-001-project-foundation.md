@@ -131,30 +131,31 @@ Added 2026-10-22 by the Phase 3 Playability Recovery sweep (`Specs/story_playtes
 | 2 | `spawn_state` | state player, actors -> player.valid && !player.is_dead, within 100 cm of (0, 0), pawn native class MordecaiCharacter | AC-2.3.3 |
 | 3 | `imc_active` | state input -> "MordecaiIMC_Runtime" in input.mapping_contexts | AC-1.3.2 |
 | 4 | `facing_arrow` | state player.facing_arrow -> hidden_in_game=false, owner hidden=false, registered with a scene proxy, recently rendered, owner visibility unrestricted, length=80, size=1.5, and world forward aligned with the pawn forward vector | AC-2.1.5 |
-| 5 | `move_a` | hold A 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along -Y, < 30 cm across | AC-2.1.1, AC-1.3.2 |
-| 6 | `move_w` | hold W 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along +X, < 30 cm across | AC-2.1.1, AC-1.3.2 |
-| 7 | `move_d` | hold D 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along +Y, < 30 cm across | AC-2.1.1, AC-1.3.2 |
-| 8 | `move_s` | hold S 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along -X, < 30 cm across | AC-2.1.1, AC-1.3.2 |
-| 9 | `camera_fixed` | wait_until player.control_rotation == [-50, 0, 0] (+-0.5) after the moves | AC-1.2.2 |
-| 10 | `no_camera_rotation_input` | axis Gamepad_RightX=1, Gamepad_RightY=1 held; mouse to (200,100), (1100,620), (640,360) -> player.control_rotation stays [-50, 0, 0] at every sample | AC-1.2.4, AC-1.2.2 |
-| 11 | `walk_lane_wp1` | walk_to(0, -650) -> within 60 cm (waypoint to lane L1) | - |
-| 12 | `walk_lane_wp2` | walk_to(-700, -650) -> within 60 cm (waypoint to lane L1) | - |
-| 13 | `walk_lane_start` | walk_to(-700, -800) -> within 60 cm (lane L1 start) | - |
-| 14 | `walk_speed_baseline` | hold W 1s -> dx in [400, 700] cm and wait_until player.speed<1 within 0.75s of the release | AC-2.1.6 |
-| 15 | `walk_lane_reset` | walk_to(-700, -800) -> within 60 cm | - |
-| 16 | `sprint_shift` | tap LeftShift, hold W 1s -> dx > 700 cm; only while Mordecai.State.Sprinting is present, tap LeftShift again, then hold S 1s -> back to a walk (peak player.speed 500..750 cm/s) | AC-1.3.3, AC-2.1.3 |
-| 17 | `sprint_auto_clear_restart` | tap LeftShift, hold W 0.35s, release and observe speed <= 60 cm/s -> Mordecai.State.Sprinting auto-clears about 0.25s later; tap LeftShift -> the tag returns (then state-aware cleanup tap) | AC-1.3.3, AC-2.1.3 |
-| 18 | `walk_lane_reset2` | walk_to(-700, -800) -> within 60 cm | - |
-| 19 | `sprint_l3` | tap Gamepad_LeftThumbstick (L3), hold W 1s -> dx > 700 cm (then tap L3 again) | AC-1.3.3, AC-2.1.3 |
-| 20 | `jump_space` | tap SpaceBar -> wait_until player.movement_mode=="Falling" within 1s | AC-2.1.4 |
-| 21 | `facing_mouse_physical` | Win32 SetCursorPos to client (1100, 360) (right of the player, +Y; no bridge mouse command) -> when focus.cursor is available it lands within 5 viewport pixels; wait_until player.rotation yaw 90 (+-30) within 1s | AC-2.1.2 |
-| 22 | `single_cursor_mouse` | after physical mouse movement -> focus.input_type is MouseAndKeyboard and focus.mouse_cursor_shown=false; the screenshot-visible HUD reticle is the one gameplay cursor | AC-2.1.2 |
-| 23 | `attack_click_physical` | with the physical OS cursor still at the aim point, bridge click LMB through Slate -> Mordecai.State.Attacking appears in player.tags | AC-2.1.2 |
-| 24 | `combo_hit2` | wait for Mordecai.State.ComboWindow after Hit 1, click LMB through Slate again -> stamina is consumed again and Mordecai.State.AttackCommitted appears for Hit 2 without Mordecai.Attack.Heavy | US-004:AC-004.14 |
-| 25 | `movement_keeps_aim` | with mouse aim still +Y, hold W 0.4s -> player.location moves > 100 cm along camera-relative +X and < 30 cm across while yaw stays 90 (+-30) | AC-2.1.1, AC-2.1.2, AC-1.3.2 |
-| 26 | `facing_stick` | axis Gamepad_RightX=-1 held (left, -Y) -> wait_until player.rotation yaw -90 (+-30) within 1s, then release and retain that yaw | AC-2.1.2 |
-| 27 | `cursor_hidden_gamepad` | after right-stick input -> focus.input_type is Gamepad and focus.mouse_cursor_shown=false | AC-2.1.2 |
-| 28 | `gamepad_move` | axis Gamepad_LeftY=1 for 0.5s -> player.location x rises > 100 cm | AC-2.1.1, AC-1.3.2 |
+| 5 | `player_hygiene_debug_text` | analyze the earliest post-readiness boot frame and the settled packaged start screenshot -> each has fewer than 8 pixels matching UE's default yellow or cyan screen-message colors in the HUD/upper-screen region; scan game.log -> no AddOnScreenDebugMessage, Blueprint PrintString, LogSockets warning, or Steam configuration warning source | - |
+| 6 | `move_a` | hold A 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along -Y, < 30 cm across | AC-2.1.1, AC-1.3.2 |
+| 7 | `move_w` | hold W 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along +X, < 30 cm across | AC-2.1.1, AC-1.3.2 |
+| 8 | `move_d` | hold D 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along +Y, < 30 cm across | AC-2.1.1, AC-1.3.2 |
+| 9 | `move_s` | hold S 0.4s (retry once if a frame hitch yields a short correct-direction move) -> player.location moves > 100 cm along -X, < 30 cm across | AC-2.1.1, AC-1.3.2 |
+| 10 | `camera_fixed` | wait_until player.control_rotation == [-50, 0, 0] (+-0.5) after the moves | AC-1.2.2 |
+| 11 | `no_camera_rotation_input` | axis Gamepad_RightX=1, Gamepad_RightY=1 held; mouse to (200,100), (1100,620), (640,360) -> player.control_rotation stays [-50, 0, 0] at every sample | AC-1.2.4, AC-1.2.2 |
+| 12 | `walk_lane_wp1` | walk_to(0, -650) -> within 60 cm (waypoint to lane L1) | - |
+| 13 | `walk_lane_wp2` | walk_to(-700, -650) -> within 60 cm (waypoint to lane L1) | - |
+| 14 | `walk_lane_start` | walk_to(-700, -800) -> within 60 cm (lane L1 start) | - |
+| 15 | `walk_speed_baseline` | hold W 1s -> dx in [400, 700] cm and wait_until player.speed<1 within 0.75s of the release | AC-2.1.6 |
+| 16 | `walk_lane_reset` | walk_to(-700, -800) -> within 60 cm | - |
+| 17 | `sprint_shift` | tap LeftShift, hold W 1s -> dx > 700 cm; only while Mordecai.State.Sprinting is present, tap LeftShift again, then hold S 1s -> back to a walk (peak player.speed 500..750 cm/s) | AC-1.3.3, AC-2.1.3 |
+| 18 | `sprint_auto_clear_restart` | tap LeftShift, hold W 0.35s, release and observe speed <= 60 cm/s -> Mordecai.State.Sprinting auto-clears about 0.25s later; tap LeftShift -> the tag returns (then state-aware cleanup tap) | AC-1.3.3, AC-2.1.3 |
+| 19 | `walk_lane_reset2` | walk_to(-700, -800) -> within 60 cm | - |
+| 20 | `sprint_l3` | tap Gamepad_LeftThumbstick (L3), hold W 1s -> dx > 700 cm (then tap L3 again) | AC-1.3.3, AC-2.1.3 |
+| 21 | `jump_space` | tap SpaceBar -> wait_until player.movement_mode=="Falling" within 1s | AC-2.1.4 |
+| 22 | `facing_mouse_physical` | Win32 SetCursorPos to client (1100, 360) (right of the player, +Y; no bridge mouse command) -> when focus.cursor is available it lands within 5 viewport pixels; wait_until player.rotation yaw 90 (+-30) within 1s | AC-2.1.2 |
+| 23 | `single_cursor_mouse` | after physical mouse movement -> focus.input_type is MouseAndKeyboard and focus.mouse_cursor_shown=false; the screenshot-visible HUD reticle is the one gameplay cursor | AC-2.1.2 |
+| 24 | `attack_click_physical` | with the physical OS cursor still at the aim point, bridge click LMB through Slate -> Mordecai.State.Attacking appears in player.tags | AC-2.1.2 |
+| 25 | `combo_hit2` | wait for Mordecai.State.ComboWindow after Hit 1, click LMB through Slate again -> stamina is consumed again and Mordecai.State.AttackCommitted appears for Hit 2 without Mordecai.Attack.Heavy | US-004:AC-004.14 |
+| 26 | `movement_keeps_aim` | with mouse aim still +Y, hold W 0.4s -> player.location moves > 100 cm along camera-relative +X and < 30 cm across while yaw stays 90 (+-30) | AC-2.1.1, AC-2.1.2, AC-1.3.2 |
+| 27 | `facing_stick` | axis Gamepad_RightX=-1 held (left, -Y) -> wait_until player.rotation yaw -90 (+-30) within 1s, then release and retain that yaw | AC-2.1.2 |
+| 28 | `cursor_hidden_gamepad` | after right-stick input -> focus.input_type is Gamepad and focus.mouse_cursor_shown=false | AC-2.1.2 |
+| 29 | `gamepad_move` | axis Gamepad_LeftY=1 for 0.5s -> player.location x rises > 100 cm | AC-2.1.1, AC-1.3.2 |
 
 ### Issue #17 / N12 evidence (2026-11-09)
 - The exact-`4b3dd65` package's Tier 3 MovementTestMap boot `Saved/Playtests/20261109-144453-boot` (part of sweep `Saved/Playtests/20261109-144434-sweep`) supports AC-2.1.5: exit 0, with the placeholder player and green facing arrow visible in the engine captures. The complete `us001_movement.py` run still exits 1 only on older gamepad/facing known issues; its arrow check passes. Acceptance is pending Jeff's review of PR #94.

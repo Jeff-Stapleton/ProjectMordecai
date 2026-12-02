@@ -28,6 +28,7 @@ import playtest_boot as pb  # noqa: E402
 import playtest_story as ps  # noqa: E402
 
 DEFAULT_GAME_INI = os.path.join(pp.PROJECT_ROOT, "Config", "DefaultGame.ini")
+PACKAGE_BAT = os.path.join(SCRIPTS, "Package.bat")
 FRONT_END = "/Game/System/FrontEnd/Maps/L_LyraFrontEnd"
 RE_MAPS_TO_COOK = re.compile(r'^([+\-.!]?)MapsToCook=\(FilePath="([^"]+)"\)\s*$')
 
@@ -84,6 +85,26 @@ class TestDefaultMaps(unittest.TestCase):
             self.assertIn(a, cmd)
         for m in pb.TEST_MAPS:
             self.assertIn(m, map_arg(cmd))
+
+    def test_package_bat_uses_real_all_map_switches(self):
+        with open(PACKAGE_BAT, encoding="utf-8") as stream:
+            text = stream.read().lower()
+        self.assertIn("-cookall", text)
+        self.assertIn("-cookmapsonly", text)
+        self.assertNotIn("-allmaps", text)
+
+    def test_package_bat_captures_tool_exit_codes_before_branching(self):
+        with open(PACKAGE_BAT, encoding="utf-8") as stream:
+            text = stream.read().lower()
+        self.assertIn("setlocal enableextensions enabledelayedexpansion", text)
+        self.assertIn('cmd /d /c call "%runuat%" buildcookrun', text)
+        self.assertNotRegex(text, r'(?m)^call "%runuat%" buildcookrun')
+        self.assertIn('set "uat_exit=!errorlevel!"', text)
+        self.assertIn('if not "!uat_exit!"=="0" (', text)
+        self.assertIn("packaging failed ^(exit code !uat_exit!^)", text)
+        self.assertIn('set "zip_exit=!errorlevel!"', text)
+        self.assertIn('if not "!zip_exit!"=="0" (', text)
+        self.assertNotRegex(text, r"if\s+%errorlevel%\s+neq")
 
     def test_every_playtest_script_map_is_cooked(self):
         scripts, errors = ps.discover()

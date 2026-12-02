@@ -18,6 +18,8 @@ import time
 import unittest
 from unittest import mock
 
+from PIL import Image
+
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
@@ -477,6 +479,7 @@ class TestUs001TodaysGame(PlaytestCase):
         self.assertEqual(code, 0, self.log.getvalue()[-3000:])
         checks = self.by_name(rep)
         for name in ("attach", "experience", "map", "hud_visible", "spawn_state", "imc_active",
+                     "player_hygiene_debug_text",
                      "move_a", "move_w", "move_d", "move_s", "camera_fixed",
                      "no_camera_rotation_input", "walk_lane_wp1", "walk_lane_wp2",
                      "walk_lane_start", "walk_speed_baseline", "walk_lane_reset",
@@ -557,7 +560,8 @@ class TestUs001TodaysGame(PlaytestCase):
         code, rep = self.play(server)
         self.assertEqual(code, 0)
         self.assertEqual([s["label"] for s in rep["screenshots"]],
-                         ["start", "after_moves", "physical_mouse_off_axis", "facing_arrow"])
+                         ["boot_earliest", "start", "after_moves",
+                          "physical_mouse_off_axis", "facing_arrow"])
         for s in rep["screenshots"]:
             self.assertTrue(ab.file_complete(s["path"]), s["path"])
             self.assertEqual(s["expect"], us001.SCREENSHOTS[s["label"]])
@@ -859,6 +863,91 @@ class TestUs001Failures(PlaytestCase):
 
 
 # ---------------------------------------------------------------------------
+# Issue #29: packaged player-facing debug text
+# ---------------------------------------------------------------------------
+class TestPlayerHygieneRegression(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self._tmp.cleanup)
+        self.image = os.path.join(self._tmp.name, "frame.png")
+        self.log = os.path.join(self._tmp.name, "game.log")
+
+    def write_frame(self, pixels=()):
+        image = Image.new("RGB", (1280, 720), (32, 32, 32))
+        for x, y, color in pixels:
+            image.putpixel((x, y), color)
+        image.save(self.image)
+
+    def write_log(self, text="LogInit: Display: clean packaged run\n"):
+        with open(self.log, "w", encoding="utf-8") as stream:
+            stream.write(text)
+
+    def test_clean_frame_and_log_pass(self):
+        self.write_frame()
+        self.write_log()
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["yellow_pixels"], 0)
+        self.assertEqual(result["cyan_pixels"], 0)
+        self.assertEqual(result["log_violations"], [])
+
+    def test_default_yellow_screen_message_pixels_fail(self):
+        self.write_frame(
+            (100 + index, 180, (255, 255, 0))
+            for index in range(us001.MIN_DEBUG_COLORED_PIXELS)
+        )
+        self.write_log()
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["yellow_pixels"], us001.MIN_DEBUG_COLORED_PIXELS)
+
+    def test_cyan_message_and_runtime_warning_sources_fail(self):
+        self.write_frame(
+            (200 + index, 210, (0, 255, 255))
+            for index in range(us001.MIN_DEBUG_COLORED_PIXELS)
+        )
+        self.write_log(
+            "LogBlueprintUserMessages: [None] PrintString debug text\n"
+            "LogSockets: Warning: SocketSubsystemSteamIP setting is deprecated\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cyan_pixels"], us001.MIN_DEBUG_COLORED_PIXELS)
+        self.assertEqual(len(result["log_violations"]), 2)
+
+    def test_real_steam_socket_config_warning_text_fails(self):
+        self.write_frame()
+        self.write_log(
+            "LogSockets: Warning: bAllowP2PPacketRelay has moved from OnlineSubsystemSteam "
+            "to SocketSubsystemSteamIP, previous location is depreceated\n"
+            "LogSockets: Warning: P2PConnectionTimeout has moved from OnlineSubsystemSteam "
+            "to SocketSubsystemSteamIP, previous location is depreceated\n"
+            "LogSockets: Warning: Missing P2PCleanupTimeout key in SocketSubsystemSteamIP "
+            "of DefaultEngine.ini\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["log_violations"]), 3)
+
+    def test_every_sampled_frame_is_checked_for_expiring_boot_messages(self):
+        self.write_frame()
+        early = os.path.join(self._tmp.name, "boot_earliest.png")
+        image = Image.new("RGB", (1280, 720), (32, 32, 32))
+        for index in range(us001.MIN_DEBUG_COLORED_PIXELS):
+            image.putpixel((300 + index, 120), (255, 255, 0))
+        image.save(early)
+        self.write_log()
+
+        result = us001.analyze_player_hygiene([early, self.image], self.log)
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["frames"]), 2)
+        self.assertEqual(result["frames"][0]["yellow_pixels"],
+                         us001.MIN_DEBUG_COLORED_PIXELS)
+        self.assertEqual(result["frames"][1]["yellow_pixels"], 0)
+
+
+# ---------------------------------------------------------------------------
 # Offline: the PLAN, the AC ids, the route
 # ---------------------------------------------------------------------------
 class TestUs001Plan(unittest.TestCase):
@@ -1014,7 +1103,7 @@ class TestUs001Plan(unittest.TestCase):
         self.assertEqual(us001.main(["--plan"]), 0)
         rows = [line for line in out.getvalue().splitlines() if line.startswith("| ")]
         self.assertEqual(len(rows), 1 + len(us001.PLAN))
-        self.assertTrue(any(r.startswith("| 20 | `jump_space` |") for r in rows))
+        self.assertTrue(any(r.startswith("| 21 | `jump_space` |") for r in rows))
 
     def test_the_script_launches_the_movement_test_map(self):
         self.assertEqual(us001.Us001Run.launch_map(), kit.MOVEMENT_TEST_MAP)
