@@ -202,7 +202,8 @@ def _run():
             game_layer = next(
                 (stack for stack in unreal.ObjectIterator(
                     unreal.CommonActivatableWidgetStack)
-                 if stack.get_name() == "GameLayer_Stack"),
+                 if stack.get_name() == "GameLayer_Stack"
+                 and stack.get_world() == world),
                 None)
             active_game_widget = game_layer.get_active_widget() if game_layer else None
             layer_checks = combat_hud_layer_checks(

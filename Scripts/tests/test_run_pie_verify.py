@@ -34,5 +34,21 @@ class TestMapSpecificDefaults(unittest.TestCase):
         )
 
 
+class TestSmokeWorldSetup(unittest.TestCase):
+    def test_setup_freezes_dev_test_maps_ambient_enemy_controllers(self):
+        self.assertIn(
+            "'DevTestMap' in world.get_path_name()",
+            rpv.STABILIZE_SMOKE_WORLD_CODE,
+        )
+        self.assertIn(
+            "controller.set_actor_tick_enabled(False)",
+            rpv.STABILIZE_SMOKE_WORLD_CODE,
+        )
+        self.assertIn(
+            "PIE_SMOKE_WORLD_STABILIZED",
+            rpv.STABILIZE_SMOKE_WORLD_CODE,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

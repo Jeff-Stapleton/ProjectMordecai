@@ -1311,6 +1311,13 @@ class Us001Run(kit.PlaytestRun):
 Run = Us001Run  # the story runner (Scripts/playtest_story.py) reads a script's Run class
 
 
+def flattened_image_data(image):
+    """Return Pillow pixel data without the 12.1+ Image.getdata() deprecation."""
+    if hasattr(image, "get_flattened_data"):
+        return image.get_flattened_data()
+    return image.getdata()
+
+
 def analyze_player_hygiene(image_paths, log_path=None):
     """Reject issue #29 screen text in every sampled boot frame and runtime warning source."""
     from PIL import Image
@@ -1332,7 +1339,7 @@ def analyze_player_hygiene(image_paths, log_path=None):
             )
             yellow = 0
             cyan = 0
-            for red, green, blue in image.crop(region).getdata():
+            for red, green, blue in flattened_image_data(image.crop(region)):
                 yellow += (
                     red >= 200 and green >= 200 and blue <= 90 and abs(red - green) <= 70
                 )

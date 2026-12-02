@@ -52,7 +52,7 @@ Scripts:
 - `py Scripts/sync_cursor_config.py [--check]` - regenerates Cursor's copies (`.cursor/skills/`, `.cursor/mcp.json`) from `.claude/skills/` and `.mcp.json`. `--check` changes nothing and exits 1 on drift. Run both after any change to `.claude/skills/` or `.mcp.json`, and commit both sides.
 - `py Scripts/run_python_tests.py [-k NAME] [-v]` - offline unit tests for the Python playtest tooling, against fakes of the game and bridge (`Scripts/tests/`); never launches the game or the editor. Exit 0 = all passed, 1 = a test failed, 2 = no tests found / import error.
 - `py Scripts/check_content_committed.py [--base REF] [--json]` - fails if any `.uasset`/`.umap` is modified or untracked, or if asset-writing scripts under `Scripts/` changed on the branch (vs `origin/main`) with no asset changes. Must pass before a story is done.
-- `Scripts\Package.bat [Config]` - distribution package into `PackagedBuilds\` plus a timestamped zip. Its `-allmaps` switch is not a UAT option and is silently ignored, so it cooks the `MapsToCook` list in `Config/DefaultGame.ini` (front end, DevTestMap, MovementTestMap, CombatTestMap), not every map. It does not write `build_info.json`, so it is not playtest evidence; use `package_playtest.py` for that.
+- `Scripts\Package.bat [Config]` - distribution package into `PackagedBuilds\`; `-CookAll -CookMapsOnly` cooks every map. The legacy zip is explicitly skipped because PowerShell `Compress-Archive` cannot package this build reliably. It does not write `build_info.json`, so it is not playtest evidence; use `package_playtest.py` for that.
 
 Rules:
 

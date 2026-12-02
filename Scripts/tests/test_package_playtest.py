@@ -93,7 +93,7 @@ class TestDefaultMaps(unittest.TestCase):
         self.assertIn("-cookmapsonly", text)
         self.assertNotIn("-allmaps", text)
 
-    def test_package_bat_captures_tool_exit_codes_before_branching(self):
+    def test_package_bat_preserves_uat_failure_and_skips_the_legacy_zip(self):
         with open(PACKAGE_BAT, encoding="utf-8") as stream:
             text = stream.read().lower()
         self.assertIn("setlocal enableextensions enabledelayedexpansion", text)
@@ -102,9 +102,20 @@ class TestDefaultMaps(unittest.TestCase):
         self.assertIn('set "uat_exit=!errorlevel!"', text)
         self.assertIn('if not "!uat_exit!"=="0" (', text)
         self.assertIn("packaging failed ^(exit code !uat_exit!^)", text)
-        self.assertIn('set "zip_exit=!errorlevel!"', text)
-        self.assertIn('if not "!zip_exit!"=="0" (', text)
+        self.assertIn("call :skiplegacyzip", text)
+        self.assertIn("zip skipped:", text)
+        self.assertIn("packaging succeeded", text)
+        self.assertNotIn("zip_exit", text)
+        self.assertNotIn("post-package step failed", text)
         self.assertNotRegex(text, r"if\s+%errorlevel%\s+neq")
+
+    def test_package_bat_zip_skipped_path_explicitly_succeeds(self):
+        with open(PACKAGE_BAT, encoding="utf-8") as stream:
+            text = stream.read().lower()
+        skip_body = text.split(":skiplegacyzip", 1)[1]
+        self.assertIn("zip skipped:", skip_body)
+        self.assertIn("use the staged build as the package output.", skip_body)
+        self.assertRegex(skip_body, r"(?m)^exit /b 0$")
 
     def test_every_playtest_script_map_is_cooked(self):
         scripts, errors = ps.discover()
