@@ -41,11 +41,27 @@ if not "!UAT_EXIT!"=="0" (
     exit /b !UAT_EXIT!
 )
 
+call :SkipLegacyZip
+set "ZIP_EXIT=!ERRORLEVEL!"
+if not "!ZIP_EXIT!"=="0" (
+    echo.
+    echo ============================================
+    echo  POST-PACKAGE STEP FAILED ^(exit code !ZIP_EXIT!^)
+    echo ============================================
+    exit /b !ZIP_EXIT!
+)
+
 echo.
 echo ============================================
 echo  PACKAGING SUCCEEDED
 echo  Staged: %ARCHIVE_DIR%\Windows\
+echo ============================================
+exit /b 0
+
+:SkipLegacyZip
+echo.
+echo ============================================
 echo  ZIP SKIPPED: PowerShell Compress-Archive cannot package this build reliably.
-echo  Use the staged build above as the package output.
+echo  Use the staged build as the package output.
 echo ============================================
 exit /b 0
