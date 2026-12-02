@@ -10,6 +10,7 @@
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/StatusEffects/Effects/MordecaiGE_Frostbitten.h"
 #include "Mordecai/StatusEffects/MordecaiStatusEffectComponent.h"
@@ -23,6 +24,9 @@ namespace MordecaiDodgeTest
 	struct FCooldownRuntimeEnv : MordecaiRecoveryTest::FRecoveryTestEnv
 	{
 		AActor* Floor = nullptr;
+		AMordecaiEnemyCharacter* Enemy = nullptr;
+		ACharacter* DodgeCharacter = nullptr;
+		UAbilitySystemComponent* DodgeASC = nullptr;
 		UMordecaiStatusEffectComponent* Status = nullptr;
 		FGameplayAbilitySpecHandle DodgeHandle;
 
@@ -52,22 +56,46 @@ namespace MordecaiDodgeTest
 			FloorCollision->RegisterComponent();
 			Floor->SetActorLocation(FVector(0.f, 0.f, -100.f));
 
-			UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
+			return ConfigureDodgeActor(Player, GetPlayerASC());
+		}
+
+		bool SetupEnemyRuntime()
+		{
+			if (!SetupRuntime())
+			{
+				return false;
+			}
+			Enemy = SpawnEnemy(FVector(1000.f, 0.f, 0.f), {});
+			if (!Enemy)
+			{
+				return false;
+			}
+			BeginEnemyPlay(Enemy);
+			return ConfigureDodgeActor(
+				Enemy, Enemy->GetAbilitySystemComponent());
+		}
+
+		bool ConfigureDodgeActor(
+			ACharacter* Character, UAbilitySystemComponent* ASC)
+		{
+			if (!Character || !ASC)
+			{
+				return false;
+			}
+			DodgeCharacter = Character;
+			DodgeASC = ASC;
+			UCharacterMovementComponent* Movement =
+				DodgeCharacter->GetCharacterMovement();
 			Movement->Activate(true);
 			Movement->SetComponentTickEnabled(true);
 			Movement->bRunPhysicsWithNoController = true;
 			Movement->SetMovementMode(MOVE_Walking);
 
-			UAbilitySystemComponent* ASC = GetPlayerASC();
-			if (!ASC)
-			{
-				return false;
-			}
 			DodgeHandle = ASC->GiveAbility(
 				FGameplayAbilitySpec(UMordecaiGA_Dodge::StaticClass(), 1));
 
 			Status = NewObject<UMordecaiStatusEffectComponent>(
-				Player, TEXT("DodgeCooldownTestStatus"));
+				DodgeCharacter, TEXT("DodgeCooldownTestStatus"));
 			Status->SetAbilitySystemComponentOverride(ASC);
 			Status->RegisterComponent();
 			TickFrames(1);
@@ -76,7 +104,7 @@ namespace MordecaiDodgeTest
 
 		UAbilitySystemComponent* GetASC() const
 		{
-			return GetPlayerASC();
+			return DodgeASC;
 		}
 
 		bool ActivateDodge() const
@@ -97,7 +125,7 @@ namespace MordecaiDodgeTest
 				++GFrameCounter;
 				World->Tick(LEVELTICK_All, FrameSeconds);
 				UCharacterMovementComponent* Movement =
-					Player->GetCharacterMovement();
+					DodgeCharacter->GetCharacterMovement();
 				Movement->TickComponent(
 					FrameSeconds, LEVELTICK_All, &Movement->PrimaryComponentTick);
 			}
@@ -134,6 +162,9 @@ namespace MordecaiDodgeTest
 		void TeardownRuntime()
 		{
 			Status = nullptr;
+			DodgeASC = nullptr;
+			DodgeCharacter = nullptr;
+			Enemy = nullptr;
 			Floor = nullptr;
 			Teardown();
 		}
@@ -432,14 +463,16 @@ bool FMordecai_Dodge_PerfectDodge::RunTest(const FString& Parameters)
 
 	UMordecaiGA_Dodge* Ability = NewObject<UMordecaiGA_Dodge>();
 
-	// Verify PerfectDodgeWindowMs is configurable with TODO(DECISION) placeholder
-	TestTrue("PerfectDodge window > 0", Ability->PerfectDodgeWindowMs > 0.f);
+	// Verify the D125-2 perfect-dodge window remains configurable.
+	TestEqual("D125-2 perfect-dodge window is 150 ms",
+		Ability->PerfectDodgeWindowMs, 150.f);
 	TestEqual("PerfectDodge window seconds conversion",
 		Ability->GetPerfectDodgeWindowSeconds(),
 		Ability->PerfectDodgeWindowMs / 1000.f);
 
 	// AC-005.9: Verify PerfectDodgeStaminaRefund is configurable
-	TestTrue("PerfectDodge stamina refund > 0", Ability->PerfectDodgeStaminaRefund > 0.f);
+	TestEqual("D125-3 perfect-dodge refund is 10 stamina",
+		Ability->PerfectDodgeStaminaRefund, 10.f);
 
 	// Before activation, PerfectDodge is not active
 	TestFalse("PerfectDodge not active initially", Ability->IsPerfectDodgeActive());
@@ -474,6 +507,18 @@ bool FMordecai_Dodge_RuntimeCooldownUsesBaseDuration::RunTest(const FString& Par
 	{
 		return true;
 	}
+	const float CooldownSeconds = Env.MeasureRemainingCooldown();
+	TestTrue(
+		FString::Printf(
+			TEXT("base cooldown is 300 ms (actual %.0f ms)"),
+			CooldownSeconds * 1000.f),
+		FMath::IsNearlyEqual(CooldownSeconds, 0.3f, 0.015f));
+
+	TestTrue("another real dodge activates", Env.ActivateDodge());
+	if (!TestTrue("second real dodge enters cooldown", Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
 	Env.TickSeconds(0.28f);
 	TestFalse("a second dodge at 280 ms is rejected", Env.ActivateDodge());
 	Env.TickSeconds(0.04f);
@@ -500,16 +545,17 @@ bool FMordecai_Dodge_FrostbittenExtendsRuntimeCooldown::RunTest(const FString& P
 		return true;
 	}
 
-	TestTrue("real Frostbitten GE applies",
+	TestTrue("first real dodge activates before Frostbitten", Env.ActivateDodge());
+	Env.TickSeconds(0.2f);
+	TestTrue("real Frostbitten GE applies during the active dodge",
 		Env.Status->ApplyStatusEffect(
-			UMordecaiGE_Frostbitten::StaticClass(), Env.Player).IsValid());
+			UMordecaiGE_Frostbitten::StaticClass(), Env.DodgeCharacter).IsValid());
 	TestTrue("real GE sets DodgeRecoveryMultiplier to 1.3",
 		FMath::IsNearlyEqual(
 			Env.GetASC()->GetNumericAttribute(
 				UMordecaiAttributeSet::GetDodgeRecoveryMultiplierAttribute()),
 			1.3f, 0.001f));
 
-	TestTrue("first real dodge activates while Frostbitten", Env.ActivateDodge());
 	if (!TestTrue("Frostbitten dodge enters cooldown", Env.WaitForCooldownStart()))
 	{
 		return true;
@@ -570,11 +616,99 @@ bool FMordecai_Dodge_RemovingFrostbittenRestoresRuntimeCooldown::RunTest(const F
 	{
 		return true;
 	}
+	const float CooldownSeconds = Env.MeasureRemainingCooldown();
+	TestTrue(
+		FString::Printf(
+			TEXT("removed Frostbitten restores 300 ms (actual %.0f ms)"),
+			CooldownSeconds * 1000.f),
+		FMath::IsNearlyEqual(CooldownSeconds, 0.3f, 0.015f));
+
+	TestTrue("another real dodge activates after removal", Env.ActivateDodge());
+	if (!TestTrue("second post-removal dodge enters cooldown",
+		Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
 	Env.TickSeconds(0.28f);
 	TestFalse("a second dodge at 280 ms is rejected after removal",
 		Env.ActivateDodge());
 	Env.TickSeconds(0.04f);
 	TestTrue("a second dodge after 300 ms succeeds after removal",
+		Env.ActivateDodge());
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 16. Mordecai.Dodge.EnemyOwnedASCUsesRecoveryMultiplier
+// Enemy abilities read the attribute set on their character-owned ASC.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_EnemyOwnedASCUsesRecoveryMultiplier,
+	"Mordecai.Dodge.EnemyOwnedASCUsesRecoveryMultiplier",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_EnemyOwnedASCUsesRecoveryMultiplier::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiDodgeTest;
+	AddExpectedError(TEXT("has no attack profiles"),
+		EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedError(TEXT("has no visible mesh"),
+		EAutomationExpectedErrorFlags::Contains, 1);
+	FCooldownRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("enemy-owned runtime dodge environment",
+		Env.SetupEnemyRuntime()))
+	{
+		return true;
+	}
+
+	TestTrue("enemy actor is authoritative", Env.Enemy->HasAuthority());
+	TestTrue("real Frostbitten GE applies to the enemy-owned ASC",
+		Env.Status->ApplyStatusEffect(
+			UMordecaiGE_Frostbitten::StaticClass(), Env.Enemy).IsValid());
+	TestTrue("real enemy Dodge activates", Env.ActivateDodge());
+	if (!TestTrue("enemy Dodge enters cooldown", Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	const float CooldownSeconds = Env.MeasureRemainingCooldown();
+	TestTrue(
+		FString::Printf(
+			TEXT("enemy-owned ASC produces 390 ms (actual %.0f ms)"),
+			CooldownSeconds * 1000.f),
+		FMath::IsNearlyEqual(CooldownSeconds, 0.39f, 0.015f));
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 17. Mordecai.Dodge.ZeroRecoveryMultiplierKeepsPositiveCooldown
+// The documented 1 ms clamp prevents a zero modifier from leaving a stuck tag.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_ZeroRecoveryMultiplierKeepsPositiveCooldown,
+	"Mordecai.Dodge.ZeroRecoveryMultiplierKeepsPositiveCooldown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_ZeroRecoveryMultiplierKeepsPositiveCooldown::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiDodgeTest;
+	FCooldownRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime dodge environment", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.GetASC()->SetNumericAttributeBase(
+		UMordecaiAttributeSet::GetDodgeRecoveryMultiplierAttribute(), 0.f);
+	TestTrue("real Dodge activates with a zero multiplier", Env.ActivateDodge());
+	if (!TestTrue("positive clamp still starts the cooldown",
+		Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	Env.TickSeconds(0.05f);
+	TestFalse("clamped cooldown completes instead of sticking",
+		Env.CooldownActive());
+	TestTrue("Dodge can activate again after the clamped cooldown",
 		Env.ActivateDodge());
 	return true;
 }
