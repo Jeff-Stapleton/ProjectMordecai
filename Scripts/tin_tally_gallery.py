@@ -12,6 +12,7 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 import playtest_boot
 import capture_dpi
+from pillow_compat import flattened_image_data
 
 
 FOUNDATION_COMPONENTS = ("Plate", "Tag", "Keycap", "Tally", "Glyphs")
@@ -242,7 +243,7 @@ def _foreground_mask(image):
         255
         if max(abs(pixel[channel] - background[channel]) for channel in range(3)) >= 18
         else 0
-        for pixel in rgb.getdata()
+        for pixel in flattened_image_data(rgb)
     ])
     return mask.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
 

@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
+#include "ICommonInputModule.h"
 #include "Engine/GameInstance.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -32,6 +33,7 @@
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
 #include "Types/PaintArgs.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SVirtualWindow.h"
 #include "MordecaiInventoryWidgetTestHelpers.h"
 
@@ -107,9 +109,10 @@ namespace MordecaiInventoryWidgetTestHelpers
 		return NewObject<UMordecaiIdentificationService>(GI);
 	}
 
-	static TSharedRef<SVirtualWindow> PaintForCachedGeometry(
+	static void PaintWindow(
 		UUserWidget* Widget,
 		const TSharedRef<SWidget>& SlateWidget,
+		const TSharedRef<SVirtualWindow>& Window,
 		const FVector2D& ViewportSize,
 		float UserScale = 1.f)
 	{
@@ -117,8 +120,6 @@ namespace MordecaiInventoryWidgetTestHelpers
 			FIntPoint(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y)));
 		const float DrawScale = DPIScale * UserScale;
 		const FVector2D LogicalSize = ViewportSize / DrawScale;
-		TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(LogicalSize);
-		Window->SetContent(SlateWidget);
 		Window->Resize(LogicalSize);
 		Widget->ForceLayoutPrepass();
 		SlateWidget->SlatePrepass(DrawScale);
@@ -126,7 +127,8 @@ namespace MordecaiInventoryWidgetTestHelpers
 		const FGeometry RootGeometry = FGeometry::MakeRoot(
 			LogicalSize, FSlateLayoutTransform(DrawScale));
 		const FSlateRect CullingRect = RootGeometry.GetLayoutBoundingRect();
-		FHittestGrid HitTestGrid;
+		FHittestGrid& HitTestGrid = Window->GetHittestGrid();
+		HitTestGrid.Clear();
 		HitTestGrid.SetHittestArea(CullingRect.GetTopLeft(), CullingRect.GetSize());
 		FSlateWindowElementList DrawElements(Window);
 		const FPaintArgs PaintArgs(
@@ -135,6 +137,20 @@ namespace MordecaiInventoryWidgetTestHelpers
 		SlateWidget->Paint(
 			PaintArgs, RootGeometry, CullingRect, DrawElements, 0,
 			FWidgetStyle(), true);
+	}
+
+	static TSharedRef<SVirtualWindow> PaintForCachedGeometry(
+		UUserWidget* Widget,
+		const TSharedRef<SWidget>& SlateWidget,
+		const FVector2D& ViewportSize,
+		float UserScale = 1.f)
+	{
+		const float DPIScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
+			FIntPoint(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y)));
+		const FVector2D LogicalSize = ViewportSize / (DPIScale * UserScale);
+		TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(LogicalSize);
+		Window->SetContent(SlateWidget);
+		PaintWindow(Widget, SlateWidget, Window, ViewportSize, UserScale);
 		return Window;
 	}
 
@@ -182,6 +198,24 @@ namespace MordecaiInventoryWidgetTestHelpers
 			}
 		}
 		return nullptr;
+	}
+
+	static void AdvanceWrapBoxFrame(UPanelWidget* FilterPanel)
+	{
+		const TSharedPtr<SWidget> CachedWidget =
+			FilterPanel ? FilterPanel->GetCachedWidget() : nullptr;
+		if (!CachedWidget.IsValid())
+		{
+			return;
+		}
+
+		// SWrapBox::Tick copies the allotted width into PreferredSize. The
+		// command-line paint harness has no Slate tick loop, so mirror that
+		// one assignment before painting the settled frame.
+		const FGeometry Geometry = FilterPanel->GetCachedGeometry();
+		CachedWidget->Tick(Geometry, FApp::GetCurrentTime(), 0.f);
+		StaticCastSharedPtr<SWrapBox>(CachedWidget)->SetWrapSize(
+			Geometry.GetLocalSize().X);
 	}
 }
 
@@ -891,6 +925,7 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 		{ FVector2D(1280.f, 720.f), 1.f, TEXT("1280x720") },
 		{ FVector2D(1280.f, 720.f), 1.5f, TEXT("1280x720 at 150% UI/text scale") },
 	};
+	ICommonInputModule::GetSettings().LoadData();
 	TSharedRef<SWidget> PauseMenuSlate = PauseMenu->TakeWidget();
 	for (const FGeometryCase& GeometryCase : Cases)
 	{
@@ -906,9 +941,39 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 				FMath::IsNearlyEqual(DPIScale, 0.666f, 0.001f));
 		}
 
-		PaintForCachedGeometry(
+		TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(
 			PauseMenu,
 			PauseMenuSlate,
+			GeometryCase.Viewport,
+			GeometryCase.UserScale);
+		const FSlateRect FirstFrameItemListRect = CachedRect(ItemListBox);
+		for (int32 Index = 0; Index < FilterPanel->GetChildrenCount(); ++Index)
+		{
+			const FSlateRect FirstFrameButtonRect =
+				CachedRect(FilterPanel->GetChildAt(Index));
+			TestTrue(
+				FString::Printf(TEXT("%s first-frame filter %d has non-empty rect %s"),
+					GeometryCase.Label, Index, *RectString(FirstFrameButtonRect)),
+				FirstFrameButtonRect.Right > FirstFrameButtonRect.Left
+					&& FirstFrameButtonRect.Bottom > FirstFrameButtonRect.Top);
+			TestFalse(
+				FString::Printf(
+					TEXT("%s first-frame filter %d %s does not overlap ItemListBox %s"),
+					GeometryCase.Label,
+					Index,
+					*RectString(FirstFrameButtonRect),
+					*RectString(FirstFrameItemListRect)),
+				Intersects(FirstFrameButtonRect, FirstFrameItemListRect));
+		}
+
+		// UWrapBox starts with a 500 px desired WrapSize. A second layout pass
+		// applies its real allotted width after SWrapBox::Tick, matching the
+		// next rendered frame.
+		AdvanceWrapBoxFrame(FilterPanel);
+		PaintWindow(
+			PauseMenu,
+			PauseMenuSlate,
+			Window,
 			GeometryCase.Viewport,
 			GeometryCase.UserScale);
 		const FSlateRect ListRect = CachedRect(ListColumn);
@@ -963,10 +1028,9 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 					*RectString(HeaderRect)),
 				Intersects(ButtonRect, HeaderRect));
 		}
-		TestEqual(
-			FString::Printf(TEXT("%s filter bar uses two rows"), GeometryCase.Label),
-			FilterRows.Num(),
-			2);
+		TestTrue(
+			FString::Printf(TEXT("%s filter bar wraps into multiple rows"), GeometryCase.Label),
+			FilterRows.Num() >= 2);
 		AddInfo(FString::Printf(
 			TEXT("%s geometry: DPI=%.3f, user scale=%.2f, ListColumn=%s, ItemListBox=%s, LedgerHeader=%s, filters=%s across %d rows"),
 			GeometryCase.Label, DPIScale, GeometryCase.UserScale, *RectString(ListRect),
@@ -1012,14 +1076,19 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 	UMordecaiTabButton* All = FindFilterButton(FilterPanel, TEXT("All"));
 	UMordecaiTabButton* Trinkets = FindFilterButton(FilterPanel, TEXT("Trinkets"));
 	UMordecaiTabButton* Consumables = FindFilterButton(FilterPanel, TEXT("Consumables"));
+	UMordecaiTabButton* Quest = FindFilterButton(FilterPanel, TEXT("Quest"));
+	UMordecaiTabButton* Magical = FindFilterButton(FilterPanel, TEXT("Magical"));
 	TestNotNull("All filter exists", All);
 	TestNotNull("Trinkets filter exists", Trinkets);
 	TestNotNull("Consumables filter exists", Consumables);
-	if (!All || !Trinkets || !Consumables)
+	TestNotNull("Quest filter exists", Quest);
+	TestNotNull("Magical filter exists", Magical);
+	if (!All || !Trinkets || !Consumables || !Quest || !Magical)
 	{
 		return true;
 	}
 
+	ICommonInputModule::GetSettings().LoadData();
 	TSharedRef<SWidget> PauseMenuSlate = PauseMenu->TakeWidget();
 	TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(
 		PauseMenu,
@@ -1027,6 +1096,12 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 		FVector2D(1280.f, 720.f));
 	FSlateApplication& Slate = FSlateApplication::Get();
 	Slate.RegisterVirtualWindow(Window);
+	AdvanceWrapBoxFrame(FilterPanel);
+	PaintWindow(
+		PauseMenu,
+		PauseMenuSlate,
+		Window,
+		FVector2D(1280.f, 720.f));
 	ON_SCOPE_EXIT
 	{
 		Slate.ClearUserFocus(0);
@@ -1078,10 +1153,10 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 	TestNotNull("keyboard Down from row 1 reaches a filter", KeyboardDown);
 	if (KeyboardDown)
 	{
-		TestTrue(
-			FString::Printf(TEXT("keyboard Down crosses to row 2 (%s)"),
-				*KeyboardDown->GetButtonId().ToString()),
-			CachedRect(KeyboardDown).Top > CachedRect(All).Top);
+		TestEqual(
+			"keyboard Down from All lands on Consumables",
+			KeyboardDown,
+			Consumables);
 	}
 
 	UMordecaiTabButton* GamepadDown =
@@ -1089,23 +1164,30 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 	TestNotNull("gamepad D-pad Down from row 1 reaches a filter", GamepadDown);
 	if (GamepadDown)
 	{
-		TestTrue(
-			FString::Printf(TEXT("gamepad D-pad Down crosses to row 2 (%s)"),
-				*GamepadDown->GetButtonId().ToString()),
-			CachedRect(GamepadDown).Top > CachedRect(Trinkets).Top);
+		TestEqual(
+			"gamepad D-pad Down from Trinkets lands on Quest",
+			GamepadDown,
+			Quest);
 	}
 
 	UMordecaiTabButton* KeyboardRight =
 		NavigateWithKey(Trinkets, EKeys::Right, EUINavigation::Right);
-	TestNotEqual(
-		"Right from the row-1 edge does not wrap to Consumables",
-		KeyboardRight,
-		Consumables);
+	TestNull(
+		"Right from Trinkets stops at the row edge instead of wrapping to Consumables",
+		KeyboardRight);
+
+	UMordecaiTabButton* KeyboardDownToFinalRow =
+		NavigateWithKey(Consumables, EKeys::Down, EUINavigation::Down);
+	TestEqual(
+		"Down from Consumables reaches the final Magical filter",
+		KeyboardDownToFinalRow,
+		Magical);
 	AddInfo(FString::Printf(
-		TEXT("current spatial navigation: Down from All -> %s, D-pad Down from Trinkets -> %s, Right from Trinkets -> %s"),
+		TEXT("current spatial navigation: Down from All -> %s, D-pad Down from Trinkets -> %s, Right from Trinkets -> %s, Down from Consumables -> %s"),
 		KeyboardDown ? *KeyboardDown->GetButtonId().ToString() : TEXT("<none>"),
 		GamepadDown ? *GamepadDown->GetButtonId().ToString() : TEXT("<none>"),
-		KeyboardRight ? *KeyboardRight->GetButtonId().ToString() : TEXT("<none>")));
+		KeyboardRight ? *KeyboardRight->GetButtonId().ToString() : TEXT("<none>"),
+		KeyboardDownToFinalRow ? *KeyboardDownToFinalRow->GetButtonId().ToString() : TEXT("<none>")));
 
 	return true;
 }

@@ -248,7 +248,7 @@ There are **no UMG animations, no textures, no custom fonts and no style assets*
 ### 21. UMordecaiInventoryWidget (`UI/MordecaiInventoryWidget.*`) — the Inventory tab
 - **Layout** (`BuildDefaultLayout`): root HorizontalBox holding two columns.
   - **ListColumn** (VBox, Fill, right padding 12):
-    - `FilterBar`: an HBox, bottom padding 8, with 8 `UMordecaiTabButton`s (padding (2,0)): "All", "Weapons", "Armor", "Trinkets", "Consumables", "Materials", "Quest", "Magical". Active and inactive tints match the tabs.
+    - `FilterBar`: a WrapBox (two settled rows, inner Y padding 4, bottom padding 8) with 8 `UMordecaiTabButton`s (padding (2,0)): "All", "Weapons", "Armor", "Trinkets", "Consumables", "Materials", "Quest", "Magical". Active and inactive tints match the tabs.
     - `ItemListBox`: a ScrollBox, Fill.
     - `ListPlaceholder`: (0.6,0.6,0.6).
   - **LedgerColumn** (VBox, Automatic):
