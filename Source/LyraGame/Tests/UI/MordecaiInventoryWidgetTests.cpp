@@ -881,38 +881,6 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 	{
 		return true;
 	}
-	UMordecaiPauseMenuWidget* PauseMenu = Env.MakeWidget<UMordecaiPauseMenuWidget>();
-	PauseMenu->SetActiveTab(UMordecaiInventoryWidget::GetInventoryTabId());
-	UMordecaiInventoryWidget* Inventory =
-		Cast<UMordecaiInventoryWidget>(PauseMenu->GetCurrentContentWidget());
-	TestNotNull("real pause menu hosts the inventory widget", Inventory);
-	if (!Inventory)
-	{
-		return true;
-	}
-
-	UPanelWidget* FilterPanel = Inventory->WidgetTree
-		? Cast<UPanelWidget>(Inventory->WidgetTree->FindWidget(TEXT("FilterBar")))
-		: nullptr;
-	UVerticalBox* ListColumn = Inventory->WidgetTree
-		? Cast<UVerticalBox>(Inventory->WidgetTree->FindWidget(TEXT("ListColumn")))
-		: nullptr;
-	UScrollBox* ItemListBox = Inventory->WidgetTree
-		? Cast<UScrollBox>(Inventory->WidgetTree->FindWidget(TEXT("ItemListBox")))
-		: nullptr;
-	UTextBlock* LedgerHeader = Inventory->WidgetTree
-		? Cast<UTextBlock>(Inventory->WidgetTree->FindWidget(TEXT("LedgerHeader")))
-		: nullptr;
-	TestNotNull("FilterBar exists", FilterPanel);
-	TestNotNull("ListColumn exists", ListColumn);
-	TestNotNull("ItemListBox exists", ItemListBox);
-	TestNotNull("LedgerHeader exists", LedgerHeader);
-	TestNotNull("FilterBar is a UWrapBox", Cast<UWrapBox>(FilterPanel));
-	if (!FilterPanel || !ListColumn || !ItemListBox || !LedgerHeader)
-	{
-		return true;
-	}
-	TestEqual("all eight shipping filters exist", FilterPanel->GetChildrenCount(), 8);
 
 	struct FGeometryCase
 	{
@@ -926,9 +894,54 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 		{ FVector2D(1280.f, 720.f), 1.5f, TEXT("1280x720 at 150% UI/text scale") },
 	};
 	ICommonInputModule::GetSettings().LoadData();
-	TSharedRef<SWidget> PauseMenuSlate = PauseMenu->TakeWidget();
 	for (const FGeometryCase& GeometryCase : Cases)
 	{
+		// Each case gets a fresh Slate tree so its first paint really exercises
+		// SWrapBox's default 500 px preferred size.
+		UMordecaiPauseMenuWidget* PauseMenu = Env.MakeWidget<UMordecaiPauseMenuWidget>();
+		PauseMenu->SetActiveTab(UMordecaiInventoryWidget::GetInventoryTabId());
+		UMordecaiInventoryWidget* Inventory =
+			Cast<UMordecaiInventoryWidget>(PauseMenu->GetCurrentContentWidget());
+		TestNotNull(
+			FString::Printf(TEXT("%s real pause menu hosts the inventory widget"), GeometryCase.Label),
+			Inventory);
+		if (!Inventory)
+		{
+			continue;
+		}
+
+		UPanelWidget* FilterPanel = Inventory->WidgetTree
+			? Cast<UPanelWidget>(Inventory->WidgetTree->FindWidget(TEXT("FilterBar")))
+			: nullptr;
+		UVerticalBox* ListColumn = Inventory->WidgetTree
+			? Cast<UVerticalBox>(Inventory->WidgetTree->FindWidget(TEXT("ListColumn")))
+			: nullptr;
+		UScrollBox* ItemListBox = Inventory->WidgetTree
+			? Cast<UScrollBox>(Inventory->WidgetTree->FindWidget(TEXT("ItemListBox")))
+			: nullptr;
+		UTextBlock* LedgerHeader = Inventory->WidgetTree
+			? Cast<UTextBlock>(Inventory->WidgetTree->FindWidget(TEXT("LedgerHeader")))
+			: nullptr;
+		TestNotNull(
+			FString::Printf(TEXT("%s FilterBar exists"), GeometryCase.Label), FilterPanel);
+		TestNotNull(
+			FString::Printf(TEXT("%s ListColumn exists"), GeometryCase.Label), ListColumn);
+		TestNotNull(
+			FString::Printf(TEXT("%s ItemListBox exists"), GeometryCase.Label), ItemListBox);
+		TestNotNull(
+			FString::Printf(TEXT("%s LedgerHeader exists"), GeometryCase.Label), LedgerHeader);
+		TestNotNull(
+			FString::Printf(TEXT("%s FilterBar is a UWrapBox"), GeometryCase.Label),
+			Cast<UWrapBox>(FilterPanel));
+		if (!FilterPanel || !ListColumn || !ItemListBox || !LedgerHeader)
+		{
+			continue;
+		}
+		TestEqual(
+			FString::Printf(TEXT("%s all eight shipping filters exist"), GeometryCase.Label),
+			FilterPanel->GetChildrenCount(),
+			8);
+
 		const float DPIScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
 			FIntPoint(
 				FMath::RoundToInt(GeometryCase.Viewport.X),
@@ -941,12 +954,18 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 				FMath::IsNearlyEqual(DPIScale, 0.666f, 0.001f));
 		}
 
+		TSharedRef<SWidget> PauseMenuSlate = PauseMenu->TakeWidget();
 		TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(
 			PauseMenu,
 			PauseMenuSlate,
 			GeometryCase.Viewport,
 			GeometryCase.UserScale);
 		const FSlateRect FirstFrameItemListRect = CachedRect(ItemListBox);
+		TestTrue(
+			FString::Printf(TEXT("%s first-frame ItemListBox has non-empty rect %s"),
+				GeometryCase.Label, *RectString(FirstFrameItemListRect)),
+			FirstFrameItemListRect.Right > FirstFrameItemListRect.Left
+				&& FirstFrameItemListRect.Bottom > FirstFrameItemListRect.Top);
 		for (int32 Index = 0; Index < FilterPanel->GetChildrenCount(); ++Index)
 		{
 			const FSlateRect FirstFrameButtonRect =
@@ -966,16 +985,19 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 				Intersects(FirstFrameButtonRect, FirstFrameItemListRect));
 		}
 
-		// UWrapBox starts with a 500 px desired WrapSize. A second layout pass
-		// applies its real allotted width after SWrapBox::Tick, matching the
-		// next rendered frame.
-		AdvanceWrapBoxFrame(FilterPanel);
-		PaintWindow(
-			PauseMenu,
-			PauseMenuSlate,
-			Window,
-			GeometryCase.Viewport,
-			GeometryCase.UserScale);
+		// UWrapBox starts with a 500 px desired WrapSize. Its allotted width
+		// propagates through the parent layout over the next two tick/paint
+		// cycles, matching the settled shipping frame.
+		for (int32 SettleFrame = 0; SettleFrame < 2; ++SettleFrame)
+		{
+			AdvanceWrapBoxFrame(FilterPanel);
+			PaintWindow(
+				PauseMenu,
+				PauseMenuSlate,
+				Window,
+				GeometryCase.Viewport,
+				GeometryCase.UserScale);
+		}
 		const FSlateRect ListRect = CachedRect(ListColumn);
 		const FSlateRect ItemListRect = CachedRect(ItemListBox);
 		const FSlateRect HeaderRect = CachedRect(LedgerHeader);
@@ -1028,12 +1050,16 @@ bool FMordecai_UI_Inventory_FilterBarStaysInsideListColumn::RunTest(const FStrin
 					*RectString(HeaderRect)),
 				Intersects(ButtonRect, HeaderRect));
 		}
-		TestTrue(
-			FString::Printf(TEXT("%s filter bar wraps into multiple rows"), GeometryCase.Label),
-			FilterRows.Num() >= 2);
+		TestEqual(
+			FString::Printf(TEXT("%s filter bar preserves the current three-row fallback"), GeometryCase.Label),
+			FilterRows.Num(),
+			3);
 		AddInfo(FString::Printf(
-			TEXT("%s geometry: DPI=%.3f, user scale=%.2f, ListColumn=%s, ItemListBox=%s, LedgerHeader=%s, filters=%s across %d rows"),
-			GeometryCase.Label, DPIScale, GeometryCase.UserScale, *RectString(ListRect),
+			TEXT("%s geometry: DPI=%.3f, user scale=%.2f, FilterBarLocal=(%.1f,%.1f), ListColumn=%s, ItemListBox=%s, LedgerHeader=%s, filters=%s across %d rows"),
+			GeometryCase.Label, DPIScale, GeometryCase.UserScale,
+			FilterPanel->GetCachedGeometry().GetLocalSize().X,
+			FilterPanel->GetCachedGeometry().GetLocalSize().Y,
+			*RectString(ListRect),
 			*RectString(ItemListRect), *RectString(HeaderRect),
 			*RectString(FiltersRect), FilterRows.Num()));
 	}
@@ -1096,12 +1122,15 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 		FVector2D(1280.f, 720.f));
 	FSlateApplication& Slate = FSlateApplication::Get();
 	Slate.RegisterVirtualWindow(Window);
-	AdvanceWrapBoxFrame(FilterPanel);
-	PaintWindow(
-		PauseMenu,
-		PauseMenuSlate,
-		Window,
-		FVector2D(1280.f, 720.f));
+	for (int32 SettleFrame = 0; SettleFrame < 2; ++SettleFrame)
+	{
+		AdvanceWrapBoxFrame(FilterPanel);
+		PaintWindow(
+			PauseMenu,
+			PauseMenuSlate,
+			Window,
+			FVector2D(1280.f, 720.f));
+	}
 	ON_SCOPE_EXIT
 	{
 		Slate.ClearUserFocus(0);
@@ -1172,10 +1201,20 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 
 	UMordecaiTabButton* KeyboardRight =
 		NavigateWithKey(Trinkets, EKeys::Right, EUINavigation::Right);
+	const FKeyEvent RightKeyEvent(
+		EKeys::Right,
+		FModifierKeysState(),
+		0,
+		false,
+		0,
+		0);
+	TestEqual(
+		"keyboard Right resolves to spatial Right navigation",
+		Slate.GetNavigationDirectionFromKey(RightKeyEvent),
+		EUINavigation::Right);
 	TestNull(
 		"Right from Trinkets stops at the row edge instead of wrapping to Consumables",
 		KeyboardRight);
-
 	UMordecaiTabButton* KeyboardDownToFinalRow =
 		NavigateWithKey(Consumables, EKeys::Down, EUINavigation::Down);
 	TestEqual(

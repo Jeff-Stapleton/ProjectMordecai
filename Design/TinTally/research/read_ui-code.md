@@ -248,7 +248,7 @@ There are **no UMG animations, no textures, no custom fonts and no style assets*
 ### 21. UMordecaiInventoryWidget (`UI/MordecaiInventoryWidget.*`) — the Inventory tab
 - **Layout** (`BuildDefaultLayout`): root HorizontalBox holding two columns.
   - **ListColumn** (VBox, Fill, right padding 12):
-    - `FilterBar`: a WrapBox (two settled rows, inner Y padding 4, bottom padding 8) with 8 `UMordecaiTabButton`s (padding (2,0)): "All", "Weapons", "Armor", "Trinkets", "Consumables", "Materials", "Quest", "Magical". Active and inactive tints match the tabs.
+    - `FilterBar`: a WrapBox (three settled rows in the current programmatic fallback, inner Y padding 4, bottom padding 8) with 8 `UMordecaiTabButton`s (padding (2,0)): "All", "Weapons", "Armor", "Trinkets", "Consumables", "Materials", "Quest", "Magical". Active and inactive tints match the tabs.
     - `ItemListBox`: a ScrollBox, Fill.
     - `ListPlaceholder`: (0.6,0.6,0.6).
   - **LedgerColumn** (VBox, Automatic):
@@ -279,7 +279,7 @@ There are **no UMG animations, no textures, no custom fonts and no style assets*
   The enum comment maps them to Common(Gray) < Green(Uncommon) < Blue(Rare) < Purple(Epic) < Red(Legendary) < Gold(Mythic).
 - **Cached but not displayed:** Description, Icon (`TSoftObjectPtr<UTexture2D>`) and Type.
 - **Out of scope:** drop and equip actions ("read + identify only").
-- **Known defect:** the filter bar is wider than the content area and draws over "Stored Resources" (screenshot `20261030-155532-us079/bridge_03.png`).
+- **Geometry contract:** the settled filter rows stay inside `ListColumn` and above `ItemListBox`, including 1280x720 with the project DPI curve and 150% UI/text scaling.
 
 ### 22. UMordecaiDeathScreenWidget and UMordecaiDeathScreenComponent (`UI/MordecaiDeathScreen*`)
 - **Base and input.** It is a `ULyraActivatableWidget` with `InputConfig = GameAndMenu` and `GameMouseCaptureMode = CapturePermanently_IncludingInitialMouseDown`.
