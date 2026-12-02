@@ -82,6 +82,7 @@ if SCRIPTS_DIR not in sys.path:  # sys.path[0] is Scripts/playtests
     sys.path.insert(0, SCRIPTS_DIR)
 
 import agent_bridge as ab  # noqa: E402
+from pillow_compat import flattened_image_data  # noqa: E402
 import playtest_boot as pb  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 from playtest_kit import Step  # noqa: E402
@@ -1309,13 +1310,6 @@ class Us001Run(kit.PlaytestRun):
 
 
 Run = Us001Run  # the story runner (Scripts/playtest_story.py) reads a script's Run class
-
-
-def flattened_image_data(image):
-    """Return Pillow pixel data without the 12.1+ Image.getdata() deprecation."""
-    if hasattr(image, "get_flattened_data"):
-        return image.get_flattened_data()
-    return image.getdata()
 
 
 def analyze_player_hygiene(image_paths, log_path=None):

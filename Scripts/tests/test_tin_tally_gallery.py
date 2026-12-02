@@ -178,6 +178,16 @@ class TestCaptureValidation(TempImageCase):
 
 
 class TestImageComparison(TempImageCase):
+    def test_pixel_reader_uses_pillow_12_1_api_without_getdata(self):
+        modern = mock.Mock(spec=["get_flattened_data"])
+        modern.get_flattened_data.return_value = ((4, 5, 6),)
+
+        self.assertEqual(
+            tuple(gallery.flattened_image_data(modern)),
+            ((4, 5, 6),),
+        )
+        modern.get_flattened_data.assert_called_once_with()
+
     def status_chip_fixture(self, name, with_intrusion):
         path = os.path.join(self.tmp, name)
         image = Image.new("RGB", (960, 720), (180, 90, 160))

@@ -1,8 +1,12 @@
 """Offline contracts for Tier-2 smoke-test selection."""
 
+import contextlib
+import io
 import os
 import sys
+import types
 import unittest
+from unittest import mock
 
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,18 +40,50 @@ class TestMapSpecificDefaults(unittest.TestCase):
 
 class TestSmokeWorldSetup(unittest.TestCase):
     def test_setup_freezes_dev_test_maps_ambient_enemy_controllers(self):
-        self.assertIn(
-            "'DevTestMap' in world.get_path_name()",
-            rpv.STABILIZE_SMOKE_WORLD_CODE,
+        class FakeController:
+            def __init__(self):
+                self.stop_calls = 0
+                self.tick_values = []
+
+            def stop_movement(self):
+                self.stop_calls += 1
+
+            def set_actor_tick_enabled(self, enabled):
+                self.tick_values.append(enabled)
+
+        controllers = [FakeController(), FakeController()]
+        world = types.SimpleNamespace(
+            get_path_name=lambda: "/Game/Maps/DevTestMap.DevTestMap"
         )
-        self.assertIn(
-            "controller.set_actor_tick_enabled(False)",
-            rpv.STABILIZE_SMOKE_WORLD_CODE,
+        editor = types.SimpleNamespace(get_game_world=lambda: world)
+        unreal = types.SimpleNamespace(
+            UnrealEditorSubsystem=object(),
+            MordecaiEnemyAIController=object(),
+            get_editor_subsystem=lambda _kind: editor,
+            GameplayStatics=types.SimpleNamespace(
+                get_player_pawn=lambda actual_world, index: (
+                    object() if actual_world is world and index == 0 else None
+                ),
+                get_all_actors_of_class=lambda actual_world, _kind: (
+                    controllers if actual_world is world else []
+                ),
+            ),
         )
+        output = io.StringIO()
+
+        with (
+            mock.patch.dict(sys.modules, {"unreal": unreal}),
+            contextlib.redirect_stdout(output),
+        ):
+            exec(rpv.STABILIZE_SMOKE_WORLD_CODE, {})
+
         self.assertIn(
-            "PIE_SMOKE_WORLD_STABILIZED",
-            rpv.STABILIZE_SMOKE_WORLD_CODE,
+            "PIE_SMOKE_WORLD_STABILIZED: froze 2 ambient enemy controllers",
+            output.getvalue(),
         )
+        for controller in controllers:
+            self.assertEqual(controller.stop_calls, 1)
+            self.assertEqual(controller.tick_values, [False])
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ if SCRIPTS_DIR not in sys.path:
 
 import agent_bridge as ab  # noqa: E402
 import playtest_kit as kit  # noqa: E402
+from pillow_compat import flattened_image_data  # noqa: E402
 from playtest_kit import Step  # noqa: E402
 
 STORY = "US-122"
@@ -116,7 +117,7 @@ def analyze_hud_image(path, expected):
         full_stddev = ImageStat.Stat(image).stddev
         # Combat HUD gauges occupy the upper-left 500x150 viewport region.
         hud = image.crop((0, 0, min(500, image.width), min(150, image.height)))
-        pixels = list(hud.getdata())
+        pixels = flattened_image_data(hud)
         green = sum(_near(pixel, (76, 203, 110)) for pixel in pixels)
         red = sum(_near(pixel, (255, 90, 60)) for pixel in pixels)
 
