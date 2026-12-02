@@ -45,16 +45,19 @@ public:
 	float StaminaCost = 15.f;
 
 	/** Duration of perfect dodge window at start of dodge in ms (AC-005.8).
-	 *  TODO(DECISION): Final value TBD by design. Placeholder 150ms. */
+	 *  Approved as 150 ms by design decision D125-2. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Dodge")
 	float PerfectDodgeWindowMs = 150.f;
 
 	/** Stamina refunded when perfect dodge triggers (AC-005.9).
-	 *  TODO(DECISION): Final value TBD by design. Placeholder 10.0. */
+	 *  Approved as 10 stamina once per dodge by design decision D125-3. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Dodge")
 	float PerfectDodgeStaminaRefund = 10.f;
 
-	/** Cooldown after dodge before another dodge can activate (AC-005.10). */
+	/**
+	 * Base cooldown after dodge before another dodge can activate (AC-005.10).
+	 * The owning ASC's DodgeRecoveryMultiplier is sampled when cooldown starts.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Dodge")
 	float DodgeCooldownMs = 300.f;
 

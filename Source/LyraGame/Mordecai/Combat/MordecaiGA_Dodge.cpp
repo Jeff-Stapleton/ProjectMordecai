@@ -16,6 +16,13 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMordecaiDodge, Log, All);
 
+namespace
+{
+	// FTimerManager treats non-positive rates as timer clears. Keep malformed
+	// tuning or status modifiers from silently removing the cooldown entirely.
+	constexpr float MinimumDodgeCooldownSeconds = 0.001f;
+}
+
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
@@ -326,10 +333,27 @@ void UMordecaiGA_Dodge::OnDodgeComplete()
 
 	if (UWorld* World = GetWorld())
 	{
+		float RecoveryMultiplier = 1.f;
+		// ActorInfo's ASC is the attribute owner: the PlayerState ASC for players
+		// and the character ASC for enemies. The authority executes this path;
+		// local prediction mirrors its current replicated attribute value.
+		if (const UAbilitySystemComponent* ASC =
+				GetAbilitySystemComponentFromActorInfo())
+		{
+			if (const UMordecaiAttributeSet* Attributes =
+					ASC->GetSet<UMordecaiAttributeSet>())
+			{
+				RecoveryMultiplier =
+					Attributes->GetDodgeRecoveryMultiplier();
+			}
+		}
+		const float EffectiveCooldownSeconds = FMath::Max(
+			(DodgeCooldownMs / 1000.f) * RecoveryMultiplier,
+			MinimumDodgeCooldownSeconds);
 		World->GetTimerManager().SetTimer(
 			CooldownTimerHandle,
 			this, &UMordecaiGA_Dodge::OnCooldownComplete,
-			DodgeCooldownMs / 1000.f,
+			EffectiveCooldownSeconds,
 			false);
 	}
 }
