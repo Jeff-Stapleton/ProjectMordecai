@@ -43,31 +43,9 @@ if not "!UAT_EXIT!"=="0" (
 
 echo.
 echo ============================================
-echo  Zipping build...
-echo ============================================
-
-:: Build a timestamped zip name
-for /f "tokens=2 delims==" %%a in ('wmic os get localdatetime /value') do set DT=%%a
-set TIMESTAMP=%DT:~0,8%-%DT:~8,6%
-set ZIP_NAME=ProjectMordecai-%CONFIG%-Win64-%TIMESTAMP%.zip
-set ZIP_PATH=%ARCHIVE_DIR%\%ZIP_NAME%
-
-powershell -NoProfile -Command "Compress-Archive -Path '%ARCHIVE_DIR%\Windows\*' -DestinationPath '%ZIP_PATH%' -Force"
-
-set "ZIP_EXIT=!ERRORLEVEL!"
-if not "!ZIP_EXIT!"=="0" (
-    echo.
-    echo ============================================
-    echo  ZIP FAILED — staged build is still at:
-    echo  %ARCHIVE_DIR%\Windows\
-    echo ============================================
-    exit /b !ZIP_EXIT!
-)
-
-echo.
-echo ============================================
 echo  PACKAGING SUCCEEDED
 echo  Staged: %ARCHIVE_DIR%\Windows\
-echo  Zipped: %ZIP_PATH%
+echo  ZIP SKIPPED: PowerShell Compress-Archive cannot package this build reliably.
+echo  Use the staged build above as the package output.
 echo ============================================
 exit /b 0
