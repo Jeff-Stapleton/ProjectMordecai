@@ -1,12 +1,144 @@
 // Project Mordecai — Dodge System Tests (US-005)
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Components/BoxComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayAbilitySpec.h"
+#include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "Mordecai/Combat/MordecaiGA_Dodge.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
 #include "Mordecai/MordecaiGameplayTags.h"
+#include "Mordecai/StatusEffects/Effects/MordecaiGE_Frostbitten.h"
+#include "Mordecai/StatusEffects/MordecaiStatusEffectComponent.h"
 #include "AbilitySystem/Abilities/LyraGameplayAbility.h"
+#include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
+
+namespace MordecaiDodgeTest
+{
+	static constexpr float FrameSeconds = 0.01f;
+
+	struct FCooldownRuntimeEnv : MordecaiRecoveryTest::FRecoveryTestEnv
+	{
+		AActor* Floor = nullptr;
+		UMordecaiStatusEffectComponent* Status = nullptr;
+		FGameplayAbilitySpecHandle DodgeHandle;
+
+		bool SetupRuntime()
+		{
+			if (!Setup(FVector::ZeroVector))
+			{
+				return false;
+			}
+			if (!PlayerState->HasActorBegunPlay())
+			{
+				PlayerState->DispatchBeginPlay();
+			}
+			World->TimeSeconds = 10.f;
+
+			Floor = World->SpawnActor<AActor>();
+			if (!Floor)
+			{
+				return false;
+			}
+			UBoxComponent* FloorCollision =
+				NewObject<UBoxComponent>(Floor, TEXT("DodgeCooldownTestFloor"));
+			Floor->SetRootComponent(FloorCollision);
+			FloorCollision->InitBoxExtent(FVector(5000.f, 5000.f, 10.f));
+			FloorCollision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			FloorCollision->SetCollisionResponseToAllChannels(ECR_Block);
+			FloorCollision->RegisterComponent();
+			Floor->SetActorLocation(FVector(0.f, 0.f, -100.f));
+
+			UCharacterMovementComponent* Movement = Player->GetCharacterMovement();
+			Movement->Activate(true);
+			Movement->SetComponentTickEnabled(true);
+			Movement->bRunPhysicsWithNoController = true;
+			Movement->SetMovementMode(MOVE_Walking);
+
+			UAbilitySystemComponent* ASC = GetPlayerASC();
+			if (!ASC)
+			{
+				return false;
+			}
+			DodgeHandle = ASC->GiveAbility(
+				FGameplayAbilitySpec(UMordecaiGA_Dodge::StaticClass(), 1));
+
+			Status = NewObject<UMordecaiStatusEffectComponent>(
+				Player, TEXT("DodgeCooldownTestStatus"));
+			Status->SetAbilitySystemComponentOverride(ASC);
+			Status->RegisterComponent();
+			TickFrames(1);
+			return DodgeHandle.IsValid();
+		}
+
+		UAbilitySystemComponent* GetASC() const
+		{
+			return GetPlayerASC();
+		}
+
+		bool ActivateDodge() const
+		{
+			return GetASC()->TryActivateAbility(DodgeHandle);
+		}
+
+		bool CooldownActive() const
+		{
+			return GetASC()->HasMatchingGameplayTag(
+				MordecaiGameplayTags::State_DodgeCooldown);
+		}
+
+		void TickFrames(int32 Frames) const
+		{
+			for (int32 Frame = 0; Frame < Frames; ++Frame)
+			{
+				++GFrameCounter;
+				World->Tick(LEVELTICK_All, FrameSeconds);
+				UCharacterMovementComponent* Movement =
+					Player->GetCharacterMovement();
+				Movement->TickComponent(
+					FrameSeconds, LEVELTICK_All, &Movement->PrimaryComponentTick);
+			}
+		}
+
+		void TickSeconds(float Seconds) const
+		{
+			TickFrames(FMath::RoundToInt(Seconds / FrameSeconds));
+		}
+
+		bool WaitForCooldownStart() const
+		{
+			for (int32 Frame = 0; Frame < 100; ++Frame)
+			{
+				if (CooldownActive())
+				{
+					return true;
+				}
+				TickFrames(1);
+			}
+			return false;
+		}
+
+		float MeasureRemainingCooldown() const
+		{
+			const float StartTime = World->GetTimeSeconds();
+			for (int32 Frame = 0; Frame < 100 && CooldownActive(); ++Frame)
+			{
+				TickFrames(1);
+			}
+			return World->GetTimeSeconds() - StartTime;
+		}
+
+		void TeardownRuntime()
+		{
+			Status = nullptr;
+			Floor = nullptr;
+			Teardown();
+		}
+	};
+}
 
 // ---------------------------------------------------------------------------
 // 1. Mordecai.Dodge.AbilityActivatesSuccessfully (AC-005.1, AC-005.2)
@@ -285,11 +417,11 @@ bool FMordecai_Dodge_CancelsAttack::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------
-// 9. Mordecai.Dodge.PerfectDodgeWindowGrantsTag (AC-005.8)
-// Dodge, verify PerfectDodge tag is active within window and removed after
+// 9. Mordecai.Dodge.PerfectDodgeWindowDefaults (AC-005.8)
+// Verify the perfect-dodge timing tag/configuration and inactive defaults
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_PerfectDodge,
-	"Mordecai.Dodge.PerfectDodgeWindowGrantsTag",
+	"Mordecai.Dodge.PerfectDodgeWindowDefaults",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 bool FMordecai_Dodge_PerfectDodge::RunTest(const FString& Parameters)
@@ -316,6 +448,134 @@ bool FMordecai_Dodge_PerfectDodge::RunTest(const FString& Parameters)
 	Ability->EndPerfectDodgeWindow();
 	TestFalse("PerfectDodge not active after window ends", Ability->IsPerfectDodgeActive());
 
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 13. Mordecai.Dodge.RuntimeCooldownUsesBaseDuration
+// The real ability blocks a second activation for the unchanged 300 ms base cooldown.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_RuntimeCooldownUsesBaseDuration,
+	"Mordecai.Dodge.RuntimeCooldownUsesBaseDuration",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_RuntimeCooldownUsesBaseDuration::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiDodgeTest;
+	FCooldownRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime dodge environment", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	TestTrue("first real dodge activates", Env.ActivateDodge());
+	if (!TestTrue("real dodge enters cooldown", Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	Env.TickSeconds(0.28f);
+	TestFalse("a second dodge at 280 ms is rejected", Env.ActivateDodge());
+	Env.TickSeconds(0.04f);
+	TestTrue("a second dodge after 300 ms succeeds", Env.ActivateDodge());
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 14. Mordecai.Dodge.FrostbittenExtendsRuntimeCooldown
+// The real Frostbitten GE changes the owning PlayerState ASC's multiplier to 1.3,
+// so the real ability's 300 ms post-dodge cooldown lasts 390 ms.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_FrostbittenExtendsRuntimeCooldown,
+	"Mordecai.Dodge.FrostbittenExtendsRuntimeCooldown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_FrostbittenExtendsRuntimeCooldown::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiDodgeTest;
+	FCooldownRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime dodge environment", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	TestTrue("real Frostbitten GE applies",
+		Env.Status->ApplyStatusEffect(
+			UMordecaiGE_Frostbitten::StaticClass(), Env.Player).IsValid());
+	TestTrue("real GE sets DodgeRecoveryMultiplier to 1.3",
+		FMath::IsNearlyEqual(
+			Env.GetASC()->GetNumericAttribute(
+				UMordecaiAttributeSet::GetDodgeRecoveryMultiplierAttribute()),
+			1.3f, 0.001f));
+
+	TestTrue("first real dodge activates while Frostbitten", Env.ActivateDodge());
+	if (!TestTrue("Frostbitten dodge enters cooldown", Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	const float CooldownSeconds = Env.MeasureRemainingCooldown();
+	TestTrue(
+		FString::Printf(
+			TEXT("Frostbitten cooldown is 390 ms (actual %.0f ms)"),
+			CooldownSeconds * 1000.f),
+		FMath::IsNearlyEqual(CooldownSeconds, 0.39f, 0.015f));
+
+	TestTrue("another real dodge activates", Env.ActivateDodge());
+	if (!TestTrue("second Frostbitten dodge enters cooldown", Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	Env.TickSeconds(0.35f);
+	TestFalse("a second dodge at 350 ms is rejected while Frostbitten",
+		Env.ActivateDodge());
+	Env.TickSeconds(0.05f);
+	TestTrue("a second dodge at 400 ms succeeds while Frostbitten",
+		Env.ActivateDodge());
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 15. Mordecai.Dodge.RemovingFrostbittenRestoresRuntimeCooldown
+// Removing the real GE restores the next real dodge to the 300 ms base cooldown.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_RemovingFrostbittenRestoresRuntimeCooldown,
+	"Mordecai.Dodge.RemovingFrostbittenRestoresRuntimeCooldown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_RemovingFrostbittenRestoresRuntimeCooldown::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiDodgeTest;
+	FCooldownRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime dodge environment", Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	TestTrue("real Frostbitten GE applies",
+		Env.Status->ApplyStatusEffect(
+			UMordecaiGE_Frostbitten::StaticClass(), Env.Player).IsValid());
+	Env.Status->RemoveStatusEffect(MordecaiGameplayTags::Status_Frostbitten);
+	Env.Status->StopFrostbittenTracking();
+	TestTrue("removing Frostbitten restores DodgeRecoveryMultiplier to 1.0",
+		FMath::IsNearlyEqual(
+			Env.GetASC()->GetNumericAttribute(
+				UMordecaiAttributeSet::GetDodgeRecoveryMultiplierAttribute()),
+			1.f, 0.001f));
+
+	TestTrue("real dodge activates after Frostbitten removal", Env.ActivateDodge());
+	if (!TestTrue("dodge enters cooldown after Frostbitten removal",
+		Env.WaitForCooldownStart()))
+	{
+		return true;
+	}
+	Env.TickSeconds(0.28f);
+	TestFalse("a second dodge at 280 ms is rejected after removal",
+		Env.ActivateDodge());
+	Env.TickSeconds(0.04f);
+	TestTrue("a second dodge after 300 ms succeeds after removal",
+		Env.ActivateDodge());
 	return true;
 }
 
