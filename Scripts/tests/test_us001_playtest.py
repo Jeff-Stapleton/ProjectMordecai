@@ -882,6 +882,21 @@ class TestPlayerHygieneRegression(unittest.TestCase):
         with open(self.log, "w", encoding="utf-8") as stream:
             stream.write(text)
 
+    def test_pixel_reader_supports_pillow_before_12_1(self):
+        legacy = mock.Mock(spec=["getdata"])
+        legacy.getdata.return_value = ((1, 2, 3),)
+
+        self.assertEqual(tuple(us001.flattened_image_data(legacy)), ((1, 2, 3),))
+        legacy.getdata.assert_called_once_with()
+
+    def test_pixel_reader_uses_pillow_12_1_api_without_deprecation(self):
+        modern = mock.Mock(spec=["get_flattened_data", "getdata"])
+        modern.get_flattened_data.return_value = ((4, 5, 6),)
+
+        self.assertEqual(tuple(us001.flattened_image_data(modern)), ((4, 5, 6),))
+        modern.get_flattened_data.assert_called_once_with()
+        modern.getdata.assert_not_called()
+
     def test_clean_frame_and_log_pass(self):
         self.write_frame()
         self.write_log()

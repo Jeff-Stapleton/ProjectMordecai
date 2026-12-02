@@ -87,6 +87,7 @@ class VerifyPieMagicContractTests(unittest.TestCase):
         self.assertIn("unreal.Paths.convert_relative_path_to_full", source)
         self.assertIn("player_dead_from_state", source)
         self.assertIn('"GameLayer_Stack"', source)
+        self.assertIn("stack.get_world() == world", source)
 
 
 if __name__ == "__main__":

@@ -296,6 +296,42 @@ def wait_for_pie_world(timeout=30):
     return False
 
 
+STABILIZE_SMOKE_WORLD_CODE = """
+import unreal
+world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+pawn = unreal.GameplayStatics.get_player_pawn(world, 0) if world else None
+if not pawn:
+    print('PIE_SMOKE_WORLD_STABILIZE_FAILED')
+elif 'DevTestMap' in world.get_path_name():
+    controllers = unreal.GameplayStatics.get_all_actors_of_class(
+        world, unreal.MordecaiEnemyAIController)
+    for controller in controllers:
+        controller.stop_movement()
+        controller.set_actor_tick_enabled(False)
+    print('PIE_SMOKE_WORLD_STABILIZED: froze ' + str(len(controllers)) + ' ambient enemy controllers')
+else:
+    print('PIE_SMOKE_WORLD_STABILIZED: no ambient enemies on this map')
+"""
+
+
+def stabilize_smoke_world():
+    """Keep ambient arena combat from changing unrelated smoke-test preconditions."""
+    success, output = remote_exec_cmd(
+        f"exec({STABILIZE_SMOKE_WORLD_CODE!r})",
+        timeout=30,
+    )
+    if success and "PIE_SMOKE_WORLD_STABILIZED" in output:
+        detail = next(
+            (line.strip() for line in output.splitlines()
+             if "PIE_SMOKE_WORLD_STABILIZED" in line),
+            "PIE_SMOKE_WORLD_STABILIZED",
+        )
+        log(f"Smoke setup complete ({detail}).")
+        return True
+    log(f"ERROR: could not stabilize the smoke-test player: {output.strip()}")
+    return False
+
+
 def discover_smoke_tests(filter_names=None):
     """Find all verify_pie_*.py scripts."""
     pattern = os.path.join(SCRIPT_DIR, "verify_pie_*.py")
@@ -380,6 +416,9 @@ def main():
 
     if not wait_for_pie_world(timeout=args.pie_timeout):
         log("ERROR: PIE world never became ready.")
+        finish_session(args, opened_map)
+        sys.exit(2)
+    if not stabilize_smoke_world():
         finish_session(args, opened_map)
         sys.exit(2)
 

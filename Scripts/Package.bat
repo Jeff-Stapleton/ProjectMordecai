@@ -42,14 +42,6 @@ if not "!UAT_EXIT!"=="0" (
 )
 
 call :SkipLegacyZip
-set "ZIP_EXIT=!ERRORLEVEL!"
-if not "!ZIP_EXIT!"=="0" (
-    echo.
-    echo ============================================
-    echo  POST-PACKAGE STEP FAILED ^(exit code !ZIP_EXIT!^)
-    echo ============================================
-    exit /b !ZIP_EXIT!
-)
 
 echo.
 echo ============================================
