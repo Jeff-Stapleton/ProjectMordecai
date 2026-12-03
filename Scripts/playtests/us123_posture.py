@@ -503,13 +503,13 @@ class Us123Run(kit.PlaytestRun):
         self._wait_state(
             lambda state: (
                 _stamina(_player(state)) is not None
-                and SECOND_ROUTE_STAMINA <= _stamina(_player(state)) <= 66.0
-                and TAG_YELLOW in _tags(_player(state))
-            ), 10.0, "mid-Yellow stamina away from attacker")
+                and _stamina(_player(state)) >= 95.0
+                and TAG_GREEN in _tags(_player(state))
+            ), 10.0, "full stamina away from attacker")
+        self._pin_yellow(SECOND_ROUTE_STAMINA, center=PIN_SPOT)
         self._walk_fight()
-        # Passive regeneration at the safe spot avoids the second route's
-        # collision-sensitive sprint overshoot. Starting at 55 leaves eleven
-        # points below Green and fourteen above the post-L1 Yellow floor.
+        # Drain at the safe spot rather than beside the attacker, where
+        # collision-sensitive sprint legs can overshoot deep into Yellow.
         stamina, weapon, _ = self._weapon_and_tier()
         return stamina, weapon
 
