@@ -484,16 +484,7 @@ bool FMordecai_Recovery_Defense_DodgeIFramesNegateEnemyHit::RunTest(const FStrin
 		Env.Player->GetCharacterMovement();
 	Movement->bRunPhysicsWithNoController = true;
 	Movement->Activate(true);
-	const FVector DefenseLocation = Env.Player->GetActorLocation();
 	UMordecaiGA_Dodge* Dodge = Env.FindInstance<UMordecaiGA_Dodge>();
-	if (Dodge)
-	{
-		// This defense-only test world has no floor and does not simulate travel;
-		// place the pawn at the source's expected endpoint before its duration
-		// completes so the production pre-clamp diagnostic remains meaningful.
-		Env.Player->SetActorLocation(
-			DefenseLocation + Dodge->GetDodgeDirection() * 500.f);
-	}
 	for (int32 Frame = 0; Frame < 10; ++Frame)
 	{
 		++GFrameCounter;
@@ -509,7 +500,6 @@ bool FMordecai_Recovery_Defense_DodgeIFramesNegateEnemyHit::RunTest(const FStrin
 			Task->TickTask(0.f);
 		}
 	}
-	Env.Player->SetActorLocation(DefenseLocation);
 	if (!TestFalse("the dodge is over", Env.PlayerHas(MordecaiGameplayTags::State_Dodging)) || !TestTrue("the next swing lands", Env.LandSwing(Enemy)))
 	{
 		return true;

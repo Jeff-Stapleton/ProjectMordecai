@@ -5,10 +5,11 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/LyraGameplayAbility.h"
 #include "MordecaiCombatTypes.h"
+#include "Mordecai/Combat/MordecaiAbilityTask_ApplyRootMotionConstantForce.h"
 
 #include "MordecaiGA_Dodge.generated.h"
 
-class UAbilityTask_ApplyRootMotionConstantForce;
+struct FGameplayAbilityTargetDataHandle;
 
 /**
  * UMordecaiGA_Dodge
@@ -26,6 +27,10 @@ UCLASS()
 class LYRAGAME_API UMordecaiGA_Dodge : public ULyraGameplayAbility
 {
 	GENERATED_BODY()
+
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection;
+#endif
 
 public:
 	UMordecaiGA_Dodge(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
@@ -92,6 +97,14 @@ public:
 	 *  Static pure function — testable without an ability instance. */
 	static FVector ComputeDodgeDirection(const FVector& MovementInput, const FVector& CharacterForward);
 
+	/**
+	 * Validate a client-sent unit direction. Invalid, zero, non-finite, or
+	 * oversized payloads use the existing no-input fallback opposite facing.
+	 */
+	static FVector ValidateDodgeDirectionPayload(
+		const FVector& PayloadDirection,
+		const FVector& CharacterForward);
+
 	/** Compute impulse velocity for dodge movement (AC-005.5).
 	 *  Returns Direction * (DodgeDistanceCm / DodgeDurationSeconds). */
 	FVector ComputeImpulseVelocity(const FVector& Direction) const;
@@ -131,6 +144,10 @@ protected:
 	void OnDodgeComplete();
 	void OnPerfectDodgeWindowEnd();
 	void OnCooldownComplete();
+	void OnDodgeDirectionReady(
+		const FGameplayAbilityTargetDataHandle& InData,
+		FGameplayTag ApplicationTag);
+	void StartDodgeFromDirection(const FVector& InDirection);
 
 	// --- Stamina ---
 	void ApplyStaminaCost();
@@ -155,8 +172,10 @@ protected:
 	float ActivationStaminaTierMultiplier = 1.f;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> DodgeRootMotionTask;
+	TObjectPtr<UMordecaiAbilityTask_ApplyRootMotionConstantForce> DodgeRootMotionTask;
 
+	FDelegateHandle DirectionTargetDataDelegateHandle;
 	FTimerHandle PerfectDodgeTimerHandle;
 	FTimerHandle CooldownTimerHandle;
+	bool bDodgeStarted = false;
 };

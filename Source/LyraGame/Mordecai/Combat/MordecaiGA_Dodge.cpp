@@ -7,8 +7,9 @@
 #include "Mordecai/Combat/MordecaiStaminaRuntimeComponent.h"
 #include "Mordecai/Combat/MordecaiStaminaSystem.h"
 #include "Mordecai/MordecaiCharacter.h"
-#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemComponent.h"
+#include "Mordecai/Combat/MordecaiAbilityTask_ApplyRootMotionConstantForce.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -71,6 +72,27 @@ FVector UMordecaiGA_Dodge::ComputeDodgeDirection(const FVector& MovementInput, c
 	FVector Backward = -CharacterForward;
 	Backward.Z = 0.f;
 	return Backward.GetSafeNormal();
+}
+
+FVector UMordecaiGA_Dodge::ValidateDodgeDirectionPayload(
+	const FVector& PayloadDirection,
+	const FVector& CharacterForward)
+{
+	const bool bFinite =
+		FMath::IsFinite(PayloadDirection.X)
+		&& FMath::IsFinite(PayloadDirection.Y)
+		&& FMath::IsFinite(PayloadDirection.Z);
+	FVector FlatDirection = PayloadDirection;
+	FlatDirection.Z = 0.f;
+	const float PayloadSizeSquared = PayloadDirection.SizeSquared();
+	const float FlatSizeSquared = FlatDirection.SizeSquared();
+	if (!bFinite
+		|| FlatSizeSquared <= KINDA_SMALL_NUMBER
+		|| PayloadSizeSquared > FMath::Square(1.01f))
+	{
+		return ComputeDodgeDirection(FVector::ZeroVector, CharacterForward);
+	}
+	return FlatDirection.GetSafeNormal();
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +207,111 @@ void UMordecaiGA_Dodge::ActivateAbility(
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	UAbilitySystemComponent* ASC =
+		ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	if (!ASC)
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+	DirectionTargetDataDelegateHandle = ASC->AbilityTargetDataSetDelegate(
+		CurrentSpecHandle,
+		CurrentActivationInfo.GetActivationPredictionKey()).AddUObject(
+			this, &ThisClass::OnDodgeDirectionReady);
+
+	if (ActorInfo->IsLocallyControlled())
+	{
+		FVector MovementInput = FVector::ZeroVector;
+		FVector Forward = FVector::ForwardVector;
+		if (const ACharacter* Character =
+			Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Forward = Character->GetActorForwardVector();
+			if (const UCharacterMovementComponent* Movement =
+				Character->GetCharacterMovement())
+			{
+				MovementInput = Movement->GetLastInputVector();
+			}
+		}
+		const FVector LocalDirection =
+			ComputeDodgeDirection(MovementInput, Forward);
+		FGameplayAbilityTargetData_LocationInfo* DirectionData =
+			new FGameplayAbilityTargetData_LocationInfo();
+		DirectionData->SourceLocation.LocationType =
+			EGameplayAbilityTargetingLocationType::LiteralTransform;
+		DirectionData->SourceLocation.LiteralTransform =
+			FTransform(FVector::ZeroVector);
+		DirectionData->TargetLocation.LocationType =
+			EGameplayAbilityTargetingLocationType::LiteralTransform;
+		DirectionData->TargetLocation.LiteralTransform =
+			FTransform(LocalDirection);
+		OnDodgeDirectionReady(
+			FGameplayAbilityTargetDataHandle(DirectionData),
+			FGameplayTag());
+	}
+	else
+	{
+		// Target data may have arrived before server activation.
+		ASC->CallReplicatedTargetDataDelegatesIfSet(
+			CurrentSpecHandle,
+			CurrentActivationInfo.GetActivationPredictionKey());
+	}
+}
+
+void UMordecaiGA_Dodge::OnDodgeDirectionReady(
+	const FGameplayAbilityTargetDataHandle& InData,
+	FGameplayTag ApplicationTag)
+{
+	if (bDodgeStarted || !CurrentActorInfo)
+	{
+		return;
+	}
+	UAbilitySystemComponent* ASC =
+		GetAbilitySystemComponentFromActorInfo();
+	if (!ASC)
+	{
+		return;
+	}
+	const bool bPredictingClient =
+		CurrentActorInfo->IsLocallyControlled()
+		&& !CurrentActorInfo->IsNetAuthority();
+	FScopedPredictionWindow ScopedPrediction(ASC, bPredictingClient);
+	if (bPredictingClient)
+	{
+		ASC->CallServerSetReplicatedTargetData(
+			CurrentSpecHandle,
+			CurrentActivationInfo.GetActivationPredictionKey(),
+			InData,
+			ApplicationTag,
+			ASC->ScopedPredictionKey);
+	}
+
+	FVector PayloadDirection = FVector::ZeroVector;
+	if (InData.Num() == 1)
+	{
+		const FGameplayAbilityTargetData* Data = InData.Get(0);
+		if (Data
+			&& Data->GetScriptStruct()
+				== FGameplayAbilityTargetData_LocationInfo::StaticStruct())
+		{
+			PayloadDirection = Data->GetEndPoint();
+		}
+	}
+	const ACharacter* Character =
+		Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	const FVector Forward =
+		Character ? Character->GetActorForwardVector() : FVector::ForwardVector;
+	StartDodgeFromDirection(
+		ValidateDodgeDirectionPayload(PayloadDirection, Forward));
+	ASC->ConsumeClientReplicatedTargetData(
+		CurrentSpecHandle,
+		CurrentActivationInfo.GetActivationPredictionKey());
+}
+
+void UMordecaiGA_Dodge::StartDodgeFromDirection(const FVector& InDirection)
+{
+	bDodgeStarted = true;
+
 	// Snapshot before paying this dodge's cost: the action uses the tier the
 	// player saw when they committed.
 	ActivationStaminaTierMultiplier =
@@ -194,32 +321,15 @@ void UMordecaiGA_Dodge::ActivateAbility(
 	// AC-005.6: Consume stamina on activation (even if stamina is at 0)
 	ApplyStaminaCost();
 
-	// AC-005.4: Compute dodge direction from movement input at activation time
-	FVector MoveInput = FVector::ZeroVector;
-	FVector Forward = FVector::ForwardVector;
-
 	AActor* AvatarActor = GetAvatarActorFromActorInfo();
 	if (ACharacter* Character = Cast<ACharacter>(AvatarActor))
 	{
 		DodgeStartLocation = Character->GetActorLocation();
 		DodgeStartRotation = Character->GetActorRotation();
-		Forward = Character->GetActorForwardVector();
-		if (UCharacterMovementComponent* CMC = Character->GetCharacterMovement())
-		{
-			// A dedicated server's remote pawn receives movement acceleration
-			// through CharacterMovement's ServerMove path; LastInputVector is
-			// local-only and otherwise makes every remote dodge go backward.
-			const bool bRemoteAutonomousPawn =
-				Character->HasAuthority()
-				&& Character->GetRemoteRole() == ROLE_AutonomousProxy;
-			MoveInput = bRemoteAutonomousPawn
-				? CMC->GetCurrentAcceleration()
-				: CMC->GetLastInputVector();
-		}
 	}
 
 	// AC-005.13: Direction is locked at activation — no steering mid-dodge
-	DodgeDirection = ComputeDodgeDirection(MoveInput, Forward);
+	DodgeDirection = InDirection;
 
 	// AC-005.2: Apply Dodging tag for i-frames
 	TransitionToDodgePhase(EMordecaiDodgePhase::Active);
@@ -244,7 +354,6 @@ void UMordecaiGA_Dodge::ActivateAbility(
 				PerfectDodgeWindowMs / 1000.f,
 				false);
 		}
-
 	}
 }
 
@@ -260,6 +369,17 @@ void UMordecaiGA_Dodge::EndAbility(
 	{
 		World->GetTimerManager().ClearTimer(PerfectDodgeTimerHandle);
 		World->GetTimerManager().ClearTimer(CooldownTimerHandle);
+	}
+	if (UAbilitySystemComponent* ASC =
+		GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->AbilityTargetDataSetDelegate(
+			CurrentSpecHandle,
+			CurrentActivationInfo.GetActivationPredictionKey()).Remove(
+				DirectionTargetDataDelegateHandle);
+		ASC->ConsumeClientReplicatedTargetData(
+			CurrentSpecHandle,
+			CurrentActivationInfo.GetActivationPredictionKey());
 	}
 
 	// Clean up tags based on current phase
@@ -283,6 +403,7 @@ void UMordecaiGA_Dodge::EndAbility(
 	DodgeStartRotation = FRotator::ZeroRotator;
 	ActivationStaminaTierMultiplier = 1.f;
 	bPerfectDodgeRewardGranted = false;
+	bDodgeStarted = false;
 	DodgeRootMotionTask = nullptr;
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
@@ -316,7 +437,7 @@ void UMordecaiGA_Dodge::OnDodgeComplete()
 		}
 		else
 		{
-			UE_LOG(LogMordecaiDodge, Error,
+			UE_LOG(LogMordecaiDodge, Warning,
 				TEXT("Dodge travel measured %.2f cm outside expected %.2f +/-10%%"),
 				Travel, Expected);
 		}
@@ -404,7 +525,8 @@ void UMordecaiGA_Dodge::ApplyDodgeMovement()
 	const float Strength =
 		DodgeDistanceCm * ActivationStaminaTierMultiplier / DurationSeconds;
 	DodgeRootMotionTask =
-		UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+		UMordecaiAbilityTask_ApplyRootMotionConstantForce::
+			ApplyMordecaiRootMotionConstantForce(
 			this,
 			TEXT("MordecaiDodge"),
 			DodgeDirection.GetSafeNormal(),
@@ -429,8 +551,8 @@ void UMordecaiGA_Dodge::ApplyDodgeMovement()
 				Character->GetCharacterMovement())
 			{
 				if (const TSharedPtr<FRootMotionSource> Source =
-					Movement->CurrentRootMotion.GetRootMotionSource(
-						TEXT("MordecaiDodge")))
+					Movement->GetRootMotionSourceByID(
+						DodgeRootMotionTask->GetRootMotionSourceId()))
 				{
 					Source->Settings.UnSetFlag(
 						ERootMotionSourceSettingsFlags::DisablePartialEndTick);

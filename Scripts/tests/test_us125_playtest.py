@@ -86,6 +86,15 @@ class TestUs125PlaytestsAgainstFakeBridge(unittest.TestCase):
             True, [attack_cancel.TAG_DODGE], 110.0)
         self.assertTrue(any("110" in problem for problem in problems))
 
+    def test_ordinary_dodge_rejects_transient_perfect_feedback_during_dodge(self):
+        samples = [
+            {"tags": [attack_cancel.TAG_DODGE], "texts": []},
+            {"tags": [attack_cancel.TAG_DODGE], "texts": [attack_cancel.PERFECT_TEXT]},
+            {"tags": [], "texts": []},
+        ]
+        problems = attack_cancel.ordinary_feedback_problems(samples)
+        self.assertTrue(any("HUD text" in problem for problem in problems))
+
     def test_perfect_dodge_rejects_double_refund(self):
         problems = perfect_combo.perfect_result_problems(
             100.0, 100.0, 100.0, 95.0, True, True, reward_count=2)

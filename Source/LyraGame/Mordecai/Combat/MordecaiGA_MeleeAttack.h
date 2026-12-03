@@ -120,6 +120,9 @@ public:
 	/** Notify that Light input was received during combo window (AC-004.9). */
 	void NotifyComboInput();
 
+	/** Whether a combo continuation input is currently queued. */
+	bool IsComboInputQueued() const { return bComboInputReceived; }
+
 	/** Notify that a non-Light input was received, resets combo (AC-004.10). */
 	void NotifyDifferentInput();
 

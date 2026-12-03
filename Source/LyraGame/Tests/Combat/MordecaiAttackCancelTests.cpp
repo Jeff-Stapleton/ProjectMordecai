@@ -9,6 +9,7 @@
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "GameplayAbilitySpec.h"
 #include "InputAction.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
@@ -24,6 +25,8 @@
 #include "Mordecai/Weapons/MordecaiWeaponProfileFactory.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
 #include "UObject/SoftObjectPath.h"
+
+#include <limits>
 
 namespace MordecaiAttackCancelTest
 {
@@ -122,6 +125,16 @@ namespace MordecaiAttackCancelTest
 		void TickSeconds(float Seconds) const
 		{
 			TickFrames(FMath::CeilToInt(Seconds / FrameSeconds));
+		}
+
+		void TickDelta(float DeltaSeconds) const
+		{
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, DeltaSeconds);
+			UCharacterMovementComponent* Movement =
+				Player->GetCharacterMovement();
+			Movement->TickComponent(
+				DeltaSeconds, LEVELTICK_All, &Movement->PrimaryComponentTick);
 		}
 
 		void SetStamina(float Value) const
@@ -292,8 +305,9 @@ bool FMordecai_AttackCancel_RecoveryDodgeCancelsBeforeActivation::RunTest(const 
 	}
 	Env.EnterRecovery();
 	Env.Press(MordecaiGameplayTags::Input_LightAttack);
-	TestTrue("follow-up was queued before cancel", Env.GetASC()->HasMatchingGameplayTag(
-		MordecaiGameplayTags::State_ComboWindow));
+	TestTrue("follow-up input was queued before cancel",
+		Env.Instance<UMordecaiGA_MeleeAttack>()
+		&& Env.Instance<UMordecaiGA_MeleeAttack>()->IsComboInputQueued());
 	TestTrue("attack reached Recovery", Env.Instance<UMordecaiGA_MeleeAttack>()
 		&& Env.Instance<UMordecaiGA_MeleeAttack>()->GetCurrentPhase() == EMordecaiAttackPhase::Recovery);
 	Env.Press(MordecaiGameplayTags::Input_Dodge);
@@ -343,7 +357,11 @@ bool FMordecai_AttackCancel_CommittedDefenseRejected::RunTest(const FString& Par
 {
 	using namespace MordecaiAttackCancelTest;
 	for (const FGameplayTag& DefenseInput :
-		{ MordecaiGameplayTags::Input_Dodge.GetTag(), MordecaiGameplayTags::Input_Block.GetTag() })
+		{
+			MordecaiGameplayTags::Input_Dodge.GetTag(),
+			MordecaiGameplayTags::Input_Block.GetTag(),
+			MordecaiGameplayTags::Input_Parry.GetTag(),
+		})
 	{
 		FRuntimeEnv Env;
 		if (!TestTrue("runtime world", Env.SetupRuntime()))
@@ -352,12 +370,132 @@ bool FMordecai_AttackCancel_CommittedDefenseRejected::RunTest(const FString& Par
 			continue;
 		}
 		Env.Press(MordecaiGameplayTags::Input_LightAttack);
-		TestTrue("attack is committed", Env.GetASC()->HasMatchingGameplayTag(
+		TestTrue("attack reaches Active", Env.WaitForPhase(EMordecaiAttackPhase::Active));
+		TestTrue("Active is committed", Env.GetASC()->HasMatchingGameplayTag(
 			MordecaiGameplayTags::State_AttackCommitted));
 		Env.Press(DefenseInput);
-		TestTrue("committed attack remains active", Env.Active<UMordecaiGA_MeleeAttack>());
-		TestFalse("dodge is rejected while committed", Env.Active<UMordecaiGA_Dodge>());
-		TestFalse("block is rejected while committed", Env.Active<UMordecaiGA_Block>());
+		TestTrue("Active attack remains active", Env.Active<UMordecaiGA_MeleeAttack>());
+		TestFalse("Dodge is rejected during Active", Env.Active<UMordecaiGA_Dodge>());
+		TestFalse("Block is rejected during Active", Env.Active<UMordecaiGA_Block>());
+		TestFalse("Parry is rejected during Active", Env.Active<UMordecaiGA_Parry>());
+		Env.TeardownRuntime();
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection,
+	"Mordecai.Dodge.RemoteAutonomousUsesReplicatedDirection",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAttackCancelTest;
+	struct FDirectionCase
+	{
+		FVector SentDirection;
+		FVector ExpectedDirection;
+		const TCHAR* CaseName;
+		bool bCacheBeforeActivation;
+	};
+	const TArray<FDirectionCase> Cases = {
+		{ FVector(0.f, -1.f, 0.f), FVector(0.f, -1.f, 0.f),
+			TEXT("valid sent direction cached before activation"), true },
+		{ FVector::ZeroVector, FVector(-1.f, 0.f, 0.f),
+			TEXT("zero falls back to facing"), false },
+		{ FVector(std::numeric_limits<double>::quiet_NaN(), 0.f, 0.f),
+			FVector(-1.f, 0.f, 0.f), TEXT("NaN falls back to facing"), false },
+		{ FVector(100.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f),
+			TEXT("oversized falls back to facing"), false },
+		{ FVector(0.5f, 0.f, 100.f), FVector(-1.f, 0.f, 0.f),
+			TEXT("oversized vertical component falls back to facing"), false },
+	};
+
+	for (const auto& Case : Cases)
+	{
+		FRuntimeEnv Env;
+		if (!TestTrue(*FString::Printf(TEXT("%s runtime world"), Case.CaseName),
+			Env.SetupRuntime()))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		Env.Player->SetReplicates(true);
+		Env.Player->SetAutonomousProxy(true);
+		APlayerController* RemoteController =
+			Env.World->SpawnActor<APlayerController>();
+		if (!TestNotNull(TEXT("remote server controller"), RemoteController))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		RemoteController->PlayerState = Env.PlayerState;
+		RemoteController->SetPawn(Env.Player);
+		Env.PlayerState->SetOwner(RemoteController);
+		Env.GetASC()->InitAbilityActorInfo(Env.PlayerState, Env.Player);
+		TestFalse(TEXT("server actor info treats autonomous proxy as remote"),
+			Env.GetASC()->AbilityActorInfo->IsLocallyControlled());
+		Env.Player->SetActorRotation(FRotator::ZeroRotator);
+		Env.Player->AddMovementInput(FVector(0.f, 1.f, 0.f), 1.f, true);
+		Env.TickFrames(1);
+		TestTrue(TEXT("remote pawn has stale +Y acceleration"),
+			Env.Player->GetCharacterMovement()->GetCurrentAcceleration().Y > 0.f);
+
+		const FGameplayAbilitySpec* DodgeSpec =
+			Env.GetASC()->FindAbilitySpecFromClass(UMordecaiGA_Dodge::StaticClass());
+		if (!TestNotNull(TEXT("remote Dodge spec"), DodgeSpec))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		UMordecaiGA_Dodge* Dodge = Env.Instance<UMordecaiGA_Dodge>();
+		if (!TestNotNull(TEXT("remote Dodge instance"), Dodge))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		const FGameplayAbilityActivationInfo ServerActivation(Env.PlayerState);
+		FGameplayAbilityTargetData_LocationInfo* DirectionData =
+			new FGameplayAbilityTargetData_LocationInfo();
+		DirectionData->SourceLocation.LocationType =
+			EGameplayAbilityTargetingLocationType::LiteralTransform;
+		DirectionData->SourceLocation.LiteralTransform =
+			FTransform(FVector::ZeroVector);
+		DirectionData->TargetLocation.LocationType =
+			EGameplayAbilityTargetingLocationType::LiteralTransform;
+		DirectionData->TargetLocation.LiteralTransform =
+			FTransform(Case.SentDirection);
+		FGameplayAbilityTargetDataHandle TargetData(DirectionData);
+		if (Case.bCacheBeforeActivation)
+		{
+			Env.GetASC()->CallServerSetReplicatedTargetData(
+				DodgeSpec->Handle,
+				ServerActivation.GetActivationPredictionKey(),
+				TargetData,
+				FGameplayTag(),
+				FPredictionKey());
+		}
+		Dodge->CallActivateAbility(
+			DodgeSpec->Handle,
+			Env.GetASC()->AbilityActorInfo.Get(),
+			ServerActivation);
+		TestTrue(TEXT("remote Dodge remains active while using target data"),
+			Dodge->IsActive());
+		if (!Case.bCacheBeforeActivation)
+		{
+			TestEqual(TEXT("remote Dodge has not inferred stale acceleration"),
+				Dodge->GetDodgeDirection(), FVector::ZeroVector);
+			Env.GetASC()->CallServerSetReplicatedTargetData(
+				Dodge->GetCurrentAbilitySpecHandle(),
+				Dodge->GetCurrentActivationInfo().GetActivationPredictionKey(),
+				TargetData,
+				FGameplayTag(),
+				FPredictionKey());
+		}
+
+		TestTrue(*FString::Printf(
+			TEXT("%s uses validated client payload, not stale +Y acceleration"),
+			Case.CaseName),
+			Dodge && Dodge->GetDodgeDirection().Equals(Case.ExpectedDirection, 0.001f));
 		Env.TeardownRuntime();
 	}
 	return true;
@@ -524,6 +662,76 @@ bool FMordecai_Dodge_RuntimeTravelsTierScaledDistance::RunTest(const FString& Pa
 			0.1f);
 		Env.TeardownRuntime();
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_OwnSourceClampsUnevenFinalFrame,
+	"Mordecai.Dodge.OwnSourceClampsUnevenFinalFrame",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_OwnSourceClampsUnevenFinalFrame::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAttackCancelTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue("runtime world", Env.SetupRuntime()))
+	{
+		return true;
+	}
+	Env.SetStamina(40.f);
+	UCharacterMovementComponent* Movement = Env.Player->GetCharacterMovement();
+	TSharedPtr<FRootMotionSource_ConstantForce> SameNameDecoy =
+		MakeShared<FRootMotionSource_ConstantForce>();
+	SameNameDecoy->InstanceName = TEXT("MordecaiDodge");
+	SameNameDecoy->AccumulateMode = ERootMotionAccumulateMode::Additive;
+	SameNameDecoy->Priority = 1;
+	SameNameDecoy->Force = FVector::ZeroVector;
+	SameNameDecoy->Duration = 5.f;
+	SameNameDecoy->Settings.SetFlag(
+		ERootMotionSourceSettingsFlags::DisablePartialEndTick);
+	const uint16 DecoyId = Movement->ApplyRootMotionSource(SameNameDecoy);
+
+	const FVector Start = Env.Player->GetActorLocation();
+	Env.Press(MordecaiGameplayTags::Input_Dodge);
+	const UMordecaiGA_Dodge* Dodge = Env.Instance<UMordecaiGA_Dodge>();
+	if (!TestNotNull("active Dodge instance", Dodge))
+	{
+		return true;
+	}
+
+	TSharedPtr<FRootMotionSource> DodgeSource;
+	for (const TSharedPtr<FRootMotionSource>& Source :
+		Movement->CurrentRootMotion.PendingAddRootMotionSources)
+	{
+		if (Source && Source->LocalID != DecoyId
+			&& Source->InstanceName == TEXT("MordecaiDodge"))
+		{
+			DodgeSource = Source;
+			break;
+		}
+	}
+	TestTrue("same-name decoy keeps its own partial-tick setting",
+		SameNameDecoy->Settings.HasFlag(
+			ERootMotionSourceSettingsFlags::DisablePartialEndTick));
+	TestFalse("Dodge task source clamps its partial final tick",
+		DodgeSource
+		&& DodgeSource->Settings.HasFlag(
+			ERootMotionSourceSettingsFlags::DisablePartialEndTick));
+
+	// 130 + 190 + 170 ms lands 90 ms beyond the 400 ms duration. A source
+	// with DisablePartialEndTick still set overshoots by roughly 90 cm.
+	Env.TickDelta(0.13f);
+	Env.TickDelta(0.19f);
+	Env.TickDelta(0.17f);
+	if (UAbilityTask_ApplyRootMotionConstantForce* Task = Dodge->GetRootMotionTask())
+	{
+		Task->TickTask(0.f);
+	}
+	const float Travel = FVector::Dist2D(Start, Env.Player->GetActorLocation());
+	TestTrue(*FString::Printf(
+		TEXT("uneven final frame travels 400 cm without overshoot (measured %.1f)"),
+		Travel),
+		FMath::IsNearlyEqual(Travel, 400.f, 10.f));
 	return true;
 }
 

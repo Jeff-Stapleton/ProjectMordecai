@@ -34,8 +34,6 @@ TAG_YELLOW = "Mordecai.Stamina.Tier.Yellow"
 TAG_GREEN = "Mordecai.Stamina.Tier.Green"
 TAG_SPRINTING = "Mordecai.State.Sprinting"
 TAG_BLOCKING = "Mordecai.State.Blocking"
-TAG_DODGING = "Mordecai.State.Dodging"
-TAG_DODGE_COOLDOWN = "Mordecai.State.DodgeCooldown"
 TAG_ATTACKING = "Mordecai.State.Attacking"
 TAG_COMBO = "Mordecai.State.ComboWindow"
 # wait_until observes the Attack edge in-game per frame; center the 0.5-second
@@ -44,7 +42,6 @@ PARRY_DELAY_S = 0.35
 STATE_POLL_S = 0.03
 BASE_L1_YELLOW = 16.0
 STAGGERED_L1_YELLOW = 24.0
-STAGGERED_L2_YELLOW = 27.0
 TOL = 0.6
 
 SCREENSHOTS = {
@@ -347,32 +344,6 @@ class Us123Run(kit.PlaytestRun):
         raise RuntimeError(
             f"could not keep Yellow stamina while correcting to the fight spot; last {last}")
 
-    def _spend_dodge_headroom(self, label):
-        before = _stamina(_player(self._read()))
-        if before is None:
-            raise RuntimeError(f"{label} stamina unavailable before dodge")
-        self.bridge.tap("LeftAlt", hold_s=0.1)
-        self._wait_state(
-            lambda value: (
-                _stamina(_player(value)) is not None
-                and _stamina(_player(value)) < before - 5.0
-            ), 1.0, f"{label} dodge stamina spend")
-        self._wait_state(
-            lambda value: TAG_DODGING not in _tags(_player(value)),
-            2.0, f"{label} dodge completion")
-        self.bridge.wait(0.35)
-
-    def _drain_with_dodges(self, label, target):
-        for _ in range(10):
-            stamina = _stamina(_player(self._read()))
-            if stamina is not None and stamina <= target:
-                return stamina
-            self._wait_state(
-                lambda value: TAG_DODGE_COOLDOWN not in _tags(_player(value)),
-                2.0, f"{label} dodge cooldown")
-            self._spend_dodge_headroom(label)
-        raise RuntimeError(f"{label} did not reach {target:g} stamina through real dodges")
-
     def _wait_attack_edge(self):
         self._wait_attacker_ai(False, 4.0, "attacker outside Attack")
         return self._wait_attacker_ai(True, 6.0, "attacker Attack edge")
@@ -539,7 +510,9 @@ class Us123Run(kit.PlaytestRun):
         # Short sprint legs drain stamina without the 400 cm backward travel of
         # each US-125 Yellow dodge, so arriving at the fight does not regenerate
         # the route back into Green.
-        stamina, weapon, _ = self._pin_yellow_at_fight()
+        # Pin below Green so the approach/parry fixture never crosses the
+        # 66-point boundary that resets the staged route.
+        stamina, weapon, _ = self._pin_yellow_at_fight(target=50.0)
         return stamina, weapon
 
     def _knockdown(self):
@@ -575,6 +548,17 @@ class Us123Run(kit.PlaytestRun):
             "l2_press_tags": l2_press_tags,
             "l2_press_enemy_tags": _tags(l2_actor),
         })
+        if not self.knockdown_timing["broken_present_at_l2_press"]:
+            self.knockdown_timing.pop("_started_at", None)
+            return "FAIL", (
+                "PostureBroken expired before L2 could be pressed; "
+                f"timing {self.knockdown_timing}"), None
+        if (self.knockdown_timing["combo_observed_ms"] is None
+                or self.knockdown_timing["combo_observed_ms"] >= 1500.0):
+            self.knockdown_timing.pop("_started_at", None)
+            return "FAIL", (
+                "L2 combo window was not reached inside the 1500 ms PostureBroken window; "
+                f"timing {self.knockdown_timing}"), None
         l2, state = self._tap_light_and_damage(
             combo=True, health_before=l2_health_before, timing_prefix="l2")
         self.knockdown_timing["l2_damage"] = l2
@@ -594,6 +578,10 @@ class Us123Run(kit.PlaytestRun):
             timing_problems.append(f"total {l1 + l2:g}, expected at least 40")
         if not self.knockdown_timing["combo_present_at_l2_press"]:
             route_problems.append("L2 was not sent during the observed combo window")
+        if self.knockdown_timing["l2_pressed_ms"] >= 1500.0:
+            route_problems.append(
+                f"L2 was pressed at {self.knockdown_timing['l2_pressed_ms']} ms, "
+                "outside the 1500 ms PostureBroken window")
         if not self.knockdown_timing["broken_or_down_at_l2_damage"]:
             timing_problems.append("PostureBroken expired before L2 landed")
         if TAG_DOWN not in tags:
