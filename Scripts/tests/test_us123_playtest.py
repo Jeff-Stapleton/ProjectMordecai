@@ -235,6 +235,9 @@ class Us123PlaytestCase(unittest.TestCase):
         source = open(PLAYTEST, encoding="utf-8").read()
         self.assertIn("deadline = time.monotonic() + 20.0", source)
         self.assertNotIn("tier-correction attack recovery", source)
+        self.assertNotIn("self.stamina = 50.0", open(__file__, encoding="utf-8").read())
+        self.assertIn(
+            'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
 
     def test_plan_contract(self):
         self.assertEqual(kit.plan_problems(us123.Us123Run), [])

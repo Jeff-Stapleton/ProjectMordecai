@@ -99,7 +99,7 @@ class PadWorld(fb.FakeWorld):
                  attack_out_of_parry=False, no_guard_back=False, heavy_as_light=False,
                  lmb=True, alt_dodge=True, space_jump=True, shift_sprint=True,
                  lmb_heavy_as_light=False, lmb_tap_as_heavy=False, sticky_sprint=False,
-                 attack_s=None, dodge_cooldown_s=None, **kw):
+                 attack_s=None, dodge_cooldown_s=None, stamina_tier=True, **kw):
         for key, value in fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP].items():
             kw.setdefault(key, value)
         super().__init__(**kw)
@@ -115,6 +115,7 @@ class PadWorld(fb.FakeWorld):
         self.lmb_heavy_as_light = lmb_heavy_as_light
         self.lmb_tap_as_heavy = lmb_tap_as_heavy
         self.sticky_sprint = sticky_sprint
+        self.stamina_tier = stamina_tier
         self.attack_s = self.ATTACK_S if attack_s is None else float(attack_s)
         self.dodge_cooldown_s = (self.DODGE_COOLDOWN_S if dodge_cooldown_s is None
                                  else float(dodge_cooldown_s))
@@ -233,7 +234,8 @@ class PadWorld(fb.FakeWorld):
             tags.append(us083.TAG_ATTACKING)
             if self.attack_heavy:
                 tags.append(us083.TAG_HEAVY)
-        tags.append("Mordecai.Stamina.Tier.Green")
+        if self.stamina_tier:
+            tags.append("Mordecai.Stamina.Tier.Green")
         if now < self.dodge_until:
             tags.append(us083.TAG_DODGING)
         elif now < self.dodge_until + self.dodge_cooldown_s:
@@ -512,6 +514,16 @@ class TestUs083AgainstTheFake(Us083Case):
         self.assertIn("| dodge_left_alt | tap LeftAlt (dodge, no move key) | Green |", md)
         self.assertLess(md.index("## Sprint measurements"),
                         md.index("## Tier-scaled dodge measurements"))
+
+    def test_missing_dodge_activation_tier_is_a_failed_check_not_an_aborted_run(self):
+        _, server = self.serve(stamina_tier=False)
+        code, rep = self.play(server)
+        checks = self.by_name(rep)
+        self.assertEqual(code, 1)
+        self.assertEqual(checks["dodge_gamepad_b"]["status"], "FAIL")
+        self.assertIn("no stamina-tier tag present", checks["dodge_gamepad_b"]["detail"])
+        self.assertIn("no stamina-tier tag present", checks["dodge_left_alt"]["detail"])
+        self.assertEqual(checks["jump_space_bar"]["status"], "PASS")
 
     def test_sprint_measurement_waits_for_each_delayed_toggle(self):
         world, server = self.serve(DelayedSprintToggleWorld)
