@@ -33,14 +33,14 @@ DEFINE_LOG_CATEGORY(LogMordecaiEnemy);
 namespace
 {
 #if UE_BUILD_SHIPPING
-	constexpr bool bMarketingCaptureSupported = false;
+	constexpr bool bEnemyMarketingCaptureSupported = false;
 #else
-	constexpr bool bMarketingCaptureSupported = true;
+	constexpr bool bEnemyMarketingCaptureSupported = true;
 #endif
-	static_assert(!UE_BUILD_SHIPPING || !bMarketingCaptureSupported,
+	static_assert(!UE_BUILD_SHIPPING || !bEnemyMarketingCaptureSupported,
 		"Shipping must not honor Mordecai marketing capture flags");
 
-	bool IsMarketingCaptureRequested()
+	bool IsEnemyMarketingCaptureRequested()
 	{
 #if UE_BUILD_SHIPPING
 		return false;
@@ -84,7 +84,7 @@ AMordecaiEnemyCharacter::AMordecaiEnemyCharacter(const FObjectInitializer& Objec
 	FacingArrowComponent->ArrowColor = FColor::Green;
 	FacingArrowComponent->ArrowSize = 1.5f;
 	FacingArrowComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
-	FacingArrowComponent->SetHiddenInGame(IsMarketingCaptureRequested());
+	FacingArrowComponent->SetHiddenInGame(IsEnemyMarketingCaptureRequested());
 	FacingArrowComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FacingArrowComponent->SetGenerateOverlapEvents(false);
 	FacingArrowComponent->SetCanEverAffectNavigation(false);

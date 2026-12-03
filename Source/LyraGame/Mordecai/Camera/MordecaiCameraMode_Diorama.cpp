@@ -20,14 +20,14 @@ namespace
 	const FName OcclusionFadeParameter(TEXT("MordecaiOcclusionFade"));
 	constexpr int32 MaxOcclusionHitsPerRay = 4;
 #if UE_BUILD_SHIPPING
-	constexpr bool bMarketingCaptureSupported = false;
+	constexpr bool bDioramaMarketingCaptureSupported = false;
 #else
-	constexpr bool bMarketingCaptureSupported = true;
+	constexpr bool bDioramaMarketingCaptureSupported = true;
 #endif
-	static_assert(!UE_BUILD_SHIPPING || !bMarketingCaptureSupported,
+	static_assert(!UE_BUILD_SHIPPING || !bDioramaMarketingCaptureSupported,
 		"Shipping must not honor Mordecai marketing capture flags");
 
-	bool IsMarketingCaptureRequested()
+	bool IsDioramaMarketingCaptureRequested()
 	{
 #if UE_BUILD_SHIPPING
 		return false;
@@ -42,7 +42,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMordecaiCamera, Log, All);
 
 UMordecaiCameraMode_Diorama::UMordecaiCameraMode_Diorama()
 	: PitchAngle(-50.0f)
-	, Distance(IsMarketingCaptureRequested()
+	, Distance(IsDioramaMarketingCaptureRequested()
 		? 1000.0f
 		: 1800.0f)
 	, FollowSpeed(8.0f)
