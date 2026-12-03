@@ -1,6 +1,7 @@
 """Offline fake-bridge coverage for Scripts/playtests/us123_posture.py."""
 
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -105,11 +106,6 @@ class PostureWorld(DefenseWorld):
             self.last_spend = now
             self.enemy_posture = max(0.0, self.enemy_posture - 50.0)
             if self.enemy_posture <= 0.0 and self.broken_runtime:
-                # The compact fake omits the packaged fixture's longer cadence,
-                # during which stamina regenerates back into Yellow. Preserve
-                # the packaged route's observed post-parry tier at break time.
-                self.stamina = 50.0
-                self.last_spend = now
                 self.broken_until = now + 1.5
                 self.stagger_damage = 0.0
                 self._set_ai(self.attacker(), "Staggered", now)
@@ -232,10 +228,11 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertEqual(us123.PARRY_DELAY_S, 0.35)
         self.assertFalse(hasattr(us123, "PARRY_RETRY_DELAY_S"))
         self.assertEqual(us123.Us123Run._pin_yellow.__defaults__[0], 66.0)
-        source = open(PLAYTEST, encoding="utf-8").read()
+        with open(PLAYTEST, encoding="utf-8") as stream:
+            source = stream.read()
         self.assertIn("deadline = time.monotonic() + 20.0", source)
         self.assertNotIn("tier-correction attack recovery", source)
-        self.assertNotIn("self.stamina = 50.0", open(__file__, encoding="utf-8").read())
+        self.assertNotIn("self.stamina = 50.0", inspect.getsource(PostureWorld))
         self.assertIn(
             'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
 
@@ -283,7 +280,9 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertEqual(report["knockdown_route"], [24.0, 27.0])
         timing = report["knockdown_timing"]
         self.assertTrue(timing["combo_present_at_l2_press"])
+        self.assertTrue(timing["broken_present_at_l2_press"])
         self.assertIn(us123.TAG_YELLOW, timing["l2_press_tags"])
+        self.assertLess(timing["l2_pressed_ms"], 1500.0)
         self.assertGreaterEqual(timing["l2_pressed_ms"], timing["combo_observed_ms"])
         self.assertLessEqual(timing["l2_pressed_ms"] - timing["combo_observed_ms"], 50.0)
         self.assertEqual(timing["l2_damage"], 27.0)

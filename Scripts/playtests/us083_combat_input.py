@@ -569,8 +569,11 @@ class Us083Run(kit.PlaytestRun):
                 return "FAIL", not_idle, None
             p0, raw = self._player(self.bridge)
             activation_tags = [str(t) for t in raw.get("tags") or []]
-            self._pending_dodge_tier, self._pending_dodge_expected = \
-                self._activation_dodge_distance(activation_tags)
+            try:
+                self._pending_dodge_tier, self._pending_dodge_expected = \
+                    self._activation_dodge_distance(activation_tags)
+            except RuntimeError as error:
+                return "FAIL", str(error), None
             self.bridge.tap(key, hold_s=self.TAP_S)
             got, seen = self._poll(DODGE_TIMEOUT_S, _dodging)
             moved, distance_ok = self._dodge_displacement(check, key, p0)

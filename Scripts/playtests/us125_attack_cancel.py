@@ -43,7 +43,7 @@ PLAN = (
          "settled displacement is 400 +/-40 cm at Yellow",
          proves=("AC1", "AC3", "AC7")),
     Step("ordinary_dodge_has_no_perfect_feedback",
-         "on enemy-free MovementTestMap, observe the completed dodge -> no PerfectDodge tag and "
+         "on enemy-free MovementTestMap, sample throughout the dodge -> no PerfectDodge tag and "
          "no 'Perfect Dodge!' HUD text",
          proves=("AC4", "AC7")),
     Step("committed_dodge_rejected",
@@ -100,6 +100,17 @@ def dodge_cancel_problems(activated, tags_after_input, distance):
     return problems
 
 
+def ordinary_feedback_problems(samples):
+    problems = []
+    if any(TAG_PERFECT in sample["tags"] for sample in samples):
+        problems.append("PerfectDodge tag appeared during an ordinary dodge")
+    if any(PERFECT_TEXT in sample["texts"] for sample in samples):
+        problems.append(f"{PERFECT_TEXT!r} HUD text appeared during an ordinary dodge")
+    if not samples:
+        problems.append("no active-dodge feedback samples were recorded")
+    return problems
+
+
 class Us125AttackCancelRun(kit.PlaytestRun):
     STORY = STORY
     TITLE = TITLE
@@ -115,6 +126,7 @@ class Us125AttackCancelRun(kit.PlaytestRun):
     def __init__(self, args):
         super().__init__(args)
         self.measurements = []
+        self.ordinary_feedback_samples = []
 
     def _state(self):
         return self.bridge.state(["player"])
@@ -179,10 +191,37 @@ class Us125AttackCancelRun(kit.PlaytestRun):
             before = self._state()
             p0 = _loc(before)
             stamina = _stamina(before)
-            response = self.bridge.tap("LeftAlt", hold_s=TAP)
-            active = self._state()
-            tags_after_input = _tags(active)
-            activated = TAG_DODGE in tags_after_input or TAG_COOLDOWN in tags_after_input
+            response = self.bridge.press("LeftAlt")
+            pressed_at = time.monotonic()
+            released = False
+            tags_after_input = []
+            activated = False
+            seen_active = False
+            deadline = time.monotonic() + 1.0
+            try:
+                while time.monotonic() < deadline:
+                    state = self.bridge.state(["player", "widgets"])
+                    tags = _tags(state)
+                    texts = _texts(state)
+                    if not tags_after_input:
+                        tags_after_input = tags
+                    if TAG_DODGE in tags:
+                        seen_active = True
+                        activated = True
+                        self.ordinary_feedback_samples.append(
+                            {"tags": tags, "texts": texts})
+                    elif seen_active:
+                        break
+                    elif TAG_COOLDOWN in tags:
+                        activated = True
+                        break
+                    if not released and time.monotonic() - pressed_at >= TAP:
+                        self.bridge.release("LeftAlt")
+                        released = True
+                    time.sleep(0.02)
+            finally:
+                if not released:
+                    self.bridge.release("LeftAlt")
             self._wait_tag(TAG_DODGE, False, 2.0)
             self._wait(lambda state: _speed(state) is not None and _speed(state) < 1.0,
                        2.0, "dodge settle")
@@ -201,26 +240,22 @@ class Us125AttackCancelRun(kit.PlaytestRun):
 
     def step_ordinary_feedback(self):
         try:
-            seen_tag = False
-            seen_text = False
-            samples = []
-            deadline = time.monotonic() + 0.5
-            while time.monotonic() < deadline:
-                state = self.bridge.state(["player", "widgets"])
-                tags = _tags(state)
-                texts = _texts(state)
-                seen_tag |= TAG_PERFECT in tags
-                seen_text |= PERFECT_TEXT in texts
-                samples.append({"tags": tags, "texts": texts})
-                time.sleep(0.02)
-            ok = not seen_tag and not seen_text
-            return ("PASS" if ok else "FAIL"), (
-                f"enemy-free dodge: PerfectDodge tag seen={seen_tag}; "
-                f"{PERFECT_TEXT!r} HUD text seen={seen_text}"), {
+            problems = ordinary_feedback_problems(self.ordinary_feedback_samples)
+            seen_tag = any(
+                TAG_PERFECT in sample["tags"]
+                for sample in self.ordinary_feedback_samples)
+            seen_text = any(
+                PERFECT_TEXT in sample["texts"]
+                for sample in self.ordinary_feedback_samples)
+            detail = (
+                f"enemy-free dodge active samples: PerfectDodge tag seen={seen_tag}; "
+                f"{PERFECT_TEXT!r} HUD text seen={seen_text}")
+            return ("FAIL", detail + " -- " + "; ".join(problems), None) if problems \
+                else ("PASS", detail, {
                     "perfect_tag_seen": seen_tag,
                     "perfect_text_seen": seen_text,
-                    "sample_count": len(samples),
-                }
+                    "sample_count": len(self.ordinary_feedback_samples),
+                })
         except ab.BridgeError as exc:
             return "FAIL", str(exc), None
 

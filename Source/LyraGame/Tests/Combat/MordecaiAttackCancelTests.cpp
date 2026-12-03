@@ -395,14 +395,19 @@ bool FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection::RunTest(const FStr
 		FVector SentDirection;
 		FVector ExpectedDirection;
 		const TCHAR* CaseName;
+		bool bCacheBeforeActivation;
 	};
 	const TArray<FDirectionCase> Cases = {
-		{ FVector(-1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f), TEXT("valid sent direction") },
-		{ FVector::ZeroVector, FVector(1.f, 0.f, 0.f), TEXT("zero falls back to facing") },
+		{ FVector(0.f, -1.f, 0.f), FVector(0.f, -1.f, 0.f),
+			TEXT("valid sent direction cached before activation"), true },
+		{ FVector::ZeroVector, FVector(-1.f, 0.f, 0.f),
+			TEXT("zero falls back to facing"), false },
 		{ FVector(std::numeric_limits<double>::quiet_NaN(), 0.f, 0.f),
-			FVector(1.f, 0.f, 0.f), TEXT("NaN falls back to facing") },
-		{ FVector(100.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f),
-			TEXT("oversized falls back to facing") },
+			FVector(-1.f, 0.f, 0.f), TEXT("NaN falls back to facing"), false },
+		{ FVector(100.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f),
+			TEXT("oversized falls back to facing"), false },
+		{ FVector(0.5f, 0.f, 100.f), FVector(-1.f, 0.f, 0.f),
+			TEXT("oversized vertical component falls back to facing"), false },
 	};
 
 	for (const auto& Case : Cases)
@@ -416,19 +421,39 @@ bool FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection::RunTest(const FStr
 		}
 		Env.Player->SetReplicates(true);
 		Env.Player->SetAutonomousProxy(true);
+		APlayerController* RemoteController =
+			Env.World->SpawnActor<APlayerController>();
+		if (!TestNotNull(TEXT("remote server controller"), RemoteController))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		RemoteController->PlayerState = Env.PlayerState;
+		RemoteController->SetPawn(Env.Player);
+		Env.PlayerState->SetOwner(RemoteController);
+		Env.GetASC()->InitAbilityActorInfo(Env.PlayerState, Env.Player);
+		TestFalse(TEXT("server actor info treats autonomous proxy as remote"),
+			Env.GetASC()->AbilityActorInfo->IsLocallyControlled());
 		Env.Player->SetActorRotation(FRotator::ZeroRotator);
 		Env.Player->AddMovementInput(FVector(0.f, 1.f, 0.f), 1.f, true);
 		Env.TickFrames(1);
 		TestTrue(TEXT("remote pawn has stale +Y acceleration"),
 			Env.Player->GetCharacterMovement()->GetCurrentAcceleration().Y > 0.f);
 
-		FGameplayAbilitySpec* DodgeSpec =
+		const FGameplayAbilitySpec* DodgeSpec =
 			Env.GetASC()->FindAbilitySpecFromClass(UMordecaiGA_Dodge::StaticClass());
-		if (!TestNotNull(TEXT("dodge spec"), DodgeSpec))
+		if (!TestNotNull(TEXT("remote Dodge spec"), DodgeSpec))
 		{
 			Env.TeardownRuntime();
 			continue;
 		}
+		UMordecaiGA_Dodge* Dodge = Env.Instance<UMordecaiGA_Dodge>();
+		if (!TestNotNull(TEXT("remote Dodge instance"), Dodge))
+		{
+			Env.TeardownRuntime();
+			continue;
+		}
+		const FGameplayAbilityActivationInfo ServerActivation(Env.PlayerState);
 		FGameplayAbilityTargetData_LocationInfo* DirectionData =
 			new FGameplayAbilityTargetData_LocationInfo();
 		DirectionData->SourceLocation.LocationType =
@@ -440,14 +465,33 @@ bool FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection::RunTest(const FStr
 		DirectionData->TargetLocation.LiteralTransform =
 			FTransform(Case.SentDirection);
 		FGameplayAbilityTargetDataHandle TargetData(DirectionData);
-		Env.GetASC()->ConfirmAbilityTargetData(
+		if (Case.bCacheBeforeActivation)
+		{
+			Env.GetASC()->CallServerSetReplicatedTargetData(
+				DodgeSpec->Handle,
+				ServerActivation.GetActivationPredictionKey(),
+				TargetData,
+				FGameplayTag(),
+				FPredictionKey());
+		}
+		Dodge->CallActivateAbility(
 			DodgeSpec->Handle,
-			DodgeSpec->ActivationInfo.GetActivationPredictionKey(),
-			TargetData,
-			FGameplayTag());
+			Env.GetASC()->AbilityActorInfo.Get(),
+			ServerActivation);
+		TestTrue(TEXT("remote Dodge remains active while using target data"),
+			Dodge->IsActive());
+		if (!Case.bCacheBeforeActivation)
+		{
+			TestEqual(TEXT("remote Dodge has not inferred stale acceleration"),
+				Dodge->GetDodgeDirection(), FVector::ZeroVector);
+			Env.GetASC()->CallServerSetReplicatedTargetData(
+				Dodge->GetCurrentAbilitySpecHandle(),
+				Dodge->GetCurrentActivationInfo().GetActivationPredictionKey(),
+				TargetData,
+				FGameplayTag(),
+				FPredictionKey());
+		}
 
-		Env.Press(MordecaiGameplayTags::Input_Dodge);
-		const UMordecaiGA_Dodge* Dodge = Env.Instance<UMordecaiGA_Dodge>();
 		TestTrue(*FString::Printf(
 			TEXT("%s uses validated client payload, not stale +Y acceleration"),
 			Case.CaseName),
