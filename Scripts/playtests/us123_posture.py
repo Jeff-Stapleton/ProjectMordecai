@@ -42,6 +42,7 @@ PARRY_DELAY_S = 0.35
 STATE_POLL_S = 0.03
 BASE_L1_YELLOW = 16.0
 STAGGERED_L1_YELLOW = 24.0
+SECOND_ROUTE_STAMINA = 55.0
 TOL = 0.6
 
 SCREENSHOTS = {
@@ -502,18 +503,14 @@ class Us123Run(kit.PlaytestRun):
         self._wait_state(
             lambda state: (
                 _stamina(_player(state)) is not None
-                and _stamina(_player(state)) >= 95.0
-                and TAG_GREEN in _tags(_player(state))
-            ), 10.0, "full stamina away from attacker")
-        self._aim()
+                and SECOND_ROUTE_STAMINA <= _stamina(_player(state)) <= 66.0
+                and TAG_YELLOW in _tags(_player(state))
+            ), 10.0, "mid-Yellow stamina away from attacker")
         self._walk_fight()
-        # Short sprint legs drain stamina without the 400 cm backward travel of
-        # each US-125 Yellow dodge, so arriving at the fight does not regenerate
-        # the route back into Green.
-        # Stop on the first authoritative Yellow sample. The two parries then
-        # drain away from Green while retaining enough stamina for L2 to
-        # snapshot Yellow after L1's eight-point cost.
-        stamina, weapon, _ = self._pin_yellow_at_fight(target=66.0)
+        # Passive regeneration at the safe spot avoids the second route's
+        # collision-sensitive sprint overshoot. Starting at 55 leaves eleven
+        # points below Green and fourteen above the post-L1 Yellow floor.
+        stamina, weapon, _ = self._weapon_and_tier()
         return stamina, weapon
 
     def _knockdown(self):
