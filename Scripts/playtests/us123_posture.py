@@ -510,10 +510,10 @@ class Us123Run(kit.PlaytestRun):
         # Short sprint legs drain stamina without the 400 cm backward travel of
         # each US-125 Yellow dodge, so arriving at the fight does not regenerate
         # the route back into Green.
-        # Pin far enough below Green to stay Yellow through the approach and
-        # parries, while retaining enough stamina for L2 to snapshot Yellow
-        # after L1's eight-point cost.
-        stamina, weapon, _ = self._pin_yellow_at_fight(target=63.0)
+        # Stop on the first authoritative Yellow sample. The two parries then
+        # drain away from Green while retaining enough stamina for L2 to
+        # snapshot Yellow after L1's eight-point cost.
+        stamina, weapon, _ = self._pin_yellow_at_fight(target=66.0)
         return stamina, weapon
 
     def _knockdown(self):
