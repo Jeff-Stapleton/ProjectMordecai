@@ -246,7 +246,7 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn("deadline = time.monotonic() + 20.0", source)
         self.assertNotIn("tier-correction attack recovery", source)
         self.assertNotIn("self.stamina = 50.0", inspect.getsource(PostureWorld))
-        self.assertIn("_pin_yellow_at_fight(target=63.0)", source)
+        self.assertIn("_pin_yellow_at_fight(target=66.0)", source)
         self.assertIn(
             'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
 
