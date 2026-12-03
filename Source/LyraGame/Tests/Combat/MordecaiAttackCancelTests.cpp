@@ -501,6 +501,71 @@ bool FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection::RunTest(const FStr
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Dodge_RemoteTargetDataTimeoutFallsBackAndEnds,
+	"Mordecai.Dodge.RemoteTargetDataTimeoutFallsBackAndEnds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Dodge_RemoteTargetDataTimeoutFallsBackAndEnds::RunTest(
+	const FString& Parameters)
+{
+	using namespace MordecaiAttackCancelTest;
+	FRuntimeEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownRuntime(); };
+	if (!TestTrue(TEXT("runtime world"), Env.SetupRuntime()))
+	{
+		return true;
+	}
+
+	Env.Player->SetReplicates(true);
+	Env.Player->SetAutonomousProxy(true);
+	APlayerController* RemoteController =
+		Env.World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("remote server controller"), RemoteController))
+	{
+		return true;
+	}
+	RemoteController->PlayerState = Env.PlayerState;
+	RemoteController->SetPawn(Env.Player);
+	Env.PlayerState->SetOwner(RemoteController);
+	Env.GetASC()->InitAbilityActorInfo(Env.PlayerState, Env.Player);
+	TestFalse(TEXT("server actor info treats autonomous proxy as remote"),
+		Env.GetASC()->AbilityActorInfo->IsLocallyControlled());
+	Env.Player->SetActorRotation(FRotator::ZeroRotator);
+
+	const FGameplayAbilitySpec* DodgeSpec =
+		Env.GetASC()->FindAbilitySpecFromClass(UMordecaiGA_Dodge::StaticClass());
+	UMordecaiGA_Dodge* Dodge = Env.Instance<UMordecaiGA_Dodge>();
+	if (!TestNotNull(TEXT("remote Dodge spec"), DodgeSpec)
+		|| !TestNotNull(TEXT("remote Dodge instance"), Dodge))
+	{
+		return true;
+	}
+
+	const FGameplayAbilityActivationInfo ServerActivation(Env.PlayerState);
+	Dodge->CallActivateAbility(
+		DodgeSpec->Handle,
+		Env.GetASC()->AbilityActorInfo.Get(),
+		ServerActivation);
+	TestTrue(TEXT("remote Dodge waits for target data"), Dodge->IsActive());
+	TestEqual(TEXT("no direction is inferred before the bounded wait"),
+		Dodge->GetDodgeDirection(), FVector::ZeroVector);
+
+	Env.TickSeconds(0.3f);
+	TestTrue(TEXT("timeout uses the existing opposite-facing fallback"),
+		Dodge->GetDodgeDirection().Equals(FVector(-1.f, 0.f, 0.f), 0.001f));
+	TestTrue(TEXT("fallback enters the ordinary dodge phase"),
+		Env.GetASC()->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dodging));
+
+	Env.TickSeconds(1.0f);
+	TestFalse(TEXT("fallback dodge ends through the ordinary cooldown"),
+		Dodge->IsActive());
+	TestFalse(TEXT("fallback cleanup removes Dodging"),
+		Env.GetASC()->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dodging));
+	TestFalse(TEXT("fallback cleanup removes DodgeCooldown"),
+		Env.GetASC()->HasMatchingGameplayTag(MordecaiGameplayTags::State_DodgeCooldown));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_AttackCancel_HeavyRecoveryRemainsCommitted,
 	"Mordecai.AttackCancel.HeavyRecoveryRemainsCommitted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)

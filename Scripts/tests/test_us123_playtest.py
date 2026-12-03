@@ -38,7 +38,8 @@ class PostureWorld(DefenseWorld):
     """Small gameplay double for the real-input route; it is not acceptance evidence."""
 
     def __init__(self, broken_runtime=True, knockdown_runtime=True,
-                 l2_base_damage=18.0, l2_strike_delay=0.03):
+                 l2_base_damage=18.0, l2_strike_delay=0.03,
+                 force_red_l2=False):
         super().__init__(windup_s=0.7, attack_s=0.9, cooldown_s=3.0,
                          click_damage=0.0, arena_walls=False)
         self.PARRY_S = 1.0
@@ -47,6 +48,7 @@ class PostureWorld(DefenseWorld):
         self.knockdown_runtime = knockdown_runtime
         self.l2_base_damage = l2_base_damage
         self.l2_strike_delay = l2_strike_delay
+        self.force_red_l2 = force_red_l2
         self.sprinting = False
         self.last_spend = self.real_time()
         self.previous_stamina = self.stamina
@@ -56,6 +58,7 @@ class PostureWorld(DefenseWorld):
         self.down_until = -1.0
         self.stagger_damage = 0.0
         self.combo_index = 0
+        self.l1_count = 0
         self.rt_was = 0.0
 
     def attacker(self):
@@ -114,6 +117,8 @@ class PostureWorld(DefenseWorld):
         now = self.real_time()
         combo = us123.TAG_COMBO in self.timed_tags
         self.combo_index = 2 if combo else 1
+        if self.combo_index == 1:
+            self.l1_count += 1
         stamina_multiplier = 1.25 if self.stamina > 66.0 else (
             1.0 if self.stamina > 33.0 else 0.75)
         base = 16.0 if self.combo_index == 1 else self.l2_base_damage
@@ -138,6 +143,10 @@ class PostureWorld(DefenseWorld):
                     world.broken_until = -1.0
                     world.down_until = world.real_time() + 2.0
                     world._set_ai(enemy, "Staggered")
+            if world.force_red_l2 and world.combo_index == 1 and world.l1_count >= 3:
+                world.stamina = 30.0
+                world.previous_stamina = world.stamina
+                world.last_spend = world.real_time()
             world.timed_tags[us123.TAG_COMBO] = world.real_time() + 0.5
 
         self.after(self.l2_strike_delay if self.combo_index == 2 else 0.03, strike)
@@ -281,6 +290,8 @@ class Us123PlaytestCase(unittest.TestCase):
         timing = report["knockdown_timing"]
         self.assertTrue(timing["combo_present_at_l2_press"])
         self.assertTrue(timing["broken_present_at_l2_press"])
+        self.assertIn(us123.TAG_YELLOW, timing["l2_press_tags"])
+        self.assertNotIn("Mordecai.Stamina.Tier.Red", timing["l2_press_tags"])
         self.assertLess(timing["l2_pressed_ms"], 1500.0)
         self.assertGreaterEqual(timing["l2_pressed_ms"], timing["combo_observed_ms"])
         self.assertLessEqual(timing["l2_pressed_ms"] - timing["combo_observed_ms"], 50.0)
@@ -296,6 +307,18 @@ class Us123PlaytestCase(unittest.TestCase):
                             for request in server.received))
         self.assertTrue(any(request.get("cmd") == "axis" and us123.RT in request.get("values", {})
                             for request in server.received))
+
+    def test_red_l2_press_fails_ac_123_11(self):
+        _, server = self.serve(force_red_l2=True)
+        code, report = self.play(server)
+        check = self.checks(report)["knockdown"]
+        self.assertEqual(code, 1, self.log.getvalue()[-5000:])
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("L2", check["detail"])
+        self.assertIn("Yellow", check["detail"])
+        timing = report["knockdown_timing"]
+        self.assertIn("Mordecai.Stamina.Tier.Red", timing["l2_press_tags"])
+        self.assertNotIn(us123.TAG_YELLOW, timing["l2_press_tags"])
 
     def test_minimum_l2_damage_passes_knockdown_route(self):
         world, server = self.serve(l2_base_damage=15.0)
