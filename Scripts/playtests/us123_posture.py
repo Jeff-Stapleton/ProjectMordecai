@@ -510,9 +510,10 @@ class Us123Run(kit.PlaytestRun):
         # Short sprint legs drain stamina without the 400 cm backward travel of
         # each US-125 Yellow dodge, so arriving at the fight does not regenerate
         # the route back into Green.
-        # Pin below Green so the approach/parry fixture never crosses the
-        # 66-point boundary that resets the staged route.
-        stamina, weapon, _ = self._pin_yellow_at_fight(target=50.0)
+        # Pin far enough below Green to stay Yellow through the approach and
+        # parries, while retaining enough stamina for L2 to snapshot Yellow
+        # after L1's eight-point cost.
+        stamina, weapon, _ = self._pin_yellow_at_fight(target=63.0)
         return stamina, weapon
 
     def _knockdown(self):
@@ -529,6 +530,10 @@ class Us123Run(kit.PlaytestRun):
         stamina, pinned_weapon, stamina_tags = self._weapon_and_tier()
         if pinned_weapon != weapon:
             return "FAIL", f"weapon changed from {weapon} to {pinned_weapon}", None
+        self.knockdown_timing.update({
+            "l1_press_stamina": stamina,
+            "l1_press_tags": stamina_tags,
+        })
 
         l1, l1_state = self._tap_light_and_damage(combo=True, timing_prefix="l1")
         combo_state = l1_state
@@ -578,6 +583,9 @@ class Us123Run(kit.PlaytestRun):
             timing_problems.append(f"total {l1 + l2:g}, expected at least 40")
         if not self.knockdown_timing["combo_present_at_l2_press"]:
             route_problems.append("L2 was not sent during the observed combo window")
+        if TAG_YELLOW not in l2_press_tags:
+            route_problems.append(
+                f"L2 was not pressed in Yellow stamina: {l2_press_tags}")
         if self.knockdown_timing["l2_pressed_ms"] >= 1500.0:
             route_problems.append(
                 f"L2 was pressed at {self.knockdown_timing['l2_pressed_ms']} ms, "

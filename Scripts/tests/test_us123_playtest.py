@@ -106,6 +106,10 @@ class PostureWorld(DefenseWorld):
         before = len(self.defense_log)
         super()._hit_player(now)
         if len(self.defense_log) > before and self.defense_log[-1][1] == "parried":
+            # The compressed fake cadence does not reproduce the packaged
+            # route's full parry spend/regeneration timing. Model its observed
+            # net drain so the second-route start target exercises L1/L2 tiers.
+            self.stamina = max(-50.0, self.stamina - 8.0)
             self.last_spend = now
             self.enemy_posture = max(0.0, self.enemy_posture - 50.0)
             if self.enemy_posture <= 0.0 and self.broken_runtime:
@@ -242,6 +246,7 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn("deadline = time.monotonic() + 20.0", source)
         self.assertNotIn("tier-correction attack recovery", source)
         self.assertNotIn("self.stamina = 50.0", inspect.getsource(PostureWorld))
+        self.assertIn("_pin_yellow_at_fight(target=63.0)", source)
         self.assertIn(
             'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
 
