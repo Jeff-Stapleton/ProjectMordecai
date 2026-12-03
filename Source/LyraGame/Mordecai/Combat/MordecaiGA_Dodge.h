@@ -30,6 +30,7 @@ class LYRAGAME_API UMordecaiGA_Dodge : public ULyraGameplayAbility
 
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FMordecai_Dodge_RemoteAutonomousUsesReplicatedDirection;
+	friend class FMordecai_Dodge_RemoteTargetDataTimeoutFallsBackAndEnds;
 #endif
 
 public:
@@ -147,6 +148,7 @@ protected:
 	void OnDodgeDirectionReady(
 		const FGameplayAbilityTargetDataHandle& InData,
 		FGameplayTag ApplicationTag);
+	void OnDodgeDirectionTimedOut();
 	void StartDodgeFromDirection(const FVector& InDirection);
 
 	// --- Stamina ---
@@ -175,6 +177,7 @@ protected:
 	TObjectPtr<UMordecaiAbilityTask_ApplyRootMotionConstantForce> DodgeRootMotionTask;
 
 	FDelegateHandle DirectionTargetDataDelegateHandle;
+	FTimerHandle DirectionTargetDataTimeoutTimerHandle;
 	FTimerHandle PerfectDodgeTimerHandle;
 	FTimerHandle CooldownTimerHandle;
 	bool bDodgeStarted = false;

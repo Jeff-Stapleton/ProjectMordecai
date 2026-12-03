@@ -22,6 +22,10 @@ namespace
 	// FTimerManager treats non-positive rates as timer clears. Keep malformed
 	// tuning or status modifiers from silently removing the cooldown entirely.
 	constexpr float MinimumDodgeCooldownSeconds = 0.001f;
+	// Target data is one small direction payload. A quarter second tolerates
+	// several frames plus ordinary client/server latency without leaving the
+	// authoritative ability active indefinitely when the client never replies.
+	constexpr float DirectionTargetDataTimeoutSeconds = 0.25f;
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +259,21 @@ void UMordecaiGA_Dodge::ActivateAbility(
 		ASC->CallReplicatedTargetDataDelegatesIfSet(
 			CurrentSpecHandle,
 			CurrentActivationInfo.GetActivationPredictionKey());
+		if (!bDodgeStarted)
+		{
+			if (UWorld* World = GetWorld())
+			{
+				World->GetTimerManager().SetTimer(
+					DirectionTargetDataTimeoutTimerHandle,
+					this, &ThisClass::OnDodgeDirectionTimedOut,
+					DirectionTargetDataTimeoutSeconds,
+					false);
+			}
+			else
+			{
+				OnDodgeDirectionTimedOut();
+			}
+		}
 	}
 }
 
@@ -271,6 +290,11 @@ void UMordecaiGA_Dodge::OnDodgeDirectionReady(
 	if (!ASC)
 	{
 		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(
+			DirectionTargetDataTimeoutTimerHandle);
 	}
 	const bool bPredictingClient =
 		CurrentActorInfo->IsLocallyControlled()
@@ -306,6 +330,32 @@ void UMordecaiGA_Dodge::OnDodgeDirectionReady(
 	ASC->ConsumeClientReplicatedTargetData(
 		CurrentSpecHandle,
 		CurrentActivationInfo.GetActivationPredictionKey());
+}
+
+void UMordecaiGA_Dodge::OnDodgeDirectionTimedOut()
+{
+	if (bDodgeStarted || !CurrentActorInfo)
+	{
+		return;
+	}
+
+	const ACharacter* Character =
+		Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	const FVector Forward =
+		Character ? Character->GetActorForwardVector() : FVector::ForwardVector;
+	UE_LOG(LogMordecaiDodge, Warning,
+		TEXT("Client dodge direction did not arrive within %.0f ms; using opposite-facing fallback"),
+		DirectionTargetDataTimeoutSeconds * 1000.f);
+	StartDodgeFromDirection(
+		ComputeDodgeDirection(FVector::ZeroVector, Forward));
+
+	if (UAbilitySystemComponent* ASC =
+		GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->ConsumeClientReplicatedTargetData(
+			CurrentSpecHandle,
+			CurrentActivationInfo.GetActivationPredictionKey());
+	}
 }
 
 void UMordecaiGA_Dodge::StartDodgeFromDirection(const FVector& InDirection)
@@ -367,6 +417,8 @@ void UMordecaiGA_Dodge::EndAbility(
 	// Clear all timers
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(
+			DirectionTargetDataTimeoutTimerHandle);
 		World->GetTimerManager().ClearTimer(PerfectDodgeTimerHandle);
 		World->GetTimerManager().ClearTimer(CooldownTimerHandle);
 	}

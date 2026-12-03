@@ -42,6 +42,7 @@ PARRY_DELAY_S = 0.35
 STATE_POLL_S = 0.03
 BASE_L1_YELLOW = 16.0
 STAGGERED_L1_YELLOW = 24.0
+SECOND_ROUTE_STAMINA = 55.0
 TOL = 0.6
 
 SCREENSHOTS = {
@@ -505,14 +506,11 @@ class Us123Run(kit.PlaytestRun):
                 and _stamina(_player(state)) >= 95.0
                 and TAG_GREEN in _tags(_player(state))
             ), 10.0, "full stamina away from attacker")
-        self._aim()
+        self._pin_yellow(SECOND_ROUTE_STAMINA, center=PIN_SPOT)
         self._walk_fight()
-        # Short sprint legs drain stamina without the 400 cm backward travel of
-        # each US-125 Yellow dodge, so arriving at the fight does not regenerate
-        # the route back into Green.
-        # Pin below Green so the approach/parry fixture never crosses the
-        # 66-point boundary that resets the staged route.
-        stamina, weapon, _ = self._pin_yellow_at_fight(target=50.0)
+        # Drain at the safe spot rather than beside the attacker, where
+        # collision-sensitive sprint legs can overshoot deep into Yellow.
+        stamina, weapon, _ = self._weapon_and_tier()
         return stamina, weapon
 
     def _knockdown(self):
@@ -529,6 +527,10 @@ class Us123Run(kit.PlaytestRun):
         stamina, pinned_weapon, stamina_tags = self._weapon_and_tier()
         if pinned_weapon != weapon:
             return "FAIL", f"weapon changed from {weapon} to {pinned_weapon}", None
+        self.knockdown_timing.update({
+            "l1_press_stamina": stamina,
+            "l1_press_tags": stamina_tags,
+        })
 
         l1, l1_state = self._tap_light_and_damage(combo=True, timing_prefix="l1")
         combo_state = l1_state
@@ -578,6 +580,9 @@ class Us123Run(kit.PlaytestRun):
             timing_problems.append(f"total {l1 + l2:g}, expected at least 40")
         if not self.knockdown_timing["combo_present_at_l2_press"]:
             route_problems.append("L2 was not sent during the observed combo window")
+        if TAG_YELLOW not in l2_press_tags:
+            route_problems.append(
+                f"L2 was not pressed in Yellow stamina: {l2_press_tags}")
         if self.knockdown_timing["l2_pressed_ms"] >= 1500.0:
             route_problems.append(
                 f"L2 was pressed at {self.knockdown_timing['l2_pressed_ms']} ms, "
