@@ -250,23 +250,17 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn(
             'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
 
-    def test_second_route_waits_for_mid_yellow_without_sprint_drain(self):
+    def test_second_route_drains_at_safe_spot_before_returning_to_fight(self):
         run = object.__new__(us123.Us123Run)
         run.bridge = mock.Mock()
-        run._aim = mock.Mock()
         run._walk_fight = mock.Mock()
+        run._pin_yellow = mock.Mock(
+            return_value=(us123.SECOND_ROUTE_STAMINA, [us123.TAG_YELLOW]))
         run._pin_yellow_at_fight = mock.Mock(return_value=(40.0, "Longsword", []))
         run._weapon_and_tier = mock.Mock(
             return_value=(58.0, "Longsword", [us123.TAG_YELLOW]))
 
         def wait_state(predicate, timeout_s, description, poll_s=us123.STATE_POLL_S):
-            yellow = {
-                "player": {
-                    "valid": True,
-                    "attributes": {"stamina": us123.SECOND_ROUTE_STAMINA},
-                    "tags": [us123.TAG_YELLOW],
-                }
-            }
             green = {
                 "player": {
                     "valid": True,
@@ -274,12 +268,13 @@ class Us123PlaytestCase(unittest.TestCase):
                     "tags": [us123.TAG_GREEN],
                 }
             }
-            self.assertTrue(predicate(yellow))
-            self.assertFalse(predicate(green))
-            return yellow
+            self.assertTrue(predicate(green))
+            return green
 
         run._wait_state = wait_state
         self.assertEqual(run._prepare_second_route(), (58.0, "Longsword"))
+        run._pin_yellow.assert_called_once_with(
+            us123.SECOND_ROUTE_STAMINA, center=us123.PIN_SPOT)
         run._pin_yellow_at_fight.assert_not_called()
 
     def test_plan_contract(self):
