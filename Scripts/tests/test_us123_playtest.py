@@ -246,9 +246,41 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn("deadline = time.monotonic() + 20.0", source)
         self.assertNotIn("tier-correction attack recovery", source)
         self.assertNotIn("self.stamina = 50.0", inspect.getsource(PostureWorld))
-        self.assertIn("_pin_yellow_at_fight(target=66.0)", source)
+        self.assertIn("SECOND_ROUTE_STAMINA", source)
         self.assertIn(
             'if not self.knockdown_timing["broken_present_at_l2_press"]:', source)
+
+    def test_second_route_waits_for_mid_yellow_without_sprint_drain(self):
+        run = object.__new__(us123.Us123Run)
+        run.bridge = mock.Mock()
+        run._aim = mock.Mock()
+        run._walk_fight = mock.Mock()
+        run._pin_yellow_at_fight = mock.Mock(return_value=(40.0, "Longsword", []))
+        run._weapon_and_tier = mock.Mock(
+            return_value=(58.0, "Longsword", [us123.TAG_YELLOW]))
+
+        def wait_state(predicate, timeout_s, description, poll_s=us123.STATE_POLL_S):
+            yellow = {
+                "player": {
+                    "valid": True,
+                    "attributes": {"stamina": us123.SECOND_ROUTE_STAMINA},
+                    "tags": [us123.TAG_YELLOW],
+                }
+            }
+            green = {
+                "player": {
+                    "valid": True,
+                    "attributes": {"stamina": 95.0},
+                    "tags": [us123.TAG_GREEN],
+                }
+            }
+            self.assertTrue(predicate(yellow))
+            self.assertFalse(predicate(green))
+            return yellow
+
+        run._wait_state = wait_state
+        self.assertEqual(run._prepare_second_route(), (58.0, "Longsword"))
+        run._pin_yellow_at_fight.assert_not_called()
 
     def test_plan_contract(self):
         self.assertEqual(kit.plan_problems(us123.Us123Run), [])
