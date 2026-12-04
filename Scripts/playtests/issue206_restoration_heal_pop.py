@@ -148,13 +148,17 @@ class Issue206Run(kit.PlaytestRun):
                                needs_why="not run: player was never hit")
 
         def cast_restoration(bridge):
-            st0 = bridge.state(["player"])
+            st0 = bridge.state(["game", "player"])
             p0 = _player(st0)
             if p0 is None or p0.get("is_dead") is True:
                 return "FAIL", "player dead or missing before casting Restoration", None
             h0 = _attr(p0, "health")
             hmax = _attr(p0, "max_health")
-            heal_before = len(_healing_pops(p0))
+            cast_world_t = _num((st0.get("game") or {}).get("world_time_s"))
+            prev_heal_times = [_num(e.get("spawn_world_time")) for e in _healing_pops(p0)]
+            prev_max_heal_t = max((t for t in prev_heal_times if t is not None), default=-1.0)
+            since_t = max((cast_world_t - 1e-6) if cast_world_t is not None else -1.0,
+                          prev_max_heal_t)
             bridge.tap(RESTORATION_KEY, hold_s=TAP_S)
             seen_tag = False
             rose = False
@@ -170,9 +174,10 @@ class Issue206Run(kit.PlaytestRun):
                     rose = True
                 if TAG_RESTORATION in _tags(p):
                     seen_tag = True
-                hpops = _healing_pops(p)
-                if len(hpops) > heal_before:
-                    new_heal_pops = hpops[heal_before:]
+                new_heal_pops = [
+                    e for e in _healing_pops(p)
+                    if (_num(e.get("spawn_world_time")) or -1.0) > since_t + 1e-6
+                ]
                 if seen_tag and rose and new_heal_pops:
                     first = new_heal_pops[0]
                     amt = _num(first.get("amount"))
@@ -181,13 +186,14 @@ class Issue206Run(kit.PlaytestRun):
                     amt_ok = (amt is not None and amt > 0
                               and (amt == EXPECTED_HEAL_PER_TICK or amt == expected_max))
                     detail = (f"health {h0} -> {cur_h}/{hmax}; tag={seen_tag}; "
-                              f"new_healing_pops={len(new_heal_pops)} "
+                              f"new_healing_pops={len(new_heal_pops)} since t={since_t:.3f}s "
                               f"(first={first})")
                     return ("PASS" if amt_ok else "FAIL"), detail, first
                 time.sleep(POLL_S)
             return ("FAIL",
                     f"health {h0} -> {cur_h}/{hmax}; tag={seen_tag}; rose={rose}; "
-                    f"new_healing_pops={len(new_heal_pops)} within {HEAL_POP_TIMEOUT_S:g}s",
+                    f"new_healing_pops={len(new_heal_pops)} since t={since_t:.3f}s "
+                    f"within {HEAL_POP_TIMEOUT_S:g}s",
                     None)
 
         heal_ok, _ = self.measure("restoration_healing_pop", cast_restoration, needs=safe_ok,
@@ -198,25 +204,37 @@ class Issue206Run(kit.PlaytestRun):
         def wait_expiry(bridge):
             deadline = time.monotonic() + EXPIRE_TIMEOUT_S
             expired = False
+            st_exp = None
             while time.monotonic() < deadline:
-                p = _player(bridge.state(["player"]))
+                st = bridge.state(["game", "player"])
+                p = _player(st)
                 if p is not None and TAG_RESTORATION not in _tags(p):
                     expired = True
+                    st_exp = st
                     break
                 time.sleep(POLL_S)
-            if not expired:
+            if not expired or st_exp is None:
                 return "FAIL", f"'{TAG_RESTORATION}' still active after {EXPIRE_TIMEOUT_S:g}s", None
-            p_exp = _player(bridge.state(["player"]))
-            pops_at_expiry = len(_healing_pops(p_exp))
+            p_exp = _player(st_exp)
+            expiry_world_t = _num((st_exp.get("game") or {}).get("world_time_s"))
+            exp_heal_times = [_num(e.get("spawn_world_time")) for e in _healing_pops(p_exp)]
+            max_heal_t_at_expiry = max((t for t in exp_heal_times if t is not None), default=-1.0)
+            cutoff_t = max(expiry_world_t if expiry_world_t is not None else -1.0,
+                           max_heal_t_at_expiry)
             h_at_expiry = _attr(p_exp, "health")
             time.sleep(POST_EXPIRY_HOLD_S)
-            p_after = _player(bridge.state(["player"]))
-            pops_after = len(_healing_pops(p_after))
+            p_after = _player(bridge.state(["game", "player"]))
+            late_heal_pops = [
+                e for e in _healing_pops(p_after)
+                if (_num(e.get("spawn_world_time")) or -1.0) > cutoff_t + 1e-6
+            ]
             h_after = _attr(p_after, "health")
-            ok = (pops_after == pops_at_expiry
+            ok = (len(late_heal_pops) == 0
                   and (h_after is None or h_at_expiry is None or abs(h_after - h_at_expiry) < 0.01))
-            detail = (f"expired cleanly; healing_pops {pops_at_expiry} -> {pops_after}; "
-                      f"health {h_at_expiry} -> {h_after} over {POST_EXPIRY_HOLD_S:g}s post-expiry")
+            detail = (f"expired cleanly at t={cutoff_t:.3f}s; late_healing_pops={len(late_heal_pops)}"
+                      + (f" ({[e.get('spawn_world_time') for e in late_heal_pops]})"
+                         if late_heal_pops else "")
+                      + f"; health {h_at_expiry} -> {h_after} over {POST_EXPIRY_HOLD_S:g}s post-expiry")
             return ("PASS" if ok else "FAIL"), detail, None
 
         exp_ok, _ = self.measure("restoration_stops_after_expiry", wait_expiry, needs=heal_ok,
