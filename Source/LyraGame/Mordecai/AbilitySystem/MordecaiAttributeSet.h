@@ -107,6 +107,8 @@ public:
 	static constexpr float BaseMaxSpellPointsValue = 10.0f;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
+	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
@@ -394,4 +396,7 @@ private:
 	// --- Drenched & Focused (US-018) ---
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_FireDamageReceivedMultiplier, Category = "Mordecai|StatusModifiers", Meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData FireDamageReceivedMultiplier;
+
+	// Cached pre-execution Health so PostGameplayEffectExecute can broadcast the actual clamped heal amount.
+	float HealthBeforeGameplayEffectExecute = 0.0f;
 };
