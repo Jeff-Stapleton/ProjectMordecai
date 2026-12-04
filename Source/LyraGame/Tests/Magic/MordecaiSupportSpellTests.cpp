@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayEffectExtension.h"
 #include "Mordecai/Magic/MordecaiGA_Bless.h"
 #include "Mordecai/Magic/MordecaiGA_Restoration.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
@@ -555,12 +556,33 @@ bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopWithoutAuthority::RunT
 	}
 
 	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	UMordecaiAttributeSet* AttrSet = const_cast<UMordecaiAttributeSet*>(ASC->GetSet<UMordecaiAttributeSet>());
+	if (!TestNotNull("attribute set exists", AttrSet))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
 	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
 	Env.PlayerState->SetRole(ROLE_SimulatedProxy);
 	Env.Player->SetRole(ROLE_SimulatedProxy);
 	TestFalse("player state is non-authoritative", Env.PlayerState->HasAuthority());
 
-	ASC->ApplyModToAttribute(UMordecaiAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, 8.f);
+	// Execute a real Health +8 modifier callback on the non-authoritative attribute set and
+	// prove Health actually changed to 58 so the 0-pop check exercises the authority guard.
+	UGameplayEffect* HealGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_TestClientHeal"));
+	HealGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+	FGameplayEffectSpec HealSpec(HealGE, ASC->MakeEffectContext(), 1.0f);
+	FGameplayModifierEvaluatedData EvalData(
+		UMordecaiAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, 8.f);
+	FGameplayEffectModCallbackData CallbackData(HealSpec, EvalData, *ASC);
+
+	TestTrue("PreGameplayEffectExecute snapshots pre-heal Health",
+		AttrSet->PreGameplayEffectExecute(CallbackData));
+	ASC->ApplyModToAttributeUnsafe(UMordecaiAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, 8.f);
+	TestTrue("Health actually changed to 58 on non-authoritative target",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	AttrSet->PostGameplayEffectExecute(CallbackData);
 	TestEqual("non-authoritative heal does not broadcast a pop", Env.PopCount(), 0);
 
 	Env.TeardownDefender();
