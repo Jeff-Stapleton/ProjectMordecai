@@ -6,6 +6,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCE_ROOT = os.path.join(ROOT, "Source")
+PLUGINS_ROOT = os.path.join(ROOT, "Plugins")
 TESTS_ROOT = os.path.join(SOURCE_ROOT, "LyraGame", "Tests")
 
 CAPTURE_SUBSYSTEM_H = os.path.join(
@@ -26,7 +27,8 @@ ENEMY_CPP = os.path.join(
     SOURCE_ROOT, "LyraGame", "Mordecai", "Enemy", "MordecaiEnemyCharacter.cpp"
 )
 
-MARKETING_FLAG_RE = re.compile(r'TEXT\(\s*"(MordecaiMarketing[^"]*)"\s*\)')
+MARKETING_FLAG_RE = re.compile(r'"(MordecaiMarketing[^"]*)"')
+MARKETING_CAPTURE_LITERAL_RE = re.compile(r'"MordecaiMarketingCapture"')
 DIRECTIVE_RE = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$")
 
 
@@ -36,6 +38,7 @@ def _strip_comments_preserve_lines(text):
     i = 0
     n = len(text)
     in_string = False
+    in_char = False
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
@@ -48,8 +51,21 @@ def _strip_comments_preserve_lines(text):
             if ch == '"':
                 in_string = False
             i += 1
+        elif in_char:
+            result.append(ch)
+            if ch == "\\" and i + 1 < n:
+                result.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                in_char = False
+            i += 1
         elif ch == '"':
             in_string = True
+            result.append(ch)
+            i += 1
+        elif ch == "'":
+            in_char = True
             result.append(ch)
             i += 1
         elif ch == "/" and nxt == "/":
@@ -72,6 +88,107 @@ def _strip_comments_preserve_lines(text):
     return "".join(result)
 
 
+def _strip_matching_outer_parens(expr):
+    """Strip outer parentheses only when the opening '(' closes at the final ')'."""
+    s = expr.strip()
+    while len(s) >= 2 and s[0] == "(" and s[-1] == ")":
+        depth = 0
+        closes_at_end = True
+        for idx, ch in enumerate(s):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and idx != len(s) - 1:
+                    closes_at_end = False
+                    break
+        if depth == 0 and closes_at_end:
+            s = s[1:-1].strip()
+        else:
+            break
+    return s
+
+
+def _split_top_level(expr, op):
+    """Split expr on two-character operator op ('||' or '&&') at paren depth 0."""
+    parts = []
+    depth = 0
+    start = 0
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if ch == "(":
+            depth += 1
+            i += 1
+        elif ch == ")":
+            depth -= 1
+            i += 1
+        elif depth == 0 and expr[i : i + len(op)] == op:
+            parts.append(expr[start:i].strip())
+            i += len(op)
+            start = i
+        else:
+            i += 1
+    parts.append(expr[start:].strip())
+    return parts
+
+
+def _eval_shipping_expr(expr):
+    """Evaluate a C preprocessor boolean expression when UE_BUILD_SHIPPING == 1.
+
+    Returns True (active in Shipping), False (stripped in Shipping), or None
+    (unknown; caller conservatively treats None as active in Shipping).
+    """
+    cleaned = _strip_matching_outer_parens(re.sub(r"\s+", " ", expr.strip()))
+    if not cleaned:
+        return None
+
+    # Lowest precedence: logical OR (||). Active if any branch is True;
+    # stripped only if every branch is definitely False.
+    or_parts = _split_top_level(cleaned, "||")
+    if len(or_parts) > 1:
+        vals = [_eval_shipping_expr(p) for p in or_parts]
+        if any(v is True for v in vals):
+            return True
+        if all(v is False for v in vals):
+            return False
+        return None
+
+    # Next precedence: logical AND (&&). Stripped if any branch is False;
+    # active if every branch is True.
+    and_parts = _split_top_level(cleaned, "&&")
+    if len(and_parts) > 1:
+        vals = [_eval_shipping_expr(p) for p in and_parts]
+        if any(v is False for v in vals):
+            return False
+        if all(v is True for v in vals):
+            return True
+        return None
+
+    # Unary logical NOT (only when applied to the entire atom/parenthesized group).
+    if cleaned.startswith("!"):
+        inner = _eval_shipping_expr(cleaned[1:])
+        return None if inner is None else (not inner)
+
+    if cleaned in (
+        "UE_BUILD_SHIPPING",
+        "UE_BUILD_SHIPPING == 1",
+        "1 == UE_BUILD_SHIPPING",
+        "UE_BUILD_SHIPPING != 0",
+        "0 != UE_BUILD_SHIPPING",
+    ):
+        return True
+    if cleaned in (
+        "UE_BUILD_SHIPPING == 0",
+        "0 == UE_BUILD_SHIPPING",
+        "UE_BUILD_SHIPPING != 1",
+        "1 != UE_BUILD_SHIPPING",
+    ):
+        return False
+    return None
+
+
 def _eval_shipping_condition(directive, expr):
     """Evaluate a preprocessor condition when UE_BUILD_SHIPPING == 1.
 
@@ -87,17 +204,23 @@ def _eval_shipping_condition(directive, expr):
         if cleaned == "UE_BUILD_SHIPPING":
             return False
         return None
-    # Strip outer parens for simple conditions
-    while cleaned.startswith("(") and cleaned.endswith(")"):
-        cleaned = cleaned[1:-1].strip()
-    if cleaned in ("UE_BUILD_SHIPPING", "UE_BUILD_SHIPPING == 1", "1 == UE_BUILD_SHIPPING"):
-        return True
-    if cleaned in ("!UE_BUILD_SHIPPING", "UE_BUILD_SHIPPING == 0", "0 == UE_BUILD_SHIPPING"):
-        return False
-    # Handle conjunctive guards like "!UE_BUILD_SHIPPING && ..."
-    if re.search(r"(^|&&\s*)!\s*UE_BUILD_SHIPPING(\s*&&|$)", cleaned):
-        return False
-    return None
+    return _eval_shipping_expr(cleaned)
+
+
+def _iter_logical_lines(cleaned_text):
+    """Yield (start_line_no, logical_line) joining C/C++ backslash-continued lines."""
+    lines = cleaned_text.splitlines()
+    i = 0
+    n = len(lines)
+    while i < n:
+        start_no = i + 1
+        buf = lines[i]
+        while buf.rstrip().endswith("\\") and i + 1 < n:
+            stripped = buf.rstrip()
+            buf = stripped[:-1] + " " + lines[i + 1]
+            i += 1
+        yield start_no, buf
+        i += 1
 
 
 def find_ungated_marketing_flags_in_text(text):
@@ -111,7 +234,7 @@ def find_ungated_marketing_flags_in_text(text):
     def is_active():
         return all(frame[1] for frame in stack)
 
-    for line_no, line in enumerate(cleaned.splitlines(), 1):
+    for line_no, line in _iter_logical_lines(cleaned):
         match = DIRECTIVE_RE.match(line)
         if match:
             directive, rest = match.group(1), match.group(2)
@@ -147,15 +270,27 @@ def find_ungated_marketing_flags_in_text(text):
 
 
 def iter_non_test_source_files():
-    for dirpath, _, filenames in os.walk(SOURCE_ROOT):
-        abs_dir = os.path.abspath(dirpath)
-        if abs_dir == os.path.abspath(TESTS_ROOT) or abs_dir.startswith(
-            os.path.abspath(TESTS_ROOT) + os.sep
-        ):
-            continue
-        for name in sorted(filenames):
-            if name.endswith((".h", ".cpp")):
-                yield os.path.join(dirpath, name)
+    roots = [SOURCE_ROOT]
+    if os.path.isdir(PLUGINS_ROOT):
+        for dirpath, dirnames, _ in os.walk(PLUGINS_ROOT):
+            if os.path.basename(dirpath) == "Source":
+                roots.append(dirpath)
+                dirnames[:] = []
+
+    abs_tests_root = os.path.abspath(TESTS_ROOT)
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            abs_dir = os.path.abspath(dirpath)
+            if (
+                abs_dir == abs_tests_root
+                or abs_dir.startswith(abs_tests_root + os.sep)
+                or os.path.basename(abs_dir) == "Tests"
+            ):
+                dirnames[:] = []
+                continue
+            for name in sorted(filenames):
+                if name.endswith((".h", ".cpp")):
+                    yield os.path.join(dirpath, name)
 
 
 class Issue208MarketingShippingGateTests(unittest.TestCase):
@@ -163,12 +298,35 @@ class Issue208MarketingShippingGateTests(unittest.TestCase):
         ungated = 'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
         self.assertEqual(len(find_ungated_marketing_flags_in_text(ungated)), 1)
 
+        multiline_text = (
+            "bool b = FParse::Param(\n"
+            "    FCommandLine::Get(),\n"
+            '    TEXT(\n        "MordecaiMarketingCapture"\n    ));\n'
+        )
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(multiline_text)), 1)
+
+        bare_literal = 'const char* s = "MordecaiMarketingCapture";\n'
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(bare_literal)), 1)
+
+        char_literal_then_comment = (
+            "char q = '\"';\n"
+            '// TEXT("MordecaiMarketingCapture") in comment must be ignored\n'
+        )
+        self.assertEqual(find_ungated_marketing_flags_in_text(char_literal_then_comment), [])
+
         gated_not_shipping = (
             "#if !UE_BUILD_SHIPPING\n"
             'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
             "#endif\n"
         )
         self.assertEqual(find_ungated_marketing_flags_in_text(gated_not_shipping), [])
+
+        gated_conjunction = (
+            "#if !UE_BUILD_SHIPPING && WITH_EDITOR\n"
+            'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
+            "#endif\n"
+        )
+        self.assertEqual(find_ungated_marketing_flags_in_text(gated_conjunction), [])
 
         gated_else = (
             "#if UE_BUILD_SHIPPING\n"
@@ -178,6 +336,31 @@ class Issue208MarketingShippingGateTests(unittest.TestCase):
             "#endif\n"
         )
         self.assertEqual(find_ungated_marketing_flags_in_text(gated_else), [])
+
+        # Regression: disjunction (||) makes block reachable in Shipping even if first clause has !UE_BUILD_SHIPPING.
+        ungated_disjunction = (
+            "#if !UE_BUILD_SHIPPING && FOO || BAR\n"
+            'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
+            "#endif\n"
+        )
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(ungated_disjunction)), 1)
+
+        # Regression: unbalanced outer paren stripping must not corrupt (!UE_BUILD_SHIPPING && FOO) || (BAR).
+        ungated_grouped_disjunction = (
+            "#if (!UE_BUILD_SHIPPING && FOO) || (BAR)\n"
+            'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
+            "#endif\n"
+        )
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(ungated_grouped_disjunction)), 1)
+
+        # Regression: backslash-continued #if lines must be joined before evaluation.
+        ungated_continued_if = (
+            "#if !UE_BUILD_SHIPPING && \\\n"
+            "    FOO || BAR\n"
+            'bool b = FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));\n'
+            "#endif\n"
+        )
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(ungated_continued_if)), 1)
 
     def test_all_marketing_flags_in_source_are_shipping_gated(self):
         violations = []
@@ -211,7 +394,7 @@ class Issue208MarketingShippingGateTests(unittest.TestCase):
         )
 
         # No non-test source file outside the shared helper header should parse
-        # TEXT("MordecaiMarketingCapture") directly.
+        # "MordecaiMarketingCapture" directly.
         direct_readers = []
         for path in iter_non_test_source_files():
             if os.path.abspath(path) == os.path.abspath(CAPTURE_SUBSYSTEM_H):
@@ -219,7 +402,7 @@ class Issue208MarketingShippingGateTests(unittest.TestCase):
             with open(path, "r", encoding="utf-8", errors="replace") as stream:
                 cleaned = _strip_comments_preserve_lines(stream.read())
             for line_no, line in enumerate(cleaned.splitlines(), 1):
-                if 'TEXT("MordecaiMarketingCapture")' in line:
+                if MARKETING_CAPTURE_LITERAL_RE.search(line):
                     rel = os.path.relpath(path, ROOT).replace("\\", "/")
                     direct_readers.append(f"{rel}:{line_no}")
         self.assertEqual(
