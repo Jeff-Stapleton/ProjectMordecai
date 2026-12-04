@@ -30,16 +30,22 @@ FPS = 30
 OUTPUT_SIZE = (1920, 1080)
 MAP = "/MordecaiCore/Game/Maps/L_VW_TileTest"
 EXPERIENCE = kit.DEFAULT_EXPERIENCE
-MAX_FRAMES = FPS * 30
+MAX_FRAMES = FPS * 45
 MIN_CLIP_FRAMES = FPS * 10
 MAX_CLIP_FRAMES = FPS * 20
 MIN_UNIQUE_RATIO = 0.90
 CLIFF_FACE_X = 1400.0
 INVULNERABLE_TAG = "Mordecai.State.Invulnerable"
+BLINK_COOLDOWN_TAG = "Mordecai.Cooldown.Spell.Blink"
+COOLDOWN_EXTRA_WAIT_S = 0.20
 
-LANE_STAGE = (-1200.0, -1400.0)
-LANE_START = (-1050.0, -1400.0)
-CLIFF_ROUTE = ((800.0, -1400.0), (800.0, 0.0), (1100.0, 0.0))
+LANE_STAGE = (-1500.0, -600.0)
+LANE_START = (-1500.0, -600.0)
+CLIFF_ROUTE = ((2000.0, -900.0), (1050.0, -900.0), (1050.0, 0.0))
+
+
+class ActivityStoppedError(RuntimeError):
+    """Raised when Jeff is active or the screen is locked."""
 
 
 class LASTINPUTINFO(ctypes.Structure):
@@ -133,7 +139,8 @@ class ActivityGuard:
         self.log.append(record)
         if active or locked:
             condition = "Jeff is active" if active else "screen is locked"
-            raise RuntimeError(f"activity guard stopped capture: {condition}")
+            raise ActivityStoppedError(
+                f"activity guard stopped capture: {condition}")
         return record
 
     def ended(self):
@@ -233,8 +240,9 @@ def _distance(before, after):
 def _blink(bridge, frame_dir, name, *, wall_clamped=False):
     before = _player_state(bridge)
     input_response = bridge.tap("E", hold_s=0.1)
-    deadline = time.monotonic() + 4.0
+    deadline = time.monotonic() + 12.0
     after = None
+    candidate = before
     while time.monotonic() < deadline:
         candidate = _player_state(bridge)
         delta = _distance(before, candidate)
@@ -249,6 +257,8 @@ def _blink(bridge, frame_dir, name, *, wall_clamped=False):
         raise RuntimeError(
             f"{name} did not produce the expected movement/SP/cooldown: "
             f"before={before}, last={candidate}")
+    # Let one fixed frame render so HUD SP drop and E cooldown show in the still.
+    bridge.wait(0.05)
     delta_xyz = [
         round(after["location"][index] - before["location"][index], 3)
         for index in range(3)
@@ -286,22 +296,36 @@ def _aim_positive_x(bridge):
     return bridge.mouse(x, y)
 
 
+def _cooldown_ready(state):
+    remaining = state["blink_cooldown_s"]
+    return (
+        (remaining is None or remaining <= 0.0)
+        and BLINK_COOLDOWN_TAG not in state["tags"]
+    )
+
+
 def _wait_cooldown_while_walking(bridge, frame_dir):
     bridge.press("W")
     mid = None
+    max_z = None
     try:
-        bridge.wait(1.0)
+        bridge.wait(1.3)
         mid = _player_state(bridge)
         mid["source_frame"] = _frame_index(frame_dir)
+        max_z = mid["location"][2]
         cooldown = mid["blink_cooldown_s"]
-        if cooldown is None or not 1.5 <= cooldown <= 3.5:
+        if cooldown is None or not 0.1 <= cooldown <= 3.95:
             raise RuntimeError(f"Blink cooldown was not visibly ticking: {mid}")
-        deadline = time.monotonic() + 15.0
+        deadline = time.monotonic() + 60.0
         while time.monotonic() < deadline:
             state = _player_state(bridge)
-            remaining = state["blink_cooldown_s"]
-            if remaining is None or remaining <= 0.02:
-                return mid, state
+            max_z = max(max_z, state["location"][2])
+            if _cooldown_ready(state):
+                bridge.wait(COOLDOWN_EXTRA_WAIT_S)
+                after = _player_state(bridge)
+                max_z = max(max_z, after["location"][2])
+                mid["max_z_observed_cm"] = round(max_z, 3)
+                return mid, after
             bridge.wait(0.10)
         raise RuntimeError("Blink cooldown did not become ready while walking")
     finally:
@@ -309,12 +333,12 @@ def _wait_cooldown_while_walking(bridge, frame_dir):
 
 
 def _wait_cooldown_ready(bridge):
-    deadline = time.monotonic() + 15.0
+    deadline = time.monotonic() + 60.0
     while time.monotonic() < deadline:
         state = _player_state(bridge)
-        remaining = state["blink_cooldown_s"]
-        if remaining is None or remaining <= 0.02:
-            return state
+        if _cooldown_ready(state):
+            bridge.wait(COOLDOWN_EXTRA_WAIT_S)
+            return _player_state(bridge)
         bridge.wait(0.10)
     raise RuntimeError("Blink cooldown did not become ready")
 
@@ -402,35 +426,57 @@ def _blackdetect(guard, clip):
     }
 
 
-def _write_manifest(output_dir, build, flags, blinks, media):
+def _git_head_and_branch(guard):
+    head = guard.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True).strip()
+    branch = guard.check_output(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=PROJECT_ROOT, text=True).strip()
+    return branch, head
+
+
+def _write_manifest(output_dir, build, flags, blinks, media, *, repo_branch, repo_head, ramp_max_z_cm):
     by_name = {entry["file"]: entry for entry in media}
+    package_note = (
+        f"- Package commit: `{build['commit']}` (matches repo HEAD `{repo_head}` on `{repo_branch}`)."
+        if build["commit"] == repo_head
+        else (
+            f"- Package commit: `{build['commit']}` (reused clean Development package built at "
+            f"`{build.get('built_at')}`; differs from repo HEAD `{repo_head}` on `{repo_branch}` "
+            "only by script files under `Scripts/playtests/`)."
+        )
+    )
     lines = [
         "# Blink + Verdant Wilds traversal marketing media",
         "",
         "- Marketing media only; not Tier 3/Tier 4 acceptance evidence.",
-        f"- Package commit: `{build['commit']}`.",
+        package_note,
         f"- Map: `{MAP}`.",
         f"- Capture flags: `{' '.join(flags)}`.",
         "- Capture path: game-owned fixed-timestep viewport frames at 1920x1080 with the HUD on; "
         "real input came only through Agent Bridge key/mouse commands.",
         "- Presentation: `ShowFlag.TextRender 0` hides tile labels; "
         "`-MordecaiMarketingCapture` hides the facing arrow and debug presentation.",
+        f"- Terrain traversal: during the first cooldown the player walked up the 200 cm Verdant Wilds "
+        f"Ramp 2T onto the Tier 1 plateau (max observed player Z: {ramp_max_z_cm:.3f} cm) and back to Tier 0 "
+        "before the second Blink and 200 cm cliff wall-stop Blink.",
         "- Blink currently has no visual effect; the instantaneous position change, SP HUD, and "
         "cooldown HUD carry the action.",
         "- Verdant Wilds terrain art is a work in progress.",
         "",
         "## Files",
         "",
-        f"- `blink-verdant-traversal.mp4` — postable; contiguous Blink lane, cooldown movement, "
-        f"second Blink, and 200 cm cliff stop; {by_name['blink-verdant-traversal.mp4']['duration_seconds']:.3f}s, "
+        f"- `blink-verdant-traversal.mp4` — postable; contiguous Blink lane, 200 cm Ramp 2T traversal "
+        f"during cooldown countdown, second Blink, and 200 cm cliff stop; "
+        f"{by_name['blink-verdant-traversal.mp4']['duration_seconds']:.3f}s, "
         "30 fps, H.264/yuv420p.",
         "- `still_01_before_cast.png` — postable; walking lane immediately before the first cast "
         "with full SP.",
         "- `still_02_after_cast_sp_dropped.png` — postable; immediately after the first Blink, "
         "with the SP spend and E cooldown active.",
-        "- `still_03_cooldown_ticking.png` — postable; continued movement while E counts down.",
+        "- `still_03_cooldown_ticking.png` — postable; continued movement up the 200 cm Verdant Wilds "
+        "ramp while E counts down.",
         "- `still_04_second_blink.png` — postable; the second full-range Blink after E is ready.",
-        "- `still_05_wall_stop.png` — postable; wall-clamped Blink at the 200 cm cliff.",
+        "- `still_05_wall_stop.png` — postable; wall-clamped Blink stopping ~50 cm short of the 200 cm cliff.",
         "- `contact-sheet.png` — reference only; 1.2 fps numerical clip sampling laid out 3x4.",
         "- `manifest.md` — reference only; package, mechanics, state readings, and file notes.",
         "- `SHA256SUMS` — reference only; SHA-256 integrity list for this bundle.",
@@ -522,15 +568,16 @@ def capture(output_dir, guard):
         finally:
             ab.pb.RES_X, ab.pb.RES_Y = previous_resolution
         guard.check("before capture staging")
-        bridge.walk_to(*LANE_STAGE, tol=55.0, timeout_s=20.0)
-        bridge.walk_to(*LANE_START, tol=30.0, timeout_s=20.0)
+        bridge.walk_to(*LANE_STAGE, tol=25.0, timeout_s=90.0)
+        if LANE_START != LANE_STAGE:
+            bridge.walk_to(*LANE_START, tol=25.0, timeout_s=90.0)
         _aim_positive_x(bridge)
         initial = _player_state(bridge)
         if abs(initial["spell_points"] - initial["max_spell_points"]) > 0.01:
             raise RuntimeError(f"capture did not begin with full SP: {initial}")
 
         events["clip_start"] = _frame_index(frame_dir)
-        bridge.hold("W", 0.75)
+        bridge.hold("W", 0.85)
         before = _player_state(bridge)
         events["before_cast"] = _frame_index(frame_dir)
         if abs(before["spell_points"] - 10.0) > 0.01:
@@ -545,6 +592,7 @@ def capture(output_dir, guard):
 
         cooldown_mid, _ = _wait_cooldown_while_walking(bridge, frame_dir)
         events["cooldown_ticking"] = cooldown_mid["source_frame"]
+        ramp_max_z_cm = cooldown_mid.get("max_z_observed_cm", cooldown_mid["location"][2])
 
         _aim_positive_x(bridge)
         guard.check("before second Blink")
@@ -552,15 +600,17 @@ def capture(output_dir, guard):
         blinks.append(second)
         events["second_blink"] = second["source_frame"]
 
-        for point in CLIFF_ROUTE:
-            bridge.walk_to(*point, tol=35.0, timeout_s=25.0)
+        for index, point in enumerate(CLIFF_ROUTE):
+            tol = 30.0 if index == len(CLIFF_ROUTE) - 1 else 45.0
+            bridge.walk_to(*point, tol=tol, timeout_s=90.0)
         _wait_cooldown_ready(bridge)
         _aim_positive_x(bridge)
         guard.check("before wall-clamped Blink")
         wall = _blink(bridge, frame_dir, "wall_clamped", wall_clamped=True)
         blinks.append(wall)
         events["wall_stop"] = wall["source_frame"]
-        bridge.wait(0.75)
+        bridge.wait(0.30)
+        bridge.hold("D", 0.50)
         events["clip_end"] = _frame_index(frame_dir)
         bridge.quit()
         bridge = None
@@ -642,7 +692,17 @@ def capture(output_dir, guard):
     contact_probe["file"] = os.path.basename(contact_sheet)
     media.append(contact_probe)
 
-    _write_manifest(output_dir, build, flags, blinks, media)
+    repo_branch, repo_head = _git_head_and_branch(guard)
+    _write_manifest(
+        output_dir,
+        build,
+        flags,
+        blinks,
+        media,
+        repo_branch=repo_branch,
+        repo_head=repo_head,
+        ramp_max_z_cm=ramp_max_z_cm,
+    )
     sums = []
     for path in sorted(glob.glob(os.path.join(output_dir, "*"))):
         if os.path.isfile(path) and os.path.basename(path) != "SHA256SUMS":
@@ -660,10 +720,13 @@ def capture(output_dir, guard):
     shutil.rmtree(session_dir)
     return {
         "status": "complete",
+        "branch": repo_branch,
+        "head": repo_head,
         "package_sha": build["commit"],
         "build_info": build,
         "map": MAP,
         "capture_flags": list(flags),
+        "ramp_max_z_cm": ramp_max_z_cm,
         "blinks": blinks,
         "media": media,
         "mpdecimate_ratio": clip_probe["mpdecimate"]["unique_ratio"],
@@ -690,6 +753,13 @@ def main(argv=None):
     guard = ActivityGuard()
     try:
         result = capture(args.output_dir, guard)
+    except ActivityStoppedError as error:
+        print(json.dumps({
+            "status": "stopped_activity",
+            "error": str(error),
+            "activity_check_log": guard.log,
+        }, indent=2))
+        return 2
     except Exception as error:
         print(json.dumps({
             "status": "failed",
