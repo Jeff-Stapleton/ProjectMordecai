@@ -641,3 +641,26 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Fix the lost-I-key-up edge case only if it falls out of the same small change;
   otherwise keep it as a follow-up.
 - Source: decided by the coordinator for Jeff for issue #178 (2026-11-28).
+
+---
+
+## 2026-12-04 — Stone Skin flat 5 incoming damage reduction (issue #206)
+
+- Stone Skin reduces every incoming hit by a **flat 5 damage** for **10 s**
+  (cost **4 SP** and cooldown **15 s** unchanged). `DA_Spell_StoneSkin`
+  `BasePower` is configured to `5.0` (superseding the earlier `50.0` shield /
+  percentage-armor wording in `combat_system_v1.md`, `skill_sheet_v1.1.md`, and
+  `US-020-damage-spells.md`).
+- The flat cut is applied **after** posture-break (1.5x), knockdown (2x),
+  riposte (1.5x), and block mitigation. Example: a 15 hit becomes 10; a 15 hit
+  at 2x knockdown is 30, which becomes 25.
+- Applies to every kind of incoming health damage: melee, projectile
+  (Fireball), cone/ice (Cone of Cold), burning ticks, and block chip damage.
+- Incoming damage is floored at 0 and never heals.
+- The damage remaining **after** the flat 5 cut is what counts toward the
+  40-damage posture-broken knockdown threshold.
+- Blocking still costs full stamina; the flat cut changes health damage only.
+- Reduction ends when Stone Skin expires or is removed.
+- Server-authoritative (damage is server-only since US-123); applied centrally
+  in `UMordecaiAttributeSet::PreGameplayEffectExecute`.
+- Source: Jeff decision 2026-12-04, flat 5 per hit (issue #206).
