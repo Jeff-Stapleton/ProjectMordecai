@@ -1,12 +1,15 @@
 // Project Mordecai — Support Spell Tests (US-022)
 
 #include "Misc/AutomationTest.h"
+#include "GameplayAbilitySpec.h"
 #include "Mordecai/Magic/MordecaiGA_Bless.h"
 #include "Mordecai/Magic/MordecaiGA_Restoration.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
 #include "Mordecai/Magic/MordecaiGA_SpellBase.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
+#include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Tests/Recovery/MordecaiDefenseTestEnv.h"
 
 // ---------------------------------------------------------------------------
 // Helpers: Create test spell data assets for support spells
@@ -361,5 +364,205 @@ bool FMordecaiSpell_Restoration_RefreshResetsDuration::RunTest(const FString& Pa
 	// Verify max stacks = 1 (refresh instead of stack)
 	TestEqual("Restoration max stacks = 1", Restoration->GetMaxRestorationStacks(), 1);
 
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Issue #206: Restoration periodic healing ticks broadcast healing pops
+// ---------------------------------------------------------------------------
+namespace
+{
+	UMordecaiSpellDataAsset* CreateLiveRestorationData()
+	{
+		// Exact design values from DA_Spell_Restoration (US-057 AC-057.4):
+		// BasePower=40, BuffDuration=5s -> 8 HP/tick, SP=3, Cooldown=10s, Windup=0.2s, Cast=0.4s, Recovery=0.2s.
+		UMordecaiSpellDataAsset* Data = NewObject<UMordecaiSpellDataAsset>();
+		Data->SpellId = FName(TEXT("Restoration"));
+		Data->BasePower = 40.f;
+		Data->BuffDuration = 5.f;
+		Data->SpellPointCost = 3;
+		Data->CooldownDuration = 10.f;
+		Data->WindupTime = 0.2f;
+		Data->CastTime = 0.4f;
+		Data->RecoveryTime = 0.2f;
+		Data->DeliveryType = EMordecaiSpellDeliveryType::InstantApply;
+		Data->TargetingType = EMordecaiSpellTargetingType::Self;
+		return Data;
+	}
+
+	bool CastRestorationAndWaitForApply(
+		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		UMordecaiSpellDataAsset* SpellData)
+	{
+		UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+		if (!ASC || !SpellData)
+		{
+			return false;
+		}
+		FGameplayAbilitySpec Spec(UMordecaiGA_Restoration::StaticClass(), 1, INDEX_NONE, SpellData);
+		const FGameplayAbilitySpecHandle Handle = ASC->GiveAbility(Spec);
+		if (!Handle.IsValid() || !ASC->TryActivateAbility(Handle))
+		{
+			return false;
+		}
+		// Advance through Windup (0.2s) + Cast (0.4s) so OnSpellCast applies the HoT GE.
+		for (int32 Frame = 0; Frame < 40 && !Env.PlayerHas(MordecaiGameplayTags::Status_Restoration); ++Frame)
+		{
+			Env.TickFrames(1);
+		}
+		return Env.PlayerHas(MordecaiGameplayTags::Status_Restoration);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 9. Mordecai.Spell.Restoration.BroadcastsHealingPopOnTick (Issue #206)
+// Verifies each Restoration HoT tick on the server broadcasts a healing pop
+// with the healed amount and stops after the HoT expires.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_BroadcastsHealingPopOnTick,
+	"Mordecai.Spell.Restoration.BroadcastsHealingPopOnTick",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_BroadcastsHealingPopOnTick::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	const FVector PlayerLoc(200.f, 300.f, 100.f);
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(PlayerLoc)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	TestEqual("no pops before Restoration", Env.PopCount(), 0);
+
+	UMordecaiSpellDataAsset* SpellData = CreateLiveRestorationData();
+	if (!TestTrue("Restoration cast applied HoT", CastRestorationAndWaitForApply(Env, SpellData)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	// bExecutePeriodicEffectOnApplication is false: no tick or pop immediately on application.
+	TestEqual("no pop immediately on HoT application", Env.PopCount(), 0);
+	TestTrue("health still 50 before first periodic tick",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+
+	// First periodic tick at 1.0s heals 40 / 5 = 8 HP and broadcasts a green healing pop.
+	Env.TickFrames(21); // 1.05s
+	TestTrue("health rose to 58 after tick 1",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	TestEqual("1 healing pop broadcast after tick 1", Env.PopCount(), 1);
+	if (Env.PopCount() >= 1)
+	{
+		const FMordecaiDamagePopEntry& Pop = Env.Pops->GetActivePops()[0];
+		TestTrue("pop marked as healing", Pop.bIsHealing);
+		TestEqual("pop amount matches 8 HP tick", Pop.DamageAmount, 8);
+		TestEqual("pop color R matches HealingColor", Pop.Color.R, Env.Pops->HealingColor.R);
+		TestEqual("pop color G matches HealingColor", Pop.Color.G, Env.Pops->HealingColor.G);
+		TestEqual("pop color B matches HealingColor", Pop.Color.B, Env.Pops->HealingColor.B);
+		TestTrue("pop location near player within scatter radius",
+			FVector::Dist2D(Pop.WorldLocation, PlayerLoc) <= Env.Pops->PopScatterRadius + 1.0f);
+	}
+
+	// Remaining 4 ticks run over the next ~4.1s, then Restoration expires.
+	Env.TickFrames(84); // +4.2s (total ~5.25s since application)
+	TestTrue("health rose to 90 after 5 ticks",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 90.f, 0.01f));
+	TestFalse("Restoration status tag expired", Env.PlayerHas(MordecaiGameplayTags::Status_Restoration));
+	TestEqual("all 5 ticks broadcast healing pops", Env.PopCount(), 5);
+
+	// After expiry, no additional healing pops should fire.
+	Env.TickFrames(40); // +2.0s
+	TestEqual("no pops after Restoration expires", Env.PopCount(), 5);
+	TestTrue("health unchanged after expiry",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 90.f, 0.01f));
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 10. Mordecai.Spell.Restoration.ClampedAndFullHealthHealingPops (Issue #206)
+// Verifies a clamped heal near MaxHealth broadcasts the actual clamped amount
+// and a tick at full health broadcasts no pop.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_ClampedAndFullHealthHealingPops,
+	"Mordecai.Spell.Restoration.ClampedAndFullHealthHealingPops",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_ClampedAndFullHealthHealingPops::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 95.f);
+
+	UMordecaiSpellDataAsset* SpellData = CreateLiveRestorationData();
+	if (!TestTrue("Restoration cast applied HoT", CastRestorationAndWaitForApply(Env, SpellData)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	// Tick 1: 95 + 8 -> clamped to 100, actual healed = 5.
+	Env.TickFrames(21); // 1.05s
+	TestTrue("health clamped at 100",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 100.f, 0.01f));
+	TestEqual("1 healing pop broadcast on clamped heal", Env.PopCount(), 1);
+	if (Env.PopCount() >= 1)
+	{
+		const FMordecaiDamagePopEntry& Pop = Env.Pops->GetActivePops()[0];
+		TestTrue("clamped pop marked as healing", Pop.bIsHealing);
+		TestEqual("clamped pop reports actual 5 HP healed", Pop.DamageAmount, 5);
+	}
+
+	// Tick 2: already at 100/100 HP -> 0 actual heal -> no pop broadcast.
+	Env.TickFrames(21); // +1.05s
+	TestEqual("no additional pop when tick occurs at full health", Env.PopCount(), 1);
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopWithoutAuthority (Issue #206)
+// Verifies non-authoritative attribute execution never broadcasts a healing pop.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopWithoutAuthority,
+	"Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopWithoutAuthority",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopWithoutAuthority::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	Env.PlayerState->SetRole(ROLE_SimulatedProxy);
+	Env.Player->SetRole(ROLE_SimulatedProxy);
+	TestFalse("player state is non-authoritative", Env.PlayerState->HasAuthority());
+
+	ASC->ApplyModToAttribute(UMordecaiAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, 8.f);
+	TestEqual("non-authoritative heal does not broadcast a pop", Env.PopCount(), 0);
+
+	Env.TeardownDefender();
 	return true;
 }
