@@ -508,14 +508,19 @@ def capture(output_dir, guard):
     events = {}
     try:
         guard.check("before packaged game launch")
-        bridge = ab.Bridge.launch(
-            map=MAP,
-            expect_experience=EXPERIENCE,
-            run_suffix="marketing-blink",
-            run_dir=session_dir,
-            extra_args=flags,
-            skip_freshness=True,
-        )
+        previous_resolution = (ab.pb.RES_X, ab.pb.RES_Y)
+        ab.pb.RES_X, ab.pb.RES_Y = OUTPUT_SIZE
+        try:
+            bridge = ab.Bridge.launch(
+                map=MAP,
+                expect_experience=EXPERIENCE,
+                run_suffix="marketing-blink",
+                run_dir=session_dir,
+                extra_args=flags,
+                skip_freshness=True,
+            )
+        finally:
+            ab.pb.RES_X, ab.pb.RES_Y = previous_resolution
         guard.check("before capture staging")
         bridge.walk_to(*LANE_STAGE, tol=55.0, timeout_s=20.0)
         bridge.walk_to(*LANE_START, tol=30.0, timeout_s=20.0)
