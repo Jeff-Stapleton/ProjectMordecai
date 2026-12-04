@@ -555,7 +555,9 @@ def capture(output_dir, guard):
     try:
         guard.check("before packaged game launch")
         previous_resolution = (ab.pb.RES_X, ab.pb.RES_Y)
+        previous_inhibitor = os.environ.get("UE-DisallowScreenSaverInhibitor")
         ab.pb.RES_X, ab.pb.RES_Y = OUTPUT_SIZE
+        os.environ["UE-DisallowScreenSaverInhibitor"] = "1"
         try:
             bridge = ab.Bridge.launch(
                 map=MAP,
@@ -567,6 +569,10 @@ def capture(output_dir, guard):
             )
         finally:
             ab.pb.RES_X, ab.pb.RES_Y = previous_resolution
+            if previous_inhibitor is None:
+                os.environ.pop("UE-DisallowScreenSaverInhibitor", None)
+            else:
+                os.environ["UE-DisallowScreenSaverInhibitor"] = previous_inhibitor
         guard.check("before capture staging")
         bridge.walk_to(*LANE_STAGE, tol=25.0, timeout_s=90.0)
         if LANE_START != LANE_STAGE:
