@@ -346,7 +346,7 @@ class Us123PlaytestCase(unittest.TestCase):
         check = self.checks(report)["knockdown"]
         self.assertEqual(code, 1, self.log.getvalue()[-5000:])
         self.assertEqual(check["status"], "FAIL")
-        self.assertIn("L2", check["detail"])
+        self.assertIn("L2 20.25", check["detail"])
         self.assertIn("Yellow", check["detail"])
         timing = report["knockdown_timing"]
         self.assertIn("Mordecai.Stamina.Tier.Red", timing["l2_press_tags"])
@@ -389,21 +389,24 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn("27", check["detail"])
 
     def test_minimum_l2_damage_passes_knockdown_route(self):
-        world, server = self.serve(l2_base_damage=15.0)
+        # Lower edge inside 27.0 +/- 0.6 tolerance: 17.667 * 1.5 = 26.5.
+        world, server = self.serve(l2_base_damage=26.5 / 1.5)
         code, report = self.play(server)
         self.assertEqual(code, 0, self.log.getvalue()[-5000:])
         self.assertEqual(self.checks(report)["knockdown"]["status"], "PASS")
         self.assertAlmostEqual(report["knockdown_route"][0], 24.0)
+        self.assertAlmostEqual(report["knockdown_route"][1], 26.5, places=2)
         self.assertGreaterEqual(sum(report["knockdown_route"]), 40.0)
         self.assertGreater(world.down_until, world.real_time())
 
     def test_qualifying_route_without_knockdown_fails(self):
-        _, server = self.serve(l2_base_damage=15.0, knockdown_runtime=False)
+        _, server = self.serve(l2_base_damage=18.0, knockdown_runtime=False)
         code, report = self.play(server)
         check = self.checks(report)["knockdown"]
         self.assertEqual(code, 1, self.log.getvalue()[-5000:])
         self.assertEqual(check["status"], "FAIL")
         self.assertAlmostEqual(report["knockdown_route"][0], 24.0)
+        self.assertAlmostEqual(report["knockdown_route"][1], 27.0)
         self.assertGreaterEqual(sum(report["knockdown_route"]), 40.0)
         self.assertIn("missing 'Mordecai.State.KnockedDown'", check["detail"])
         self.assertNotIn("screenshot_knocked_down", self.checks(report))

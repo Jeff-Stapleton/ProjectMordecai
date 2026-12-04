@@ -42,6 +42,9 @@ PARRY_DELAY_S = 0.35
 STATE_POLL_S = 0.03
 BASE_L1_YELLOW = 16.0
 STAGGERED_L1_YELLOW = 24.0
+# Longsword L2 BasePower (14) + Weapon.BaseDamage (4) = 18; Yellow (1.0x) * PostureBroken (1.5x) = 27.0.
+# Red (0.75x) = 20.25 and Green (1.25x) = 33.75 are both well outside +/- TOL.
+STAGGERED_L2_YELLOW = 27.0
 SECOND_ROUTE_STAMINA = 55.0
 TOL = 0.6
 
@@ -71,7 +74,7 @@ PLAN = (
          proves=("AC-123.1", "AC-123.6", "AC-123.10")),
     Step("knockdown",
          "move out, refill, return, pin Longsword+Yellow, parry twice, assert the resulting "
-         "authoritative tier remains Yellow, then RT L1->L2 inside the break: 24+at least 16 "
+         "authoritative tier remains Yellow, then RT L1->L2 inside the break: 24+27 "
          "actual health reaches the 40 threshold and KnockedDown replaces PostureBroken "
          "for about 2 seconds; capture it",
          proves=("AC-123.4", "AC-123.11")),
@@ -574,8 +577,9 @@ class Us123Run(kit.PlaytestRun):
         timing_problems = []
         if abs(l1 - STAGGERED_L1_YELLOW) > TOL:
             timing_problems.append(f"L1 {l1:g}, expected {STAGGERED_L1_YELLOW:g}")
-        if l2 < BASE_L1_YELLOW - TOL or l2 > 32.0 + TOL:
-            timing_problems.append(f"L2 {l2:g}, expected 16..32")
+        if abs(l2 - STAGGERED_L2_YELLOW) > TOL:
+            timing_problems.append(
+                f"L2 {l2:g}, expected {STAGGERED_L2_YELLOW:g} +/- {TOL:g}")
         if l1 + l2 < 40.0 - TOL:
             timing_problems.append(f"total {l1 + l2:g}, expected at least 40")
         if not self.knockdown_timing["combo_present_at_l2_press"]:

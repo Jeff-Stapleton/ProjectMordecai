@@ -97,7 +97,7 @@ committed CombatTestMap content.
 | 3 | `break_by_parry` | hold LT and press RT during each of two TestAttacker swings -> posture reaches 0; PostureBroken and Parried tags overlap and ai_state is Staggered | AC-123.10 |
 | 4 | `staggered_hit` | release LT and tap RT inside the break/riposte window -> 24 health (1.5 x the 16 control), Riposte consumed; capture the critical number | AC-123.3, AC-123.7, AC-123.10 |
 | 5 | `recovers` | wait past 1.5 seconds -> PostureBroken/Parried gone, posture=max and the attacker swings again | AC-123.1, AC-123.6, AC-123.10 |
-| 6 | `knockdown` | move out, refill, return, pin Longsword+Yellow, parry twice, assert the resulting authoritative tier remains Yellow, then RT L1->L2 inside the break: 24+at least 16 actual health reaches the 40 threshold and KnockedDown replaces PostureBroken for about 2 seconds; capture it | AC-123.4, AC-123.11 |
+| 6 | `knockdown` | move out, refill, return, pin Longsword+Yellow, parry twice, assert the resulting authoritative tier remains Yellow, then RT L1->L2 inside the break: 24+27 actual health reaches the 40 threshold and KnockedDown replaces PostureBroken for about 2 seconds; capture it | AC-123.4, AC-123.11 |
 | 7 | `image_verification` | Pillow verifies all three evidence frames are 16:9, at least 1280x720 and non-blank; write image-verification.json | - |
 
 - **Playable alone:** YES
