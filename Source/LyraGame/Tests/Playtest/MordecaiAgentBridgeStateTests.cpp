@@ -38,9 +38,11 @@
 #include "Mordecai/Items/MordecaiResourceLedger.h"
 #include "Mordecai/Magic/MordecaiIllusionActor.h"
 #include "Mordecai/MordecaiCharacter.h"
+#include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/MordecaiPlayerState.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeProtocol.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
+#include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
@@ -1244,5 +1246,60 @@ bool FMordecai_Playtest_AgentBridge_State_HeldInputsReportHolders::RunTest(const
 	TestEqualSensitive("kind", StringAt(Entry, TEXT("kind")), FString(TEXT("key")));
 	TestEqual("value", Number(Entry, TEXT("value")), 1.0);
 	TestEqual("holders", Number(Entry, TEXT("holders")), 2.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_PlayerDamagePopsReflectComponent,
+	"Mordecai.Playtest.AgentBridge.State.PlayerDamagePopsReflectComponent",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_PlayerDamagePopsReflectComponent::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with a game state and a local player controller", Env.Setup(/*bWithGameState*/ true)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	AMordecaiPlayerState* PlayerState = Env.World->SpawnActor<AMordecaiPlayerState>();
+	APawn* Pawn = Env.World->SpawnActor<APawn>();
+	if (!TestNotNull("player state spawned", PlayerState) || !TestNotNull("pawn spawned", Pawn))
+	{
+		Env.Teardown();
+		return true;
+	}
+	Env.PC->PlayerState = PlayerState;
+
+	UMordecaiDamagePopComponent* Pops = NewObject<UMordecaiDamagePopComponent>(Env.PC);
+	Pops->RegisterComponent();
+	Pops->RequestDamagePop(15, MordecaiGameplayTags::Damage_Physical, FVector(100.f, 200.f, 50.f), false);
+	Pops->RequestHealingPop(8, FVector(100.f, 200.f, 50.f));
+
+	FMordecaiAgentBridgeStateContext Context;
+	Context.World = Env.World;
+	Context.PlayerController = Env.PC;
+	Context.Pawn = Pawn;
+
+	TSharedPtr<FJsonObject> Player = MordecaiAgentBridge::State::GatherSection(Context, TEXT("player"), 1500.0, false)->AsObject();
+	const TArray<TSharedPtr<FJsonValue>>* PopArray = nullptr;
+	if (TestTrue("player.damage_pops array is present with 2 entries",
+		Player.IsValid() && Player->TryGetArrayField(TEXT("damage_pops"), PopArray) && PopArray->Num() == 2))
+	{
+		const TSharedPtr<FJsonObject> First = (*PopArray)[0]->AsObject();
+		const TSharedPtr<FJsonObject> Second = (*PopArray)[1]->AsObject();
+		TestEqual("first pop amount", Number(First, TEXT("amount")), 15.0);
+		TestFalse("first pop is not healing", First->GetBoolField(TEXT("is_healing")));
+		TestFalse("first pop is not critical", First->GetBoolField(TEXT("is_critical")));
+		TestEqualSensitive("first pop damage_type", StringAt(First, TEXT("damage_type")),
+			MordecaiGameplayTags::Damage_Physical.GetTag().ToString());
+
+		TestEqual("second pop amount", Number(Second, TEXT("amount")), 8.0);
+		TestTrue("second pop is healing", Second->GetBoolField(TEXT("is_healing")));
+		TestFalse("second pop is not critical", Second->GetBoolField(TEXT("is_critical")));
+	}
+
+	Env.Teardown();
 	return true;
 }

@@ -86,7 +86,7 @@ create_spell_data_asset('DA_Spell_StoneSkin', {
     'windup_time': 0.3,
     'recovery_time': 0.3,
     'targeting_type': unreal.MordecaiSpellTargetingType.SELF,
-    'base_power': 50.0,  # shield HP / damage reduction
+    'base_power': 5.0,  # flat incoming damage reduction per hit (Jeff decision 2026-12-04)
     'buff_duration': 10.0,
     'delivery_type': unreal.MordecaiSpellDeliveryType.INSTANT_APPLY,
     'movement_policy': unreal.MordecaiMovementPolicy.ROOT_WHILE_CASTING,

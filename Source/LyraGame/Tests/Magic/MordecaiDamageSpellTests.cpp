@@ -1,6 +1,11 @@
 // Project Mordecai — Damage Spell Tests (US-020)
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Components/SphereComponent.h"
+#include "GameFramework/ProjectileMovementComponent.h"
+#include "GameplayAbilitySpec.h"
+#include "GameplayEffectExtension.h"
 #include "Mordecai/Magic/MordecaiGA_Fireball.h"
 #include "Mordecai/Magic/MordecaiGA_ConeOfCold.h"
 #include "Mordecai/Magic/MordecaiGA_MagicMissile.h"
@@ -9,9 +14,15 @@
 #include "Mordecai/Magic/MordecaiGA_SpellBase.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
+#include "Mordecai/Combat/MordecaiGA_Block.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiHitDetectionSubsystem.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
+#include "Mordecai/Combat/MordecaiPostureSystem.h"
+#include "Mordecai/Combat/MordecaiPostureRuntimeComponent.h"
+#include "Mordecai/Combat/MordecaiProjectile.h"
+#include "Mordecai/StatusEffects/Effects/MordecaiGE_Burning.h"
+#include "Tests/Recovery/MordecaiDefenseTestEnv.h"
 
 // ---------------------------------------------------------------------------
 // Helper: Create a test spell data asset with Fireball defaults
@@ -510,6 +521,694 @@ bool FMordecaiSpell_StoneSkin_ReducesIncomingDamage::RunTest(const FString& Para
 
 	FGameplayTag StoneSkinTag = MordecaiGameplayTags::Ability_Spell_StoneSkin;
 	TestTrue("StoneSkin ability tag valid", StoneSkinTag.IsValid());
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Issue #206: Stone Skin flat 5 damage reduction (Jeff decision 2026-12-04)
+// ---------------------------------------------------------------------------
+namespace
+{
+	UMordecaiSpellDataAsset* CreateLiveStoneSkinData(
+		float BasePower = 5.f,
+		float BuffDuration = 10.f)
+	{
+		UMordecaiSpellDataAsset* Data = NewObject<UMordecaiSpellDataAsset>();
+		Data->SpellId = FName(TEXT("StoneSkin"));
+		Data->BasePower = BasePower;
+		Data->BuffDuration = BuffDuration;
+		Data->SpellPointCost = 4;
+		Data->CooldownDuration = 15.f;
+		Data->WindupTime = 0.1f;
+		Data->CastTime = 0.1f;
+		Data->RecoveryTime = 0.1f;
+		Data->DeliveryType = EMordecaiSpellDeliveryType::InstantApply;
+		Data->TargetingType = EMordecaiSpellTargetingType::Self;
+		return Data;
+	}
+
+	UMordecaiAttackProfileDataAsset* CreateMeleeHitProfile(
+		float BasePower = 15.f,
+		float PostureScalar = 0.3f)
+	{
+		UMordecaiAttackProfileDataAsset* Profile = MordecaiRecoveryTest::MakeStubProfile();
+		Profile->HitShapeParams.Radius = 150.f;
+		Profile->HitShapeParams.Angle = 90.f;
+		Profile->DamageProfile.BasePower = BasePower;
+		Profile->PostureDamageScalar = PostureScalar;
+		Profile->JumpAvoidable = false;
+		return Profile;
+	}
+
+	bool CastStoneSkinOnASC(
+		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		UAbilitySystemComponent* ASC,
+		UMordecaiSpellDataAsset* SpellData)
+	{
+		if (!ASC || !SpellData)
+		{
+			return false;
+		}
+		FGameplayAbilitySpec Spec(UMordecaiGA_StoneSkin::StaticClass(), 1, INDEX_NONE, SpellData);
+		const FGameplayAbilitySpecHandle Handle = ASC->GiveAbility(Spec);
+		if (!Handle.IsValid() || !ASC->TryActivateAbility(Handle))
+		{
+			return false;
+		}
+		for (int32 Frame = 0; Frame < 40 && !ASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_StoneSkin); ++Frame)
+		{
+			Env.TickFrames(1);
+		}
+		return ASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_StoneSkin);
+	}
+
+	AMordecaiProjectile* SpawnStoneSkinTestProjectile(
+		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		AActor* InstigatorActor,
+		const FVector& Location,
+		const FVector& Direction,
+		float Damage)
+	{
+		AMordecaiProjectile* Projectile = Env.World->SpawnActor<AMordecaiProjectile>(
+			AMordecaiProjectile::StaticClass(),
+			Location,
+			Direction.Rotation(),
+			MordecaiRecoveryTest::FRecoveryTestEnv::AlwaysSpawn());
+		if (!Projectile)
+		{
+			return nullptr;
+		}
+		FMordecaiProjectileSpec Spec;
+		Spec.Speed = 1000.f;
+		Spec.Lifetime = 2.f;
+		Spec.MaxRange = 1000.f;
+		FMordecaiDamageProfile DamageProfile;
+		DamageProfile.DamageType = EMordecaiDamageType::Fire;
+		DamageProfile.BasePower = Damage;
+		DamageProfile.AppliesPostureDamage = false;
+		Projectile->InitFromSpec(Spec, DamageProfile);
+		Projectile->SetProjectileInstigator(InstigatorActor);
+		if (!Projectile->HasActorBegunPlay())
+		{
+			Projectile->DispatchBeginPlay();
+		}
+		return Projectile;
+	}
+
+	void TickStoneSkinTestProjectile(
+		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		AMordecaiProjectile* Projectile,
+		int32 Frames = 10)
+	{
+		using namespace MordecaiRecoveryDefenseTest;
+		for (int32 Frame = 0; Frame < Frames && IsValid(Projectile) && !Projectile->IsActorBeingDestroyed(); ++Frame)
+		{
+			++GFrameCounter;
+			Env.World->TimeSeconds += FrameSeconds;
+			Env.World->GetTimerManager().Tick(FrameSeconds);
+			Projectile->GetProjectileMovement()->TickComponent(FrameSeconds, LEVELTICK_All, nullptr);
+			if (IsValid(Projectile) && !Projectile->IsActorBeingDestroyed())
+			{
+				Projectile->GetCollisionComponent()->UpdateOverlaps();
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 13. Mordecai.Spell.StoneSkin.DataAssetConfiguredValueIsFive (Issue #206)
+// Verifies DA_Spell_StoneSkin is configured for flat 5 reduction, 10s duration,
+// 4 SP cost, and 15s cooldown (Jeff decision 2026-12-04).
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_DataAssetConfiguredValueIsFive,
+	"Mordecai.Spell.StoneSkin.DataAssetConfiguredValueIsFive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_DataAssetConfiguredValueIsFive::RunTest(const FString& Parameters)
+{
+	UMordecaiSpellDataAsset* StoneSkinAsset = LoadObject<UMordecaiSpellDataAsset>(
+		nullptr, TEXT("/MordecaiCore/Spells/DA_Spell_StoneSkin.DA_Spell_StoneSkin"));
+	if (!TestNotNull("DA_Spell_StoneSkin asset loads", StoneSkinAsset))
+	{
+		return true;
+	}
+
+	TestEqual("Stone Skin BasePower is 5 (flat damage reduction per hit)", StoneSkinAsset->BasePower, 5.f);
+	TestEqual("Stone Skin BuffDuration is 10s", StoneSkinAsset->BuffDuration, 10.f);
+	TestEqual("Stone Skin SpellPointCost is 4", StoneSkinAsset->SpellPointCost, 4);
+	TestEqual("Stone Skin CooldownDuration is 15s", StoneSkinAsset->CooldownDuration, 15.f);
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 14. Mordecai.Spell.StoneSkin.ReducesMeleeHitByFive (Issue #206)
+// Verifies a 15 melee hit under Stone Skin deals 10 damage.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_ReducesMeleeHitByFive,
+	"Mordecai.Spell.StoneSkin.ReducesMeleeHitByFive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_ReducesMeleeHitByFive::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+	if (!TestTrue("Stone Skin cast applied buff", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+	{
+		return true;
+	}
+	TestEqual("DamageReduction attribute is 5 while Stone Skin is active",
+		Env.GetPlayer(UMordecaiAttributeSet::GetDamageReductionAttribute()), 5.f);
+
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(CreateMeleeHitProfile(15.f));
+	if (!TestNotNull("attacker spawned", Enemy) || !TestTrue("enemy swing landed", Env.LandSwing(Enemy)))
+	{
+		return true;
+	}
+
+	TestTrue("15 hit under Stone Skin deals 10 damage (Health 100 -> 90)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 90.f, 0.01f));
+	TestEqual("damage pop reflects reduced 10 damage", Env.LastPopAmount(), 10);
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 15. Mordecai.Spell.StoneSkin.AppliedAfterKnockdownAndRiposteMultipliers (Issue #206)
+// Verifies flat 5 reduction is applied AFTER knockdown (2x) and riposte (1.5x):
+// - 15 hit at 2x knockdown -> 30 - 5 = 25 damage
+// - 20 hit at 1.5x riposte -> 30 - 5 = 25 damage
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_AppliedAfterKnockdownAndRiposteMultipliers,
+	"Mordecai.Spell.StoneSkin.AppliedAfterKnockdownAndRiposteMultipliers",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_AppliedAfterKnockdownAndRiposteMultipliers::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	// Part A: 15 hit at 2x KnockedDown -> 30, then -5 = 25
+	{
+		FDefenseTestEnv Env;
+		ON_SCOPE_EXIT { Env.TeardownDefender(); };
+		if (!TestTrue("knockdown test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+		{
+			return true;
+		}
+
+		UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+		UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+		if (!TestTrue("Stone Skin cast applied before knockdown", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+		{
+			return true;
+		}
+
+		PlayerASC->AddLooseGameplayTag(MordecaiGameplayTags::State_KnockedDown);
+		AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(CreateMeleeHitProfile(15.f));
+		if (!TestNotNull("knockdown attacker spawned", Enemy) || !TestTrue("knockdown swing landed", Env.LandSwing(Enemy)))
+		{
+			return true;
+		}
+
+		TestTrue("15 hit at 2x knockdown minus 5 deals 25 damage (Health 100 -> 75)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 75.f, 0.01f));
+		TestEqual("knockdown damage pop reflects 25 damage", Env.LastPopAmount(), 25);
+	}
+
+	// Part B: 20 hit at 1.5x Riposte -> 30, then -5 = 25
+	{
+		FDefenseTestEnv Env;
+		ON_SCOPE_EXIT { Env.TeardownDefender(); };
+		UMordecaiAttackProfileDataAsset* PlayerSwing = CreateMeleeHitProfile(20.f);
+		if (!TestTrue("riposte test env initialized", Env.SetupDefender(FVector::ZeroVector, { PlayerSwing })))
+		{
+			return true;
+		}
+
+		AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(CreateMeleeHitProfile(15.f));
+		if (!TestNotNull("riposte target spawned", Enemy))
+		{
+			return true;
+		}
+		UAbilitySystemComponent* EnemyASC = Enemy->GetAbilitySystemComponent();
+		const float EnemyHealthBefore = GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute());
+
+		UMordecaiSpellDataAsset* EnemyStoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+		EnemyStoneSkinData->SpellPointCost = 0;
+		if (!TestTrue("Stone Skin applied on enemy target", CastStoneSkinOnASC(Env, EnemyASC, EnemyStoneSkinData)))
+		{
+			return true;
+		}
+		EnemyASC->AddLooseGameplayTag(MordecaiGameplayTags::State_Parried);
+		Env.GetPlayerASC()->AddLooseGameplayTag(MordecaiGameplayTags::State_Riposte);
+
+		UMordecaiGA_MeleeAttack* PlayerMelee = Env.FindInstance<UMordecaiGA_MeleeAttack>();
+		if (!TestNotNull("player melee ability exists", PlayerMelee)
+			|| !TestTrue("player riposte swing activated", Env.GetPlayerASC()->TryActivateAbilityByClass(UMordecaiGA_MeleeAttack::StaticClass())))
+		{
+			return true;
+		}
+		for (int32 Frame = 0; Frame < 40 && PlayerMelee->GetCurrentPhase() == EMordecaiAttackPhase::Windup; ++Frame)
+		{
+			Env.TickFrames(1);
+		}
+		TestEqual("player riposte reached Active phase", PlayerMelee->GetCurrentPhase(), EMordecaiAttackPhase::Active);
+
+		const float EnemyHealthAfter = GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute());
+		TestTrue("20 hit at 1.5x riposte minus 5 deals 25 damage",
+			FMath::IsNearlyEqual(EnemyHealthBefore - EnemyHealthAfter, 25.f, 0.01f));
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 16. Mordecai.Spell.StoneSkin.ReducesBurningTickProjectileAndConeOfCold (Issue #206)
+// Verifies projectile (Fireball-like), Cone of Cold, and Burning ticks are all reduced.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_ReducesBurningTickProjectileAndConeOfCold,
+	"Mordecai.Spell.StoneSkin.ReducesBurningTickProjectileAndConeOfCold",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_ReducesBurningTickProjectileAndConeOfCold::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+	if (!TestTrue("Stone Skin active on player", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+	{
+		return true;
+	}
+
+	// 1. Projectile (25 Fire damage like Fireball) -> reduced by 5 to 20
+	AMordecaiEnemyCharacter* Shooter = Env.SpawnAttacker(CreateMeleeHitProfile(15.f));
+	if (!TestNotNull("projectile shooter spawned", Shooter))
+	{
+		return true;
+	}
+	AMordecaiProjectile* Projectile = SpawnStoneSkinTestProjectile(
+		Env, Shooter, FVector(120.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f), 25.f);
+	if (!TestNotNull("projectile spawned", Projectile))
+	{
+		return true;
+	}
+	TickStoneSkinTestProjectile(Env, Projectile, 10);
+	TestTrue("25 damage projectile under Stone Skin deals 20 (Health 100 -> 80)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 80.f, 0.01f));
+	TestEqual("projectile damage pop reflects reduced 20 damage", Env.LastPopAmount(), 20);
+
+	// 2. Burning tick with 8 damage/tick -> reduced by 5 to 3
+	{
+		UMordecaiGE_Burning* StrongBurn = NewObject<UMordecaiGE_Burning>(GetTransientPackage());
+		StrongBurn->BurningDamagePerTick = 8.f;
+		StrongBurn->BurningDurationSec = 1.5f;
+		StrongBurn->BurningTickIntervalSec = 1.0f;
+		StrongBurn->DurationMagnitude = FScalableFloat(1.5f);
+		StrongBurn->Period = FScalableFloat(1.0f);
+
+		FGameplayEffectContextHandle Context = Shooter->GetAbilitySystemComponent()->MakeEffectContext();
+		FGameplayEffectSpec BurnSpec(StrongBurn, Context, 1.0f);
+		const FActiveGameplayEffectHandle BurnHandle = PlayerASC->ApplyGameplayEffectSpecToSelf(BurnSpec);
+		TestTrue("strong burning GE applied", BurnHandle.IsValid());
+		// UGameplayEffect::bExecutePeriodicEffectOnApplication schedules the initial tick on a 0s timer
+		// (fires on the first world tick), followed by the periodic tick 1.0s later.
+		Env.TickFrames(1); // initial tick deals 8 - 5 = 3 (Health 80 -> 77)
+		TestTrue("initial 8-damage burning tick under Stone Skin deals 3 (Health 80 -> 77)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 77.f, 0.01f));
+
+		Env.TickFrames(21); // +1.05s -> 1 periodic tick deals 8 - 5 = 3 (Health 77 -> 74)
+		TestTrue("periodic 8-damage burning tick under Stone Skin deals 3 (Health 77 -> 74)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 74.f, 0.01f));
+		PlayerASC->RemoveActiveGameplayEffect(BurnHandle);
+	}
+
+	// 3. Default Burning tick (3 damage/tick < 5) -> floored at 0 (never heals)
+	{
+		FGameplayEffectContextHandle Context = Shooter->GetAbilitySystemComponent()->MakeEffectContext();
+		FGameplayEffectSpec DefaultBurnSpec(GetDefault<UMordecaiGE_Burning>(), Context, 1.0f);
+		const FActiveGameplayEffectHandle DefaultBurnHandle = PlayerASC->ApplyGameplayEffectSpecToSelf(DefaultBurnSpec);
+		TestTrue("default burning GE applied", DefaultBurnHandle.IsValid());
+
+		Env.TickFrames(22); // 1.1s -> initial + 1 periodic tick, both floored at 0
+		TestTrue("3-damage burning ticks under Stone Skin are floored at 0 (Health stays 74)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 74.f, 0.01f));
+		PlayerASC->RemoveActiveGameplayEffect(DefaultBurnHandle);
+	}
+
+	// 4. Cone of Cold (20 Frost damage) against enemy with Stone Skin -> reduced by 5 to 15
+	{
+		UAbilitySystemComponent* EnemyASC = Shooter->GetAbilitySystemComponent();
+		UMordecaiSpellDataAsset* EnemyStoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+		EnemyStoneSkinData->SpellPointCost = 0;
+		if (!TestTrue("Stone Skin active on enemy for Cone of Cold", CastStoneSkinOnASC(Env, EnemyASC, EnemyStoneSkinData)))
+		{
+			return true;
+		}
+		const float EnemyHealthBefore = GetAttribute(Shooter, UMordecaiAttributeSet::GetHealthAttribute());
+
+		UMordecaiSpellDataAsset* ConeData = CreateConeOfColdData(20.f, 500.f, 90.f);
+		ConeData->SpellPointCost = 0;
+		ConeData->WindupTime = 0.f;
+		ConeData->CastTime = 0.f;
+		ConeData->RecoveryTime = 0.1f;
+		FGameplayAbilitySpec ConeSpec(UMordecaiGA_ConeOfCold::StaticClass(), 1, INDEX_NONE, ConeData);
+		const FGameplayAbilitySpecHandle ConeHandle = PlayerASC->GiveAbility(ConeSpec);
+		TestTrue("Cone of Cold cast succeeded", PlayerASC->TryActivateAbility(ConeHandle));
+		Env.TickFrames(4);
+
+		const float EnemyHealthAfter = GetAttribute(Shooter, UMordecaiAttributeSet::GetHealthAttribute());
+		TestTrue("20-damage Cone of Cold under Stone Skin deals 15",
+			FMath::IsNearlyEqual(EnemyHealthBefore - EnemyHealthAfter, 15.f, 0.01f));
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 17. Mordecai.Spell.StoneSkin.DamageFlooredAtZeroNeverHeals (Issue #206)
+// Verifies hits <= 5 deal 0 damage and never heal the target.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_DamageFlooredAtZeroNeverHeals,
+	"Mordecai.Spell.StoneSkin.DamageFlooredAtZeroNeverHeals",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_DamageFlooredAtZeroNeverHeals::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+
+	UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+	if (!TestTrue("Stone Skin active", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+	{
+		return true;
+	}
+
+	AMordecaiEnemyCharacter* WeakEnemy = Env.SpawnAttacker(CreateMeleeHitProfile(3.f));
+	if (!TestNotNull("weak attacker spawned", WeakEnemy) || !TestTrue("3-damage swing landed", Env.LandSwing(WeakEnemy)))
+	{
+		return true;
+	}
+	TestTrue("3-damage hit under 5 DR deals 0 and never heals (Health stays 50)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+	Env.FinishSwing(WeakEnemy);
+
+	AMordecaiEnemyCharacter* ExactEnemy = Env.SpawnAttacker(CreateMeleeHitProfile(5.f));
+	if (!TestNotNull("exact attacker spawned", ExactEnemy) || !TestTrue("5-damage swing landed", Env.LandSwing(ExactEnemy)))
+	{
+		return true;
+	}
+	TestTrue("5-damage hit under 5 DR deals 0 (Health stays 50)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 18. Mordecai.Spell.StoneSkin.PostCutDamageCountsTowardKnockdownThreshold (Issue #206)
+// Verifies the damage left AFTER the flat 5 cut is what counts toward the
+// 40-damage stagger-to-knockdown threshold.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_PostCutDamageCountsTowardKnockdownThreshold,
+	"Mordecai.Spell.StoneSkin.PostCutDamageCountsTowardKnockdownThreshold",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_PostCutDamageCountsTowardKnockdownThreshold::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	if (Env.PlayerState && !Env.PlayerState->HasActorBegunPlay())
+	{
+		Env.PlayerState->DispatchBeginPlay();
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+	if (!TestTrue("Stone Skin active", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+	{
+		return true;
+	}
+
+	// Break player's posture via posture runtime component
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetPostureAttribute(), 100.f);
+	PlayerASC->ApplyModToAttribute(UMordecaiAttributeSet::GetPostureAttribute(), EGameplayModOp::Additive, -100.f);
+	if (!TestTrue("player entered PostureBroken", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken)))
+	{
+		return true;
+	}
+
+	// 15 base * 1.5 PostureBroken = 22.5 pre-cut -> 17.5 post-cut per hit.
+	// Pre-cut: 2 hits = 45 >= 40 (would knock down).
+	// Post-cut: 2 hits = 35 < 40 (must NOT knock down yet); 3rd hit = 52.5 >= 40 (knocks down).
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(CreateMeleeHitProfile(15.f, 0.f));
+	if (!TestNotNull("attacker spawned", Enemy))
+	{
+		return true;
+	}
+
+	if (!TestTrue("hit 1 landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("hit 1 dealt 17.5 (Health 100 -> 82.5)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 82.5f, 0.01f));
+	TestFalse("not knocked down after 17.5 accumulated", Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	if (!TestTrue("hit 2 landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("hit 2 dealt 17.5 (Health 82.5 -> 65.0)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 65.0f, 0.01f));
+	TestFalse("still not knocked down at 35.0 post-cut (< 40 threshold)",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	TestTrue("still PostureBroken at 35.0 post-cut",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+
+	if (!TestTrue("hit 3 landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("hit 3 crossed 40 post-cut threshold and triggered KnockedDown",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 19. Mordecai.Spell.StoneSkin.ReducesBlockChipDamageWithoutChangingBlockStaminaCost (Issue #206)
+// Verifies Stone Skin reduces block chip health damage (floored at 0) while
+// leaving block stamina cost completely unchanged.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_ReducesBlockChipDamageWithoutChangingBlockStaminaCost,
+	"Mordecai.Spell.StoneSkin.ReducesBlockChipDamageWithoutChangingBlockStaminaCost",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_ReducesBlockChipDamageWithoutChangingBlockStaminaCost::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	UMordecaiSpellDataAsset* StoneSkinData = CreateLiveStoneSkinData(5.f, 10.f);
+	if (!TestTrue("Stone Skin active", CastStoneSkinOnASC(Env, PlayerASC, StoneSkinData)))
+	{
+		return true;
+	}
+
+	// Raise block and wait past PerfectBlock window (0.25s) so normal block stamina drain applies.
+	Env.Press(MordecaiGameplayTags::Input_Block);
+	Env.TickFrames(8); // 0.40s
+	TestTrue("player is actively blocking", Env.PlayerHas(MordecaiGameplayTags::State_Blocking));
+	TestFalse("perfect block window elapsed", Env.PlayerHas(MordecaiGameplayTags::State_PerfectBlock));
+
+	// Hit 1: 15 melee hit -> block mitigation 0.5 => 7.5 chip -> minus 5 = 2.5 health damage.
+	// Stamina drain: 15 * (1 - 0.3) = 10.5 (unchanged by Stone Skin).
+	AMordecaiEnemyCharacter* Enemy15 = Env.SpawnAttacker(CreateMeleeHitProfile(15.f, 0.3f));
+	if (!TestNotNull("15-damage attacker spawned", Enemy15))
+	{
+		return true;
+	}
+	const float StaminaBefore1 = Env.GetPlayer(UMordecaiAttributeSet::GetStaminaAttribute());
+	if (!TestTrue("blocked 15 swing landed", Env.LandSwing(Enemy15)))
+	{
+		return true;
+	}
+	Env.FinishSwing(Enemy15);
+	TestTrue("blocked 15 hit chip 7.5 minus 5 deals 2.5 health damage (100 -> 97.5)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 97.5f, 0.01f));
+	TestTrue("block stamina cost unchanged at full 10.5",
+		FMath::IsNearlyEqual(StaminaBefore1 - Env.GetPlayer(UMordecaiAttributeSet::GetStaminaAttribute()), 10.5f, 0.01f));
+
+	// Hit 2: 8 melee hit -> block mitigation 0.5 => 4.0 chip -> minus 5 = 0 health damage (never heals).
+	// Stamina drain: 8 * (1 - 0.3) = 5.6 (unchanged).
+	AMordecaiEnemyCharacter* Enemy8 = Env.SpawnAttacker(CreateMeleeHitProfile(8.f, 0.3f));
+	if (!TestNotNull("8-damage attacker spawned", Enemy8))
+	{
+		return true;
+	}
+	const float StaminaBefore2 = Env.GetPlayer(UMordecaiAttributeSet::GetStaminaAttribute());
+	if (!TestTrue("blocked 8 swing landed", Env.LandSwing(Enemy8)))
+	{
+		return true;
+	}
+	Env.FinishSwing(Enemy8);
+	TestTrue("blocked 8 hit chip 4.0 minus 5 floored at 0 (Health stays 97.5)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 97.5f, 0.01f));
+	TestTrue("block stamina cost unchanged at full 5.6",
+		FMath::IsNearlyEqual(StaminaBefore2 - Env.GetPlayer(UMordecaiAttributeSet::GetStaminaAttribute()), 5.6f, 0.01f));
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 20. Mordecai.Spell.StoneSkin.ReductionEndsOnExpiryAndRemoval (Issue #206)
+// Verifies damage reduction ceases when Stone Skin expires or is removed.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_ReductionEndsOnExpiryAndRemoval,
+	"Mordecai.Spell.StoneSkin.ReductionEndsOnExpiryAndRemoval",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_ReductionEndsOnExpiryAndRemoval::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(CreateMeleeHitProfile(15.f, 0.f));
+	if (!TestNotNull("attacker spawned", Enemy))
+	{
+		return true;
+	}
+
+	// Cast short 1.0s Stone Skin -> active hit deals 10
+	UMordecaiSpellDataAsset* ShortStoneSkin = CreateLiveStoneSkinData(5.f, 1.0f);
+	ShortStoneSkin->SpellPointCost = 0;
+	ShortStoneSkin->CooldownDuration = 0.f;
+	if (!TestTrue("short Stone Skin active", CastStoneSkinOnASC(Env, PlayerASC, ShortStoneSkin)))
+	{
+		return true;
+	}
+	if (!TestTrue("active hit landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("while active, 15 hit deals 10 (100 -> 90)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 90.f, 0.01f));
+
+	// Tick past 1.0s expiry -> tag and DamageReduction gone -> hit deals full 15
+	Env.TickFrames(30); // 1.5s
+	TestFalse("Stone Skin tag expired", Env.PlayerHas(MordecaiGameplayTags::Status_StoneSkin));
+	TestEqual("DamageReduction returned to 0 after expiry",
+		Env.GetPlayer(UMordecaiAttributeSet::GetDamageReductionAttribute()), 0.f);
+	if (!TestTrue("post-expiry hit landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("after expiry, 15 hit deals full 15 (90 -> 75)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 75.f, 0.01f));
+
+	// Cast again (10s) and remove manually -> hit deals full 15
+	UMordecaiSpellDataAsset* LongStoneSkin = CreateLiveStoneSkinData(5.f, 10.f);
+	LongStoneSkin->SpellPointCost = 0;
+	LongStoneSkin->CooldownDuration = 0.f;
+	if (!TestTrue("second Stone Skin active", CastStoneSkinOnASC(Env, PlayerASC, LongStoneSkin)))
+	{
+		return true;
+	}
+	TestEqual("DamageReduction is 5 before removal",
+		Env.GetPlayer(UMordecaiAttributeSet::GetDamageReductionAttribute()), 5.f);
+
+	FGameplayTagContainer StoneSkinTags;
+	StoneSkinTags.AddTag(MordecaiGameplayTags::Status_StoneSkin);
+	PlayerASC->RemoveActiveEffectsWithGrantedTags(StoneSkinTags);
+	TestFalse("Stone Skin tag removed", Env.PlayerHas(MordecaiGameplayTags::Status_StoneSkin));
+	TestEqual("DamageReduction returned to 0 after removal",
+		Env.GetPlayer(UMordecaiAttributeSet::GetDamageReductionAttribute()), 0.f);
+
+	if (!TestTrue("post-removal hit landed", Env.LandSwing(Enemy))) { return true; }
+	Env.FinishSwing(Enemy);
+	TestTrue("after removal, 15 hit deals full 15 (75 -> 60)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 60.f, 0.01f));
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 21. Mordecai.Spell.StoneSkin.DamageReductionIsServerAuthoritative (Issue #206)
+// Verifies non-authoritative Health damage execution is rejected at the
+// central UMordecaiAttributeSet::PreGameplayEffectExecute gate.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_StoneSkin_DamageReductionIsServerAuthoritative,
+	"Mordecai.Spell.StoneSkin.DamageReductionIsServerAuthoritative",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_StoneSkin_DamageReductionIsServerAuthoritative::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	UMordecaiAttributeSet* AttrSet = const_cast<UMordecaiAttributeSet*>(PlayerASC->GetSet<UMordecaiAttributeSet>());
+	if (!TestNotNull("attribute set exists", AttrSet))
+	{
+		return true;
+	}
+
+	Env.PlayerState->SetRole(ROLE_SimulatedProxy);
+	Env.Player->SetRole(ROLE_SimulatedProxy);
+	TestFalse("player state is non-authoritative", Env.PlayerState->HasAuthority());
+
+	UGameplayEffect* DamageGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_TestClientDamage"));
+	DamageGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+	FGameplayEffectSpec DamageSpec(DamageGE, PlayerASC->MakeEffectContext(), 1.0f);
+	FGameplayModifierEvaluatedData EvalData(
+		UMordecaiAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, -15.f);
+	FGameplayEffectModCallbackData CallbackData(DamageSpec, EvalData, *PlayerASC);
+
+	TestFalse("non-authoritative Health damage rejected in PreGameplayEffectExecute",
+		AttrSet->PreGameplayEffectExecute(CallbackData));
 
 	return true;
 }

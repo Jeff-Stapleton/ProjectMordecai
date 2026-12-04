@@ -58,9 +58,12 @@ Default multiplier: **1.5x**
 
 ## Defense
 
-FinalDamage = IncomingDamage × (1 − Mitigation)
+FinalDamage = max(0, IncomingDamage × (1 − Mitigation) − FlatDamageReduction)
 
 Mitigation sources: - armor - buffs - resistances
+
+FlatDamageReduction sources:
+- **Stone Skin** (`UMordecaiAttributeSet::DamageReduction`): flat 5 incoming damage reduction per hit for 10s (4 SP, 15s cooldown), applied **after** posture-break, knockdown (2x), riposte (1.5x), and block mitigation; applies to all incoming health damage (melee, projectile, cone/ice, burning ticks, block chip), floored at 0 (never heals); post-cut damage counts toward the 40-damage knockdown threshold; block stamina cost is unchanged (Jeff decision 2026-12-04, flat 5 per hit).
 
 ------------------------------------------------------------------------
 

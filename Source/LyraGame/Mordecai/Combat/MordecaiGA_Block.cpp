@@ -10,6 +10,7 @@
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
 #include "Mordecai/Weapons/MordecaiShieldDataAsset.h"
 #include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
@@ -166,34 +167,59 @@ float UMordecaiGA_Block::ReceiveBlockedHit(float IncomingDamage, double HitTime,
 		}
 
 		// Compute mitigated damage (still mitigated even on perfect block)
-		float FinalDamage = ComputeBlockedDamage(IncomingDamage);
+		const float FinalDamage = ComputeBlockedDamage(IncomingDamage);
+		const float PostReductionDamage = UMordecaiAttributeSet::ApplyFlatDamageReduction(OwnerASC, FinalDamage);
 
-		// Apply health damage
-		if (OwnerASC)
+		// Apply health damage via instant GE so central PreGameplayEffectExecute applies DamageReduction
+		if (OwnerASC && FinalDamage > 0.f)
 		{
-			OwnerASC->ApplyModToAttribute(
-				UMordecaiAttributeSet::GetHealthAttribute(),
-				EGameplayModOp::Additive,
-				-FinalDamage);
+			UGameplayEffect* ChipGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiBlockChipDamage"));
+			ChipGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+
+			FGameplayModifierInfo& Mod = ChipGE->Modifiers.AddDefaulted_GetRef();
+			Mod.Attribute = UMordecaiAttributeSet::GetHealthAttribute();
+			Mod.ModifierOp = EGameplayModOp::Additive;
+			Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(-FinalDamage));
+
+			FGameplayEffectContextHandle Context = AttackerASC
+				? AttackerASC->MakeEffectContext()
+				: OwnerASC->MakeEffectContext();
+			Context.AddSourceObject(this);
+			FGameplayEffectSpec ChipSpec(ChipGE, Context, 1.0f);
+			OwnerASC->ApplyGameplayEffectSpecToSelf(ChipSpec);
 		}
 
-		return FinalDamage;
+		return PostReductionDamage;
 	}
 
 	// Normal block
-	float FinalDamage = ComputeBlockedDamage(IncomingDamage);
-	float StaminaDrain = ComputeStaminaDrain(IncomingDamage);
+	const float FinalDamage = ComputeBlockedDamage(IncomingDamage);
+	const float StaminaDrain = ComputeStaminaDrain(IncomingDamage);
+	const float PostReductionDamage = UMordecaiAttributeSet::ApplyFlatDamageReduction(OwnerASC, FinalDamage);
 
-	// Apply stamina drain
+	// Apply stamina drain (full IncomingDamage; DamageReduction changes health damage only)
 	if (OwnerASC)
 	{
 		UMordecaiStaminaRuntimeComponent::SpendStamina(OwnerASC, StaminaDrain);
 
-		// Apply health damage
-		OwnerASC->ApplyModToAttribute(
-			UMordecaiAttributeSet::GetHealthAttribute(),
-			EGameplayModOp::Additive,
-			-FinalDamage);
+		// Apply health damage via instant GE so central PreGameplayEffectExecute applies DamageReduction
+		if (FinalDamage > 0.f)
+		{
+			UGameplayEffect* ChipGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiBlockChipDamage"));
+			ChipGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+
+			FGameplayModifierInfo& Mod = ChipGE->Modifiers.AddDefaulted_GetRef();
+			Mod.Attribute = UMordecaiAttributeSet::GetHealthAttribute();
+			Mod.ModifierOp = EGameplayModOp::Additive;
+			Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(-FinalDamage));
+
+			FGameplayEffectContextHandle Context = AttackerASC
+				? AttackerASC->MakeEffectContext()
+				: OwnerASC->MakeEffectContext();
+			Context.AddSourceObject(this);
+			FGameplayEffectSpec ChipSpec(ChipGE, Context, 1.0f);
+			OwnerASC->ApplyGameplayEffectSpecToSelf(ChipSpec);
+		}
 
 		// AC-006.5: Check for guard break (stamina <= 0)
 		float CurrentStamina = OwnerASC->GetNumericAttribute(UMordecaiAttributeSet::GetStaminaAttribute());
@@ -203,7 +229,7 @@ float UMordecaiGA_Block::ReceiveBlockedHit(float IncomingDamage, double HitTime,
 		}
 	}
 
-	return FinalDamage;
+	return PostReductionDamage;
 }
 
 // ---------------------------------------------------------------------------

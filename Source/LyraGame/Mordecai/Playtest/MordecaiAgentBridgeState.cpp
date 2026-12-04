@@ -74,6 +74,7 @@
 #include "Mordecai/Playtest/MordecaiAgentBridgeProtocol.h"
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
+#include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
@@ -451,6 +452,23 @@ namespace MordecaiAgentBridge::State
 			Player->SetArrayField(TEXT("tags"), ASC ? TagsToJson(ASC->GetOwnedGameplayTags()) : TArray<TSharedPtr<FJsonValue>>());
 			Player->SetField(TEXT("weapon"), GatherWeapon(Hero));
 			Player->SetArrayField(TEXT("spells"), GatherSpells(Cast<AMordecaiPlayerController>(Context.PlayerController), ASC, Attributes));
+			TArray<TSharedPtr<FJsonValue>> DamagePops;
+			if (const UMordecaiDamagePopComponent* PopComp = Context.PlayerController->FindComponentByClass<UMordecaiDamagePopComponent>())
+			{
+				for (const FMordecaiDamagePopEntry& Pop : PopComp->GetActivePops())
+				{
+					const TSharedRef<FJsonObject> PopJson = MakeShared<FJsonObject>();
+					PopJson->SetField(TEXT("amount"), MakeNumber(Pop.DamageAmount));
+					PopJson->SetBoolField(TEXT("is_healing"), Pop.bIsHealing);
+					PopJson->SetBoolField(TEXT("is_critical"), Pop.bIsCritical);
+					PopJson->SetField(TEXT("damage_type"), Pop.DamageTypeTag.IsValid()
+						? StringValue(Pop.DamageTypeTag.ToString()) : NullValue());
+					PopJson->SetField(TEXT("world_location"), MakeVector(Pop.WorldLocation));
+					PopJson->SetField(TEXT("spawn_world_time"), MakeNumber(Pop.SpawnWorldTime));
+					DamagePops.Add(MakeShared<FJsonValueObject>(PopJson));
+				}
+			}
+			Player->SetArrayField(TEXT("damage_pops"), DamagePops);
 			const AMordecaiGameMode* GameMode = Context.World ? Cast<AMordecaiGameMode>(Context.World->GetAuthGameMode()) : nullptr;
 			Player->SetField(TEXT("kills"), GameMode ? MakeNumber(GameMode->GetEnemyKillCount()) : NullValue());
 			return Player;

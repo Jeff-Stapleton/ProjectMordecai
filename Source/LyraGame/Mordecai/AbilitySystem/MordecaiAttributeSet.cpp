@@ -2,8 +2,10 @@
 
 #include "MordecaiAttributeSet.h"
 #include "MordecaiAttributeScaling.h"
+#include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "GameplayEffectExtension.h"
 #include "Net/UnrealNetwork.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiAttributeSet)
@@ -251,6 +253,78 @@ void UMordecaiAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 
 	// Drenched & Focused (US-018)
 	DOREPLIFETIME_CONDITION_NOTIFY(UMordecaiAttributeSet, FireDamageReceivedMultiplier, COND_None, REPNOTIFY_Always);
+}
+
+float UMordecaiAttributeSet::ApplyFlatDamageReduction(float RawDamage, float FlatDamageReduction)
+{
+	if (RawDamage <= 0.0f)
+	{
+		return 0.0f;
+	}
+	const float ClampedReduction = FMath::Max(0.0f, FlatDamageReduction);
+	return FMath::Max(0.0f, RawDamage - ClampedReduction);
+}
+
+float UMordecaiAttributeSet::ApplyFlatDamageReduction(const UAbilitySystemComponent* TargetASC, float RawDamage)
+{
+	const float FlatDR = TargetASC ? TargetASC->GetNumericAttribute(GetDamageReductionAttribute()) : 0.0f;
+	return ApplyFlatDamageReduction(RawDamage, FlatDR);
+}
+
+bool UMordecaiAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
+{
+	if (!Super::PreGameplayEffectExecute(Data))
+	{
+		return false;
+	}
+
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
+	{
+		HealthBeforeGameplayEffectExecute = GetHealth();
+
+		if (Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
+			&& Data.EvaluatedData.Magnitude < 0.0f)
+		{
+			AActor* OwningActor = GetOwningActor();
+			if (!OwningActor || !OwningActor->HasAuthority())
+			{
+				return false;
+			}
+
+			const float RawDamage = -Data.EvaluatedData.Magnitude;
+			const float ReducedDamage = ApplyFlatDamageReduction(RawDamage, GetDamageReduction());
+			Data.EvaluatedData.Magnitude = -ReducedDamage;
+		}
+	}
+
+	return true;
+}
+
+void UMordecaiAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
+{
+	Super::PostGameplayEffectExecute(Data);
+
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute()
+		&& Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
+		&& Data.EvaluatedData.Magnitude > 0.0f)
+	{
+		AActor* OwningActor = GetOwningActor();
+		if (!OwningActor || !OwningActor->HasAuthority())
+		{
+			return;
+		}
+
+		const float ActualHeal = GetHealth() - HealthBeforeGameplayEffectExecute;
+		const int32 DisplayHeal = FMath::RoundToInt32(ActualHeal);
+		if (DisplayHeal > 0)
+		{
+			AActor* AvatarActor = Data.Target.GetAvatarActor();
+			AActor* PopActor = AvatarActor ? AvatarActor : OwningActor;
+			const UWorld* World = PopActor ? PopActor->GetWorld() : GetWorld();
+			const FVector PopLocation = PopActor ? PopActor->GetActorLocation() : FVector::ZeroVector;
+			UMordecaiDamagePopComponent::BroadcastHealingPop(World, DisplayHeal, PopLocation);
+		}
+	}
 }
 
 void UMordecaiAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)

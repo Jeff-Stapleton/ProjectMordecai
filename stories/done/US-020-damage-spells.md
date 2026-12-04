@@ -1,7 +1,7 @@
 # US-020: Damage Spells (Fireball, Cone of Cold, Magic Missile, Stone Skin)
 
 ## Overview
-Implement the four damage/defensive spells using the Spell Framework from US-019. Fireball (projectile, fire damage), Cone of Cold (AoE cone, cold damage), Magic Missile (channeled homing projectiles, force damage), and Stone Skin (self-buff, damage absorption shield). Each spell implements Rank 1 base behavior only; rank milestone unlocks (Rank 5/10/15/20) are deferred to future stories.
+Implement the four damage/defensive spells using the Spell Framework from US-019. Fireball (projectile, fire damage), Cone of Cold (AoE cone, cold damage), Magic Missile (channeled homing projectiles, force damage), and Stone Skin (self-buff, flat 5 incoming damage reduction per hit for 10s — Jeff decision 2026-12-04, flat 5 per hit). Each spell implements Rank 1 base behavior only; rank milestone unlocks (Rank 5/10/15/20) are deferred to future stories.
 
 ## Execution Mode
 **Mode:** HEADLESS
@@ -26,7 +26,7 @@ Implement the four damage/defensive spells using the Spell Framework from US-019
 - [x] AC-020.7: `UMordecaiGA_MagicMissile` extends `UMordecaiGA_SpellBase`. Overrides casting to fire N projectiles (configurable, default 5) over the CastTime duration. Each projectile deals force damage = SpellPower / N
 - [x] AC-020.8: Magic Missile projectiles use the `UMordecaiAimAssistSubsystem` to acquire the nearest valid target within Range and home toward it. If no valid target exists, projectiles fire in the caster's aim direction
 - [x] AC-020.9: Magic Missile applies damage tagged with `Mordecai.Damage.Force` gameplay tag
-- [x] AC-020.10: `UMordecaiGA_StoneSkin` extends `UMordecaiGA_SpellBase`. Overrides `OnSpellCast()` to apply a duration GameplayEffect to the caster that grants a flat `DamageReduction` attribute bonus (configurable, read from BasePower in SpellDataAsset)
+- [x] AC-020.10: `UMordecaiGA_StoneSkin` extends `UMordecaiGA_SpellBase`. Overrides `OnSpellCast()` to apply a duration GameplayEffect to the caster that grants a flat `DamageReduction` attribute bonus (configurable, read from BasePower in SpellDataAsset; configured to flat 5 per hit for 10s, 4 SP, 15s cooldown — Jeff decision 2026-12-04, flat 5 per hit). `UMordecaiAttributeSet::PreGameplayEffectExecute` subtracts `DamageReduction` from incoming health damage after multipliers and block mitigation, floored at 0 (never heals).
 - [x] AC-020.11: Stone Skin GE lasts for a configurable Duration (from SpellDataAsset) and applies tag `Mordecai.Status.StoneSkin`. Removed when duration expires
 - [x] AC-020.12: All 4 spells declare their ability tags: `Mordecai.Ability.Spell.Fireball`, `Mordecai.Ability.Spell.ConeOfCold`, `Mordecai.Ability.Spell.MagicMissile`, `Mordecai.Ability.Spell.StoneSkin`
 
@@ -34,7 +34,7 @@ Implement the four damage/defensive spells using the Spell Framework from US-019
 - **Fireball:** Reuses the existing `AMordecaiProjectile` from US-009. Configure it with fire-specific parameters. The on-hit callback applies the damage GE via the spell's ASC.
 - **Cone of Cold:** Reuses `UMordecaiHitDetectionSubsystem::PerformArcSectorQuery` from US-003. The cone shape is an arc sector centered on the caster's facing direction.
 - **Magic Missile:** This is a channeled spell. Instead of a single `OnSpellCast()`, it fires projectiles at intervals during the Cast phase (`CastTime / N` interval). Each projectile is a `AMordecaiProjectile` with homing enabled. Homing target acquired via `UMordecaiAimAssistSubsystem::FindBestTarget`.
-- **Stone Skin:** Simple self-buff. The DamageReduction attribute should already exist in `UMordecaiAttributeSet` or be added. If `DamageReduction` doesn't exist, add it as a new attribute (flat subtraction from incoming damage, clamped at 0).
+- **Stone Skin:** Simple self-buff. Grants a flat `DamageReduction` attribute bonus (configured to 5 per hit for 10s, 4 SP, 15s cooldown — Jeff decision 2026-12-04, flat 5 per hit). Applied centrally in `UMordecaiAttributeSet::PreGameplayEffectExecute` after posture-break, knockdown (2x), riposte (1.5x), and block mitigation across all incoming health damage sources (melee, projectile, cone/ice, burning ticks, block chip), floored at 0 (never heals); post-cut damage counts toward the 40-damage knockdown threshold; block stamina cost is unchanged; server-authoritative.
 - **Damage GE:** Use SetByCaller magnitude for the damage value, tagged with the appropriate damage type. This mirrors the melee damage GE pattern.
 - **Rank 1 only:** Do NOT implement rank milestone effects (e.g., Fireball explosion on impact at Rank 5, Cone of Cold freeze at Rank 10). Those are separate stories. Power scaling from rank is already handled by SpellBase (US-019).
 - **TODO(DECISION): Frostbitten buildup** — Cone of Cold should ideally apply Frostbitten status buildup, but US-015 is BLOCKED. For now, apply cold damage only. Frostbitten integration can be added when US-015 is resolved.
