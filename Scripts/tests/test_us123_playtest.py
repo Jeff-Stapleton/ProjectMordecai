@@ -352,6 +352,42 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertIn("Mordecai.Stamina.Tier.Red", timing["l2_press_tags"])
         self.assertNotIn(us123.TAG_YELLOW, timing["l2_press_tags"])
 
+    def test_red_damage_l2_fails_even_when_press_tag_is_yellow(self):
+        # Exact Red-stamina staggered Longsword L2 damage: (14 + 4) * 0.75 * 1.5 = 20.25.
+        # Even if the observed press tag is Yellow, the tightened L2 damage check must reject 20.25.
+        _, server = self.serve(l2_base_damage=13.5)
+        code, report = self.play(server)
+        check = self.checks(report)["knockdown"]
+        self.assertEqual(code, 1, self.log.getvalue()[-5000:])
+        self.assertEqual(check["status"], "FAIL")
+        self.assertAlmostEqual(report["knockdown_route"][1], 20.25)
+        timing = report["knockdown_timing"]
+        self.assertIn(us123.TAG_YELLOW, timing["l2_press_tags"])
+        self.assertIn("L2 20.25", check["detail"])
+        self.assertIn("27", check["detail"])
+
+    def test_above_tolerance_l2_damage_fails_knockdown(self):
+        # 20.0 * 1.0 * 1.5 = 30.0 (previously accepted by 16..32, must be rejected by 27 +/- TOL).
+        _, server = self.serve(l2_base_damage=20.0)
+        code, report = self.play(server)
+        check = self.checks(report)["knockdown"]
+        self.assertEqual(code, 1, self.log.getvalue()[-5000:])
+        self.assertEqual(check["status"], "FAIL")
+        self.assertAlmostEqual(report["knockdown_route"][1], 30.0)
+        self.assertIn("L2 30", check["detail"])
+        self.assertIn("27", check["detail"])
+
+    def test_green_damage_l2_fails_knockdown(self):
+        # Exact Green-stamina staggered Longsword L2 damage: (14 + 4) * 1.25 * 1.5 = 33.75.
+        _, server = self.serve(l2_base_damage=22.5)
+        code, report = self.play(server)
+        check = self.checks(report)["knockdown"]
+        self.assertEqual(code, 1, self.log.getvalue()[-5000:])
+        self.assertEqual(check["status"], "FAIL")
+        self.assertAlmostEqual(report["knockdown_route"][1], 33.75)
+        self.assertIn("L2 33.75", check["detail"])
+        self.assertIn("27", check["detail"])
+
     def test_minimum_l2_damage_passes_knockdown_route(self):
         world, server = self.serve(l2_base_damage=15.0)
         code, report = self.play(server)
