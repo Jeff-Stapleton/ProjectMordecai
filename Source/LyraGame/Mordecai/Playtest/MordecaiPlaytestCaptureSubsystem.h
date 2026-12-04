@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Ticker.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "MordecaiPlaytestCaptureSubsystem.generated.h"
@@ -30,6 +32,26 @@ struct FMordecaiPlaytestCaptureConfig
 	FString MarketingFrameDir;
 
 	static FMordecaiPlaytestCaptureConfig FromCommandLine(const TCHAR* CommandLine);
+
+	/** Returns true only in non-Shipping builds when -MordecaiMarketingCapture is on CommandLine. */
+	static bool IsMarketingCaptureRequested(const TCHAR* CommandLine)
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		return CommandLine && FParse::Param(CommandLine, TEXT("MordecaiMarketingCapture"));
+#endif
+	}
+
+	/** Returns true only in non-Shipping builds when -MordecaiMarketingCapture is on the process command line. */
+	static bool IsMarketingCaptureRequested()
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		return IsMarketingCaptureRequested(FCommandLine::Get());
+#endif
+	}
 
 	/** <ShotDir>/engine_01.png for Index 0, and so on. */
 	FString GetShotPath(int32 Index) const;

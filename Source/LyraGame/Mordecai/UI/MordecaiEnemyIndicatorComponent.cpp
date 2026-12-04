@@ -2,13 +2,12 @@
 
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "UI/IndicatorSystem/LyraIndicatorManagerComponent.h"
 #include "UI/IndicatorSystem/IndicatorDescriptor.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiEnemyIndicatorComponent)
@@ -33,7 +32,7 @@ void UMordecaiEnemyIndicatorComponent::BeginPlay()
 	// every enemy component, so capture tooling can prove the runtime state
 	// rather than trusting a render show flag that does not affect UMG.
 	bSuppressedForMarketingCapture =
-		FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 	if (bSuppressedForMarketingCapture)
 	{
 		bIndicatorRequested = false;

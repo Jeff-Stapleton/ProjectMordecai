@@ -14,6 +14,7 @@
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Items/MordecaiResourceLedger.h"
 #include "Mordecai/UI/MordecaiCombatFeedbackWidget.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/LyraCameraComponent.h"
@@ -23,8 +24,6 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -104,12 +103,8 @@ AMordecaiCharacter::AMordecaiCharacter(const FObjectInitializer& ObjectInitializ
 	FacingArrowComponent->ArrowColor = FColor::Green;
 	FacingArrowComponent->ArrowSize = 1.5f;
 	FacingArrowComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
-#if UE_BUILD_SHIPPING
-	FacingArrowComponent->SetHiddenInGame(false);
-#else
 	FacingArrowComponent->SetHiddenInGame(
-		FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture")));
-#endif
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested());
 
 	// Placeholder visual mesh — cylinder body + sphere head (replace with skeletal mesh when art is ready)
 	PlaceholderBodyComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));

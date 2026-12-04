@@ -1,6 +1,7 @@
 // Project Mordecai — Agent bridge state gathering (Specs/agent_bridge_v1.md §4 state)
 
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -280,7 +281,7 @@ namespace MordecaiAgentBridge::State
 			Game->SetField(TEXT("fps"), DeltaTime > 0.0 ? MakeNumber(1.0 / DeltaTime, 1) : NullValue());
 #if !UE_BUILD_SHIPPING
 			const bool bMarketingCapture =
-				FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));
+				FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 			const IConsoleVariable* DrawHelpers =
 				IConsoleManager::Get().FindConsoleVariable(TEXT("r.EnableDrawDebugHelpers"));
 			const IConsoleVariable* MeleeShapes =

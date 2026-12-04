@@ -1,6 +1,7 @@
 // Project Mordecai
 
 #include "MordecaiCameraMode_Diorama.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
@@ -19,30 +20,13 @@ namespace
 	const FName OcclusionFadeTag(TEXT("Mordecai.OcclusionFade"));
 	const FName OcclusionFadeParameter(TEXT("MordecaiOcclusionFade"));
 	constexpr int32 MaxOcclusionHitsPerRay = 4;
-#if UE_BUILD_SHIPPING
-	constexpr bool bDioramaMarketingCaptureSupported = false;
-#else
-	constexpr bool bDioramaMarketingCaptureSupported = true;
-#endif
-	static_assert(!UE_BUILD_SHIPPING || !bDioramaMarketingCaptureSupported,
-		"Shipping must not honor Mordecai marketing capture flags");
-
-	bool IsDioramaMarketingCaptureRequested()
-	{
-#if UE_BUILD_SHIPPING
-		return false;
-#else
-		return FParse::Param(
-			FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));
-#endif
-	}
 }
 
 DEFINE_LOG_CATEGORY_STATIC(LogMordecaiCamera, Log, All);
 
 UMordecaiCameraMode_Diorama::UMordecaiCameraMode_Diorama()
 	: PitchAngle(-50.0f)
-	, Distance(IsDioramaMarketingCaptureRequested()
+	, Distance(FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested()
 		? 1000.0f
 		: 1800.0f)
 	, FollowSpeed(8.0f)
@@ -58,7 +42,7 @@ UMordecaiCameraMode_Diorama::UMordecaiCameraMode_Diorama()
 
 #if !UE_BUILD_SHIPPING
 	float MarketingFadeDuration = 0.0f;
-	if (FParse::Param(FCommandLine::Get(), TEXT("MordecaiMarketingCapture"))
+	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested()
 		&& FParse::Value(
 			FCommandLine::Get(),
 			TEXT("MordecaiMarketingFadeDuration="),
