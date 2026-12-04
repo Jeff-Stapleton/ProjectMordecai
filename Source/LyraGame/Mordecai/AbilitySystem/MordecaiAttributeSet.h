@@ -100,6 +100,10 @@ public:
 	/** Recalculate all derived stats from current primary attribute values. */
 	void RecalculateDerivedStats();
 
+	/** Apply flat incoming damage reduction (Stone Skin, Jeff decision 2026-12-04), floored at 0. */
+	static float ApplyFlatDamageReduction(float RawDamage, float FlatDamageReduction);
+	static float ApplyFlatDamageReduction(const UAbilitySystemComponent* TargetASC, float RawDamage);
+
 	// Unscaled base values for resource max attributes (fixed until level progression exists)
 	static constexpr float BaseMaxHealthValue = 100.0f;
 	static constexpr float BaseMaxStaminaValue = 100.0f;

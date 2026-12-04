@@ -848,10 +848,15 @@ bool FMordecaiSpell_StoneSkin_ReducesBurningTickProjectileAndConeOfCold::RunTest
 		FGameplayEffectSpec BurnSpec(StrongBurn, Context, 1.0f);
 		const FActiveGameplayEffectHandle BurnHandle = PlayerASC->ApplyGameplayEffectSpecToSelf(BurnSpec);
 		TestTrue("strong burning GE applied", BurnHandle.IsValid());
-
-		Env.TickFrames(22); // 1.1s -> 1 tick
-		TestTrue("8-damage burning tick under Stone Skin deals 3 (Health 80 -> 77)",
+		// UGameplayEffect::bExecutePeriodicEffectOnApplication schedules the initial tick on a 0s timer
+		// (fires on the first world tick), followed by the periodic tick 1.0s later.
+		Env.TickFrames(1); // initial tick deals 8 - 5 = 3 (Health 80 -> 77)
+		TestTrue("initial 8-damage burning tick under Stone Skin deals 3 (Health 80 -> 77)",
 			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 77.f, 0.01f));
+
+		Env.TickFrames(21); // +1.05s -> 1 periodic tick deals 8 - 5 = 3 (Health 77 -> 74)
+		TestTrue("periodic 8-damage burning tick under Stone Skin deals 3 (Health 77 -> 74)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 74.f, 0.01f));
 		PlayerASC->RemoveActiveGameplayEffect(BurnHandle);
 	}
 
@@ -862,9 +867,9 @@ bool FMordecaiSpell_StoneSkin_ReducesBurningTickProjectileAndConeOfCold::RunTest
 		const FActiveGameplayEffectHandle DefaultBurnHandle = PlayerASC->ApplyGameplayEffectSpecToSelf(DefaultBurnSpec);
 		TestTrue("default burning GE applied", DefaultBurnHandle.IsValid());
 
-		Env.TickFrames(22); // 1.1s -> 1 tick
-		TestTrue("3-damage burning tick under Stone Skin is floored at 0 (Health stays 77)",
-			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 77.f, 0.01f));
+		Env.TickFrames(22); // 1.1s -> initial + 1 periodic tick, both floored at 0
+		TestTrue("3-damage burning ticks under Stone Skin are floored at 0 (Health stays 74)",
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 74.f, 0.01f));
 		PlayerASC->RemoveActiveGameplayEffect(DefaultBurnHandle);
 	}
 

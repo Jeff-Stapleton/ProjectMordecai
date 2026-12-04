@@ -255,6 +255,22 @@ void UMordecaiAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME_CONDITION_NOTIFY(UMordecaiAttributeSet, FireDamageReceivedMultiplier, COND_None, REPNOTIFY_Always);
 }
 
+float UMordecaiAttributeSet::ApplyFlatDamageReduction(float RawDamage, float FlatDamageReduction)
+{
+	if (RawDamage <= 0.0f)
+	{
+		return 0.0f;
+	}
+	const float ClampedReduction = FMath::Max(0.0f, FlatDamageReduction);
+	return FMath::Max(0.0f, RawDamage - ClampedReduction);
+}
+
+float UMordecaiAttributeSet::ApplyFlatDamageReduction(const UAbilitySystemComponent* TargetASC, float RawDamage)
+{
+	const float FlatDR = TargetASC ? TargetASC->GetNumericAttribute(GetDamageReductionAttribute()) : 0.0f;
+	return ApplyFlatDamageReduction(RawDamage, FlatDR);
+}
+
 bool UMordecaiAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
 {
 	if (!Super::PreGameplayEffectExecute(Data))
@@ -265,6 +281,20 @@ bool UMordecaiAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		HealthBeforeGameplayEffectExecute = GetHealth();
+
+		if (Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
+			&& Data.EvaluatedData.Magnitude < 0.0f)
+		{
+			AActor* OwningActor = GetOwningActor();
+			if (!OwningActor || !OwningActor->HasAuthority())
+			{
+				return false;
+			}
+
+			const float RawDamage = -Data.EvaluatedData.Magnitude;
+			const float ReducedDamage = ApplyFlatDamageReduction(RawDamage, GetDamageReduction());
+			Data.EvaluatedData.Magnitude = -ReducedDamage;
+		}
 	}
 
 	return true;

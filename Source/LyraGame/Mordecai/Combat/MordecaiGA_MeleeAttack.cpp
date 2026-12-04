@@ -736,6 +736,9 @@ bool UMordecaiGA_MeleeAttack::ApplyDamageToTarget(
 	Context.AddSourceObject(this);
 
 	// AC-004.5: Health damage via instant GE (a blocked hit's mitigated damage was applied by the block)
+	const float UnblockedDisplayDamage = bBlocked
+		? 0.f
+		: UMordecaiAttributeSet::ApplyFlatDamageReduction(TargetASC, IncomingHealthDamage);
 	if (!bBlocked)
 	{
 		UGameplayEffect* HealthGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiMeleeHealthDamage"));
@@ -801,7 +804,7 @@ bool UMordecaiGA_MeleeAttack::ApplyDamageToTarget(
 	// US-065: Fire floating damage number (the health actually taken)
 	{
 		FGameplayTag DamageTag = GetDamageTagForType(Profile->DamageProfile.DamageType);
-		const float TakenDamage = bBlocked ? Defense.BlockedHealthDamage : IncomingHealthDamage;
+		const float TakenDamage = bBlocked ? Defense.BlockedHealthDamage : UnblockedDisplayDamage;
 		int32 DisplayDamage = FMath::Abs(FMath::RoundToInt32(TakenDamage));
 		FVector PopLocation = HitLocation.IsNearlyZero() ? TargetActor->GetActorLocation() : HitLocation;
 		UMordecaiDamagePopComponent::BroadcastDamagePop(
