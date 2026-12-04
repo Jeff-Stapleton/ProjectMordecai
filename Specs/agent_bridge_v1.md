@@ -164,6 +164,7 @@ player:    {valid, name, class, location, rotation, control_rotation, velocity, 
             attributes:{health,max_health,stamina,max_stamina,posture,max_posture,spell_points,max_spell_points},
             tags:[...], weapon:{id,display_name,type,index,count}|null,
             spells:[{slot,key,ability,spell_id,display_name,sp_cost,cooldown_tag,cooldown_remaining_s,active,can_afford}],
+            damage_pops:[{amount,is_healing,is_critical,damage_type,world_location,spawn_world_time}],
             kills}
 camera:    {valid, occluders:[{name,component,fade}]}
 input:     {valid, held:[{key,kind:"key"|"axis"|"mouse",value,holders}], pressed:[keys PlayerInput reports down],
