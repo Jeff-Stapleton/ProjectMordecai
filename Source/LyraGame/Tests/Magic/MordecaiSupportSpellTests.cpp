@@ -394,11 +394,11 @@ namespace
 		return Data;
 	}
 
-	bool CastRestorationAndWaitForApply(
+	bool CastRestorationOnASC(
 		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		UAbilitySystemComponent* ASC,
 		UMordecaiSpellDataAsset* SpellData)
 	{
-		UAbilitySystemComponent* ASC = Env.GetPlayerASC();
 		if (!ASC || !SpellData)
 		{
 			return false;
@@ -410,11 +410,34 @@ namespace
 			return false;
 		}
 		// Advance through Windup (0.2s) + Cast (0.4s) so OnSpellCast applies the HoT GE.
-		for (int32 Frame = 0; Frame < 40 && !Env.PlayerHas(MordecaiGameplayTags::Status_Restoration); ++Frame)
+		for (int32 Frame = 0; Frame < 40 && !ASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration); ++Frame)
 		{
 			Env.TickFrames(1);
 		}
-		return Env.PlayerHas(MordecaiGameplayTags::Status_Restoration);
+		return ASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration);
+	}
+
+	bool CastRestorationAndWaitForApply(
+		MordecaiRecoveryDefenseTest::FDefenseTestEnv& Env,
+		UMordecaiSpellDataAsset* SpellData)
+	{
+		return CastRestorationOnASC(Env, Env.GetPlayerASC(), SpellData);
+	}
+
+	void ApplyInstantHealthDeltaToASC(UAbilitySystemComponent* ASC, float Delta)
+	{
+		if (!ASC)
+		{
+			return;
+		}
+		UGameplayEffect* DeltaGE = NewObject<UGameplayEffect>(GetTransientPackage());
+		DeltaGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+		FGameplayModifierInfo& Mod = DeltaGE->Modifiers.AddDefaulted_GetRef();
+		Mod.Attribute = UMordecaiAttributeSet::GetHealthAttribute();
+		Mod.ModifierOp = EGameplayModOp::Additive;
+		Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Delta));
+		FGameplayEffectSpec Spec(DeltaGE, ASC->MakeEffectContext(), 1.0f);
+		ASC->ApplyGameplayEffectSpecToSelf(Spec);
 	}
 }
 
@@ -663,8 +686,10 @@ bool FMordecaiSpell_Restoration_HealingPopUsesPawnLocationInsteadOfPlayerStateFa
 }
 
 // ---------------------------------------------------------------------------
-// 13. Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopOnDeadTarget (Issue #211)
-// Verifies a dead target (State_Dead tag or 0 HP prior to heal) emits no heal pop.
+// 13. Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopOnDeadTarget (Issue #211 / #220)
+// Verifies a dead target emits no heal pop via BOTH guards independently:
+// (1) State_Dead tag while Health > 0, and (2) HealthBeforeGameplayEffectExecute <= 0
+// with State_Dead explicitly absent.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopOnDeadTarget,
 	"Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopOnDeadTarget",
@@ -683,17 +708,266 @@ bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopOnDeadTarget::RunTest(
 
 	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
 
-	// Case 1: target has Mordecai.State.Dead tag -> no heal pop.
+	// Case 1: target has Mordecai.State.Dead tag while Health > 0 -> no heal pop.
 	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
 	ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_Dead);
+	TestTrue("State_Dead tag is present before Case 1 heal",
+		ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead));
 	Env.ApplyPlayerHealthDelta(+10.f);
+	TestTrue("Case 1 heal executed (50 -> 60)",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 60.f, 0.01f));
 	TestEqual("no healing pop while State_Dead tag is present", Env.PopCount(), 0);
 
-	// Case 2: target is at 0 HP (dead health) -> no heal pop even without tag.
-	ASC->RemoveLooseGameplayTag(MordecaiGameplayTags::State_Dead);
+	// Case 2: target is at 0 HP WITHOUT State_Dead tag -> exercises HealthBeforeGameplayEffectExecute <= 0 specifically.
+	// Setting Health to 0 invokes AMordecaiCharacter::OnHealthChanged -> HandlePlayerDeath (which adds State_Dead),
+	// so clear State_Dead AFTER setting Health to 0 and assert the tag is genuinely absent before healing.
 	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 0.f);
+	ASC->SetLooseGameplayTagCount(MordecaiGameplayTags::State_Dead, 0);
+	TestFalse("State_Dead tag is absent before 0-HP heal check",
+		ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead));
+	TestTrue("Health is 0 before 0-HP heal check",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
 	Env.ApplyPlayerHealthDelta(+10.f);
-	TestEqual("no healing pop when target started at 0 HP", Env.PopCount(), 0);
+	TestTrue("Case 2 heal executed (0 -> 10), proving suppression came from HealthBefore<=0",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 10.f, 0.01f));
+	TestEqual("no healing pop when target started at 0 HP without State_Dead", Env.PopCount(), 0);
+
+	// Control: now that Health > 0 and State_Dead is absent, a heal broadcasts a pop normally.
+	Env.ApplyPlayerHealthDelta(+5.f);
+	TestTrue("Control heal executed (10 -> 15)",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 15.f, 0.01f));
+	TestEqual("healing pop broadcasts once target is above 0 HP without State_Dead", Env.PopCount(), 1);
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 14. Mordecai.Spell.Restoration.HealingPopResolvesPawnWhenAvatarIsPlayerState (Issue #220)
+// Verifies the AvatarActor-is-APlayerState branch in UMordecaiAttributeSet::PostGameplayEffectExecute:
+// resolves PopActor to PlayerState->GetPawn() when present and suppresses pops when no pawn exists.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_HealingPopResolvesPawnWhenAvatarIsPlayerState,
+	"Mordecai.Spell.Restoration.HealingPopResolvesPawnWhenAvatarIsPlayerState",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_HealingPopResolvesPawnWhenAvatarIsPlayerState::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	const FVector PawnLocation(500.f, 600.f, 100.f);
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(PawnLocation)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	Env.Pops->PopScatterRadius = 0.f;
+	Env.Player->SetPlayerState(Env.PlayerState);
+	TestEqual("PlayerState pawn points to Player", Env.PlayerState->GetPawn(), static_cast<APawn*>(Env.Player));
+
+	UAbilitySystemComponent* ASC = Env.PlayerState->GetLyraAbilitySystemComponent();
+	// Set AvatarActor to the PlayerState itself so PostGameplayEffectExecute hits the AvatarAsPlayerState branch.
+	ASC->InitAbilityActorInfo(Env.PlayerState, Env.PlayerState);
+	TestEqual("ASC avatar actor is PlayerState", ASC->GetAvatarActor(), static_cast<AActor*>(Env.PlayerState));
+
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	ApplyInstantHealthDeltaToASC(ASC, 10.f);
+	TestTrue("Health increased 50 -> 60",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 60.f, 0.01f));
+
+	TestEqual("1 healing pop broadcast via AvatarAsPlayerState->GetPawn()", Env.PopCount(), 1);
+	if (Env.PopCount() >= 1)
+	{
+		const FMordecaiDamagePopEntry& Pop = Env.Pops->GetActivePops()[0];
+		TestTrue("pop marked as healing", Pop.bIsHealing);
+		TestEqual("pop reports 10 HP healed", Pop.DamageAmount, 10);
+		TestTrue("pop placed at pawn location, not PlayerState origin",
+			FVector::Dist(Pop.WorldLocation, PawnLocation) < 1.f);
+	}
+
+	// When AvatarActor is the PlayerState and it has no pawn, suppress the pop rather than spawning at PlayerState origin.
+	Env.Player->SetPlayerState(nullptr);
+	TestNull("PlayerState has no pawn after detach", Env.PlayerState->GetPawn());
+	TestEqual("ASC avatar actor is still PlayerState", ASC->GetAvatarActor(), static_cast<AActor*>(Env.PlayerState));
+	ApplyInstantHealthDeltaToASC(ASC, 10.f);
+	TestTrue("Health increased 60 -> 70 with no pawn",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 70.f, 0.01f));
+	TestEqual("no healing pop emitted when PlayerState avatar has no pawn", Env.PopCount(), 1);
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 15. Mordecai.Spell.Restoration.StopsHealingAfterTargetDies (Issue #220)
+// Verifies an active Restoration HoT stops healing once its target dies and
+// does not raise Health across subsequent tick intervals.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_StopsHealingAfterTargetDies,
+	"Mordecai.Spell.Restoration.StopsHealingAfterTargetDies",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_StopsHealingAfterTargetDies::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+
+	UMordecaiSpellDataAsset* SpellData = CreateLiveRestorationData();
+	if (!TestTrue("Restoration cast applied HoT while alive", CastRestorationAndWaitForApply(Env, SpellData)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	// Alive tick 1 heals 50 -> 58 and broadcasts 1 healing pop.
+	Env.TickFrames(21); // 1.05s
+	TestTrue("alive Restoration tick healed 50 -> 58",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	TestEqual("1 healing pop from alive tick", Env.PopCount(), 1);
+
+	// Kill the player while 4 ticks (~4s) remain on the Restoration HoT.
+	Env.ApplyPlayerHealthDelta(-1000.f);
+	TestTrue("player entered dead state", Env.Player->IsDead());
+	TestTrue("State_Dead tag present on ASC", Env.PlayerHas(MordecaiGameplayTags::State_Dead));
+	TestTrue("Health clamped to 0 on death",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+	TestFalse("Restoration status tag cleared on death", Env.PlayerHas(MordecaiGameplayTags::Status_Restoration));
+
+	// Advance through all remaining HoT tick periods (~4.2s): Health must stay 0.
+	Env.TickFrames(84);
+	TestTrue("Health stays 0 after death across remaining Restoration ticks",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+	TestEqual("no additional healing pops after death", Env.PopCount(), 1);
+
+	// Cannot activate Restoration again while still dead.
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+	FGameplayAbilitySpec DeadSpec(UMordecaiGA_Restoration::StaticClass(), 1, INDEX_NONE, SpellData);
+	const FGameplayAbilitySpecHandle DeadHandle = ASC->GiveAbility(DeadSpec);
+	TestFalse("Restoration cannot activate while target is dead", ASC->TryActivateAbility(DeadHandle));
+	Env.TickFrames(25);
+	TestTrue("Health remains 0 after blocked dead cast",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 16. Mordecai.Spell.Restoration.WorksNormallyAfterRespawn (Issue #220)
+// Verifies that after death clears Restoration, respawning (HandlePlayerRespawn)
+// or resetting an arena enemy (ResetForArena) does not revive the old HoT and
+// allows receiving Restoration normally afterwards.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_WorksNormallyAfterRespawn,
+	"Mordecai.Spell.Restoration.WorksNormallyAfterRespawn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_WorksNormallyAfterRespawn::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+
+	UMordecaiSpellDataAsset* SpellData = CreateLiveRestorationData();
+	if (!TestTrue("initial Restoration cast applied HoT", CastRestorationAndWaitForApply(Env, SpellData)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	// Alive tick 1: 50 -> 58 (1 pop).
+	Env.TickFrames(21);
+	TestTrue("pre-death tick healed 50 -> 58",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	TestEqual("1 healing pop before death", Env.PopCount(), 1);
+
+	// Die mid-HoT (with ~4s remaining), wait 1 tick while dead, then respawn before original 5s duration ends.
+	Env.ApplyPlayerHealthDelta(-1000.f);
+	TestTrue("player dead", Env.Player->IsDead());
+	Env.TickFrames(21);
+	TestTrue("Health stayed 0 while dead",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+
+	Env.Player->HandlePlayerRespawn();
+	TestFalse("player alive after HandlePlayerRespawn", Env.Player->IsDead());
+	TestFalse("State_Dead cleared on respawn", Env.PlayerHas(MordecaiGameplayTags::State_Dead));
+	TestFalse("previous life's Restoration does not persist across respawn",
+		Env.PlayerHas(MordecaiGameplayTags::Status_Restoration));
+	TestTrue("Health refilled to MaxHealth on respawn",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 100.f, 0.01f));
+
+	// Damage the respawned player and tick without recasting: old HoT must NOT resume ticking.
+	Env.ApplyPlayerHealthDelta(-50.f);
+	TestTrue("respawned player damaged to 50 HP",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+	Env.TickFrames(25); // +1.25s
+	TestTrue("no zombie ticks from pre-death Restoration after respawn",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+
+	// Recast Restoration after respawn: applies cleanly and heals normally.
+	if (!TestTrue("Restoration applies again after HandlePlayerRespawn", CastRestorationAndWaitForApply(Env, SpellData)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+	Env.TickFrames(21);
+	TestTrue("post-respawn Restoration tick healed 50 -> 58",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	TestEqual("post-respawn Restoration tick broadcast a healing pop", Env.PopCount(), 2);
+
+	// Also verify the ResetForArena path on an enemy actor with its own ASC.
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 300.f, 100.f), {});
+	UAbilitySystemComponent* EnemyASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	if (TestNotNull("enemy ASC available for ResetForArena check", EnemyASC))
+	{
+		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+		TestTrue("Restoration applied on enemy before death", CastRestorationOnASC(Env, EnemyASC, SpellData));
+		Env.TickFrames(21);
+		TestTrue("enemy healed 50 -> 58 before death",
+			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+
+		ApplyInstantHealthDeltaToASC(EnemyASC, -1000.f);
+		TestTrue("enemy entered dead state", Enemy->IsDead());
+		TestFalse("enemy Restoration cleared on death", EnemyASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration));
+		Env.TickFrames(25);
+		TestTrue("dead enemy Health stayed 0 across tick window",
+			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+
+		Enemy->ResetForArena();
+		TestFalse("enemy alive after ResetForArena", Enemy->IsDead());
+		const float EnemyMaxHP = EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetMaxHealthAttribute());
+		TestTrue("enemy Health restored to MaxHealth on ResetForArena",
+			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), EnemyMaxHP, 0.01f));
+
+		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+		TestTrue("Restoration applies again after ResetForArena", CastRestorationOnASC(Env, EnemyASC, SpellData));
+		Env.TickFrames(21);
+		TestTrue("post-ResetForArena Restoration tick healed enemy 50 -> 58",
+			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	}
 
 	Env.TeardownDefender();
 	return true;
