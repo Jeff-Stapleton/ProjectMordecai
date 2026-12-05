@@ -3,6 +3,9 @@
 // milestone distinction, allocation gating, and live updates via delegate.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Abilities/GameplayAbility.h"
 
 #include "Mordecai/Skills/MordecaiSkillComponent.h"
@@ -406,3 +409,5 @@ bool FMordecai_UI_SkillTree_GracefulWithoutComponent::RunTest(const FString& Par
 	TestFalse("Tab display name non-empty", UMordecaiSkillTreeWidget::GetSkillsTabDisplayName().IsEmpty());
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

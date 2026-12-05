@@ -1,6 +1,9 @@
 // Project Mordecai — Combat Data Model Tests (US-002)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
 #include "Mordecai/MordecaiGameplayTags.h"
@@ -368,3 +371,5 @@ bool FMordecaiCombat_AttackProfileSerialize::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

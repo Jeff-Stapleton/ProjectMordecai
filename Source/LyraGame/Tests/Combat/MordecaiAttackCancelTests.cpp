@@ -1,6 +1,9 @@
 // Project Mordecai — US-125 attack cancellation, dodge travel/reward, and combo-swap safety.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
@@ -1189,3 +1192,5 @@ bool FMordecai_AttackCancel_PostureBreakClearsDefenseTransitions::RunTest(
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

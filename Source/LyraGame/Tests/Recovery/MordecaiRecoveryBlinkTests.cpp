@@ -1,8 +1,9 @@
 // Project Mordecai -- US-087 Blink recovery regression tests (issue #25 / N20)
 
-#if WITH_AUTOMATION_TESTS
-
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "MordecaiRecoveryTestEnv.h"
 
@@ -348,4 +349,4 @@ bool FMordecai_Recovery_Blink_PreservesGeometryAndFloorSemantics::RunTest(const 
 	return true;
 }
 
-#endif // WITH_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS

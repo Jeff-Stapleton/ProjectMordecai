@@ -1,6 +1,9 @@
 // Project Mordecai — Attribute Scaling Tests (US-010)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/AbilitySystem/MordecaiAttributeScaling.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 
@@ -512,3 +515,5 @@ bool FMordecaiScaling_EndToEndSTR12::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

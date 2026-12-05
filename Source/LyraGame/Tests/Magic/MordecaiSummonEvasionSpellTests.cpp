@@ -1,6 +1,9 @@
 // Project Mordecai — Illusion & Blur Spell Tests (US-060)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Magic/MordecaiGA_Illusion.h"
 #include "Mordecai/Magic/MordecaiGA_Blur.h"
 #include "Mordecai/Magic/MordecaiIllusionActor.h"
@@ -416,3 +419,5 @@ bool FMordecaiSpell_Blur_MissChanceMatchesConfig::RunTest(const FString& Paramet
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

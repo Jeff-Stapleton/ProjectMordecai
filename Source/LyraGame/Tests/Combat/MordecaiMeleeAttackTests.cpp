@@ -1,6 +1,9 @@
 // Project Mordecai — Melee Attack Ability Tests (US-004)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
@@ -488,3 +491,5 @@ bool FMordecai_MeleeAttack_NoDoubleActivate::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

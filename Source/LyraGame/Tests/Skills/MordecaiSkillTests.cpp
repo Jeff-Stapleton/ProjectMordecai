@@ -1,6 +1,9 @@
 // Project Mordecai — Skill Framework Tests (US-011)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Skills/MordecaiSkillTypes.h"
 #include "Mordecai/Skills/MordecaiSkillDataAsset.h"
 #include "Mordecai/Skills/MordecaiSkillComponent.h"
@@ -626,3 +629,5 @@ bool FMordecaiSkills_PlayerStateHasComponent::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

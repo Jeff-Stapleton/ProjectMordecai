@@ -4,6 +4,9 @@
 // disregard-for-GC pool, and a CDO pointing at a loaded data asset is a fatal GC verification error.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -378,3 +381,5 @@ bool FMordecai_Recovery_CombatMeleeUsesEquippedWeaponProfiles::RunTest(const FSt
 	TestEqual("Heavy instance did not take the controller's light profiles", HeavyInstance->AttackProfiles.Num(), 0);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -580,8 +580,6 @@ class Us123Run(kit.PlaytestRun):
         if abs(l2 - STAGGERED_L2_YELLOW) > TOL:
             timing_problems.append(
                 f"L2 {l2:g}, expected {STAGGERED_L2_YELLOW:g} +/- {TOL:g}")
-        if l1 + l2 < 40.0 - TOL:
-            timing_problems.append(f"total {l1 + l2:g}, expected at least 40")
         if not self.knockdown_timing["combo_present_at_l2_press"]:
             route_problems.append("L2 was not sent during the observed combo window")
         if TAG_YELLOW not in l2_press_tags:

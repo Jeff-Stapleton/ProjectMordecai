@@ -1,6 +1,9 @@
 // Project Mordecai — Melee Hit Detection Tests (US-003)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiHitDetectionTypes.h"
 #include "Mordecai/Combat/MordecaiHitDetectionSubsystem.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
@@ -580,3 +583,5 @@ bool FMordecaiHitDetection_DebugDrawCVarToggle::RunTest(const FString& Parameter
 	DrawCVar->Set(OriginalValue, ECVF_SetByConsole);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

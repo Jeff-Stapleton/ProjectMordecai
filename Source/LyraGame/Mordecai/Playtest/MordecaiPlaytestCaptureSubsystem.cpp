@@ -25,6 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMordecaiPlaytest, Log, All);
 FMordecaiPlaytestCaptureConfig FMordecaiPlaytestCaptureConfig::FromCommandLine(const TCHAR* CommandLine)
 {
 	FMordecaiPlaytestCaptureConfig Config;
+#if !UE_BUILD_SHIPPING
 	if (!CommandLine)
 	{
 		return Config;
@@ -32,13 +33,11 @@ FMordecaiPlaytestCaptureConfig FMordecaiPlaytestCaptureConfig::FromCommandLine(c
 
 	Config.bPlaytestCapture = FParse::Param(CommandLine, TEXT("PlaytestCapture"));
 	Config.bMarketingFrameCapture = FParse::Param(CommandLine, TEXT("MarketingFrameCapture"));
-#if !UE_BUILD_SHIPPING
 	Config.bMarketingCaptureSession = IsMarketingCaptureRequested(CommandLine);
 	Config.bSuppressDebugPresentation = Config.bMarketingCaptureSession;
 	Config.bFreezeAIUntilMarketingFrames =
 		FParse::Param(
 			CommandLine, TEXT("MordecaiMarketingFreezeAIUntilFrames"));
-#endif
 	Config.bConflictingCaptureModes =
 		Config.bPlaytestCapture && Config.bMarketingFrameCapture;
 	Config.bEnabled =
@@ -64,6 +63,7 @@ FMordecaiPlaytestCaptureConfig FMordecaiPlaytestCaptureConfig::FromCommandLine(c
 	{
 		Config.MarketingFrameDir = FPaths::ProjectSavedDir() / TEXT("Playtests/MarketingFrames");
 	}
+#endif
 	return Config;
 }
 

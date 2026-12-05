@@ -1,6 +1,9 @@
 // Project Mordecai — Camera Tests (Story 1.2)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Camera/LyraCameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -317,3 +320,5 @@ bool FMordecaiRecoveryCamera_DoesNotFadeFloor::RunTest(const FString& Parameters
 		UMordecaiCameraMode_Diorama::IsOcclusionFadeCandidate(InstancedWall));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

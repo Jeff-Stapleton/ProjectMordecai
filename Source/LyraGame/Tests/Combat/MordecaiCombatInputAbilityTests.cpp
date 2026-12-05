@@ -4,6 +4,9 @@
 // These tests drive that path on the real grant (FMordecaiCombatGrantTestEnv) with a pawn avatar attached.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -425,3 +428,5 @@ bool FMordecai_Recovery_CombatSprintComposesWithBlockSpeed::RunTest(const FStrin
 	TestEqual("Walk after block", CMC->MaxWalkSpeed, Walk);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

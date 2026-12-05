@@ -1,6 +1,9 @@
 // Project Mordecai — Character Tests (Story 2.1)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/MordecaiCharacter.h"
 #include "Components/ArrowComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -150,3 +153,5 @@ bool FMordecaiChar_MovementConfigurable::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

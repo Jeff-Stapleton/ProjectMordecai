@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -626,3 +628,5 @@ bool FMordecaiRecovery_FireballRealCast::RunTest(const FString& Parameters)
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

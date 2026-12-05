@@ -10,6 +10,9 @@
 // shoulder_rb_switches_tab of Scripts/playtests/us069_pause_menu.py.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/WidgetTree.h"
 #include "CommonUITypes.h"
 #include "Components/HorizontalBox.h"
@@ -684,3 +687,5 @@ bool FMordecai_Recovery_PauseMenu_ShoulderButtonsCycleTabs::RunTest(const FStrin
 	Env.TeardownWithController();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

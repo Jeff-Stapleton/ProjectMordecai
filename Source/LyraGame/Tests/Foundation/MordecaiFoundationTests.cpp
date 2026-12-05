@@ -1,6 +1,9 @@
 // Project Mordecai — Foundation Tests (Story 1.1)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/MordecaiGameMode.h"
 #include "Mordecai/MordecaiGameState.h"
 #include "Mordecai/MordecaiPlayerState.h"
@@ -115,3 +118,5 @@ bool FMordecaiFoundation_RequiredPlugins::RunTest(const FString& Parameters)
 		UEnhancedInputComponent::StaticClass());
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

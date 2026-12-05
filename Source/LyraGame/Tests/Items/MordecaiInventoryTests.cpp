@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Items/MordecaiInventoryComponent.h"
 #include "Mordecai/Items/MordecaiResourceLedger.h"
 #include "Mordecai/Items/MordecaiItemInstance.h"
@@ -431,3 +433,5 @@ bool FMordecai_Character_HasInventoryAndLedgerComponents::RunTest(const FString&
 	TestTrue("CDO has resource ledger", CDO->GetResourceLedger() != nullptr);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

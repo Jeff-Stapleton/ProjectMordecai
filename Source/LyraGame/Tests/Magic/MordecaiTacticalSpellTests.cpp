@@ -1,6 +1,9 @@
 // Project Mordecai — Tactical Spell Tests (US-023)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Magic/MordecaiGA_Snare.h"
 #include "Mordecai/Magic/MordecaiGA_Enfeeble.h"
 #include "Mordecai/Magic/MordecaiGA_EnchantWeapon.h"
@@ -398,3 +401,5 @@ bool FMordecaiSpell_EnchantWeapon_BuffExpiresAfterDuration::RunTest(const FStrin
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

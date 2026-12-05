@@ -4,6 +4,9 @@
 // TryPickupFocused dispatch.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 
@@ -233,3 +236,5 @@ bool FMordecai_Items_PickupInteraction_TryPickupFocusedExecutesPickup::RunTest(c
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

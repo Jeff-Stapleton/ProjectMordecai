@@ -4,6 +4,9 @@
 // names, hidden-when-unfocused, and the persistent inventory assist hint.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 
@@ -221,3 +224,5 @@ bool FMordecai_UI_PickupPrompt_HiddenWhenNoFocus::RunTest(const FString& Paramet
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

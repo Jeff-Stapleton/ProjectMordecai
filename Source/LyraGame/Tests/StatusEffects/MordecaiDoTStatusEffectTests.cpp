@@ -1,6 +1,9 @@
 // Project Mordecai — DoT & Resource Denial Status Effect Tests (US-014)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagsManager.h"
 #include "GameplayEffect.h"
 #include "AbilitySystemComponent.h"
@@ -546,3 +549,5 @@ bool FMordecaiStatusEffect_Poisoned_BlockedByImmunity::RunTest(const FString& Pa
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

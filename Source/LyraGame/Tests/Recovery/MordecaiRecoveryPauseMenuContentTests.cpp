@@ -1,8 +1,9 @@
 // Project Mordecai — Recovery: pause-menu Character, Skills, and Feats content (US-093).
 
-#if WITH_AUTOMATION_TESTS
-
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 
 #include "AbilitySystemComponent.h"
@@ -587,4 +588,4 @@ bool FMordecai_Recovery_FeatDisplay_BuildsDefaultContent::RunTest(const FString&
 	return true;
 }
 
-#endif // WITH_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS

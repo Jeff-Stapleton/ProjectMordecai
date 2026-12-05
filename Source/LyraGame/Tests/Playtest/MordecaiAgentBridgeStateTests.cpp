@@ -2,6 +2,9 @@
 // Headless tests for the read-only state gatherers, driven by NewObject'd components and actors.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Blueprint/WidgetTree.h"
@@ -1303,3 +1306,5 @@ bool FMordecai_Playtest_AgentBridge_State_PlayerDamagePopsReflectComponent::RunT
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -17,6 +17,9 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Mordecai/UI/MordecaiCombatFeedbackWidget.h"
@@ -823,3 +826,5 @@ bool FMordecai_UI_Foundation_RuntimeFollowups::RunTest(const FString& Parameters
 		FMordecaiUIPrimitiveBuilder::Apply(BuiltPlate, SameCountNameMismatch));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

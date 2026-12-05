@@ -1,6 +1,9 @@
 // Project Mordecai — Input Tests (Story 1.3)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "UObject/SoftObjectPath.h"
 
 // Mordecai.Input.AllInputActionsExist
@@ -75,3 +78,5 @@ bool FMordecaiInput_SprintToggle::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

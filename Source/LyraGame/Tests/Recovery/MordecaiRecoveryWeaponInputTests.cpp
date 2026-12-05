@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/Engine.h"
@@ -501,3 +503,5 @@ bool FMordecai_Recovery_Weapons_ShiftChordIgnoresStaleSprintToggleState::RunTest
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

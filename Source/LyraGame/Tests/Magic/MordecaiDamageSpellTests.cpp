@@ -1,6 +1,9 @@
 // Project Mordecai — Damage Spell Tests (US-020)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
@@ -1212,3 +1215,5 @@ bool FMordecaiSpell_StoneSkin_DamageReductionIsServerAuthoritative::RunTest(cons
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

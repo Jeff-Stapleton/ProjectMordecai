@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
 #include "Character/LyraPawnExtensionComponent.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
@@ -408,3 +410,5 @@ bool FMordecai_Recovery_Weapons_SerializedAssetsHaveGrantedTags::RunTest(const F
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

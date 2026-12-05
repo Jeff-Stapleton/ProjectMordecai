@@ -1,6 +1,9 @@
 // Project Mordecai — US-090 spell-point regeneration and respawn recovery tests
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeScaling.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
@@ -441,3 +444,5 @@ bool FMordecai_Recovery_SpellPoints_ExactSpendBeforeFirstPeriod::RunTest(
 		FMath::IsNearlyEqual(SpellPoints(Env), 7.f, Tolerance));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

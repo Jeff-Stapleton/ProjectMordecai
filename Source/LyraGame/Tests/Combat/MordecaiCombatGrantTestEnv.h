@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Character/LyraPawnData.h"
@@ -154,3 +158,5 @@ namespace MordecaiCombatGrantTest
 		}
 	};
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,9 @@
 // Project Mordecai — Identification Tests (US-033)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagContainer.h"
 #include "Engine/GameInstance.h"
 
@@ -407,3 +410,5 @@ bool FMordecai_Item_GetIdentificationTagReturnsMatchingTag::RunTest(const FStrin
 			== MordecaiGameplayTags::Item_Identification_Unidentified);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

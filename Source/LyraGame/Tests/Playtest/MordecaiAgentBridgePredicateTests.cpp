@@ -2,6 +2,9 @@
 // Headless tests for the condition grammar and its evaluation over state JSON.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Serialization/JsonReader.h"
@@ -316,3 +319,5 @@ bool FMordecai_Playtest_AgentBridge_Predicate_ConditionLengthIsLimited::RunTest(
 }
 
 #undef MORDECAI_BRIDGE_EXPECT
+
+#endif // WITH_DEV_AUTOMATION_TESTS

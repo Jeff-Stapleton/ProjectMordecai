@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -1095,3 +1097,5 @@ bool FMordecai_VW_TileTestMapContract::RunTest(const FString& Parameters)
 	TestTrue(TEXT("tile map floor is segmented around pond holes"), FloorSegmentCount > 1);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

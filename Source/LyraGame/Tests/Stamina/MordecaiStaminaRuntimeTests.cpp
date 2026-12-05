@@ -3,6 +3,9 @@
 // and world/component ticks. They intentionally do not retest UMordecaiStaminaSystem's pure maths.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
@@ -1483,3 +1486,5 @@ bool FMordecai_StaminaRuntime_HUDReadsAuthoritativeTier::RunTest(const FString& 
 		Widget->GetStaminaTier(), EMordecaiStaminaTier::Red);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

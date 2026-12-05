@@ -3,6 +3,9 @@
 // category helpers, and UMordecaiItemLibrary sort/default/tag helpers.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagContainer.h"
 
 #include "Mordecai/Items/MordecaiItemTypes.h"
@@ -331,3 +334,5 @@ bool FMordecai_Item_GetRarityTagReturnsMatchingNativeTag::RunTest(const FString&
 	TestTrue("Red tag",    UMordecaiItemLibrary::GetRarityTag(EMordecaiItemRarity::Red)    == MordecaiGameplayTags::Item_Rarity_Red);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

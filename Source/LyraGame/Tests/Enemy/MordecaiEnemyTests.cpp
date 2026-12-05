@@ -1,6 +1,9 @@
 // Project Mordecai — Enemy Character Tests (US-050)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/AbilitySystem/MordecaiAbilitySystemComponent.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
@@ -430,3 +433,5 @@ bool FMordecai_Enemy_FacingArrow::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

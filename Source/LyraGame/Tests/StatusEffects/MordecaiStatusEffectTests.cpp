@@ -1,6 +1,9 @@
 // Project Mordecai — Status Effect Framework Tests (US-013)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagsManager.h"
 #include "GameplayEffect.h"
 #include "AbilitySystemComponent.h"
@@ -599,3 +602,5 @@ bool FMordecaiStatusEffect_CategoryMappingCorrect::RunTest(const FString& Parame
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

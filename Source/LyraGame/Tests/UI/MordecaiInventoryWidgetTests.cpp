@@ -4,6 +4,9 @@
 // and rebuild-on-delegate behavior.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "ICommonInputModule.h"
@@ -1230,3 +1233,5 @@ bool FMordecai_UI_Inventory_FilterBarDirectionalNavigation::RunTest(const FStrin
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

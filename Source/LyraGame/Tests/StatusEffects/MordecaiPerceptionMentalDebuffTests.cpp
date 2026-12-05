@@ -1,6 +1,9 @@
 // Project Mordecai — Perception & Mental Debuff Tests (US-059)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagsManager.h"
 #include "GameplayEffect.h"
 #include "AbilitySystemComponent.h"
@@ -561,3 +564,5 @@ bool FMordecaiStatusEffect_Cursed_BlockedByImmunity::RunTest(const FString& Para
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

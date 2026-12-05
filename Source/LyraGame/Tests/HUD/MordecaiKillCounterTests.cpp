@@ -1,6 +1,9 @@
 // Project Mordecai — Kill Counter Tests (US-063)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiKillCounterWidget.h"
 
 // ---------------------------------------------------------------------------
@@ -17,3 +20,5 @@ bool FMordecai_UI_KillCounter_FormatKillCount::RunTest(const FString& Parameters
 	TestEqual("99 kills", UMordecaiKillCounterWidget::FormatKillCount(99), FString(TEXT("Kills: 99")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

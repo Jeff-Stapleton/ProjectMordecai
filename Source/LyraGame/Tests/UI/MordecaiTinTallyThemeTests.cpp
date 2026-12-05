@@ -2,6 +2,9 @@
 
 #include "Algo/AllOf.h"
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -1121,3 +1124,5 @@ bool FMordecai_UI_TallyWidget_CountAndClamp::RunTest(const FString& Parameters)
 	TestEqual("SynchronizeProperties clamps Count to Max", Tally->GetCount(), 20);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

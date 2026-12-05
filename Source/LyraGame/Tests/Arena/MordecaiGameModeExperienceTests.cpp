@@ -4,6 +4,9 @@
 // supplies its own default — but only when no higher-priority source already chose one.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/MordecaiGameMode.h"
 
 // Mordecai.GameMode.DefaultExperience.UsedWhenNothingSpecified
@@ -86,3 +89,5 @@ bool FMordecai_GameMode_DefaultExperienceIsArenaExperience::RunTest(const FStrin
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,9 @@
 // Project Mordecai — Attribute Tests (Story 2.2)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "Mordecai/MordecaiPlayerState.h"
 
@@ -123,3 +126,5 @@ bool FMordecaiAttr_ASCInitializesSet::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

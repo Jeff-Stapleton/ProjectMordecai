@@ -1,6 +1,9 @@
 // Project Mordecai — Floating Damage Number Tests (US-065)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 
@@ -263,3 +266,5 @@ bool FMordecai_UI_DamagePop_MaxConcurrentRecycles::RunTest(const FString& Parame
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -3,6 +3,9 @@
 // screenshots; desktop capture is black when the machine is locked or the window is covered.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/Paths.h"
 #include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 
@@ -181,3 +184,5 @@ bool FMordecai_Playtest_CaptureMarketingHelperRespectsCommandLine::RunTest(const
 #endif
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

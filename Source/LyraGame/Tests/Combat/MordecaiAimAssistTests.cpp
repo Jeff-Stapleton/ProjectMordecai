@@ -1,6 +1,9 @@
 // Project Mordecai — Aim Assist System Tests (US-009)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiAimAssistSubsystem.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 
@@ -213,3 +216,5 @@ bool FMordecai_AimAssist_SubtleCorrectionOnly::RunTest(const FString& Parameters
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -2,6 +2,9 @@
 // Verify the full spawn chain is wired: Experience → PawnData → PawnClass → visible character
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Character/LyraPawnData.h"
 #include "Mordecai/MordecaiCharacter.h"
 #include "Components/StaticMeshComponent.h"
@@ -50,3 +53,5 @@ bool FMordecaiPIE_CharacterHasVisibleMesh::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

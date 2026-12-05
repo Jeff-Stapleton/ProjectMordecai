@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/WidgetTree.h"
 #include "CommonInputModeTypes.h"
 #include "Components/CanvasPanel.h"
@@ -231,3 +233,5 @@ bool FMordecai_Recovery_WeaponHUD_HidesBehindModalLayer::RunTest(const FString& 
 	Env.TeardownWithController();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

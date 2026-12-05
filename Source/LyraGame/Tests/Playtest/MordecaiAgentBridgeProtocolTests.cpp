@@ -5,6 +5,9 @@
 // The socket and the input injection are proven at Tier 4, not here.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
@@ -1297,3 +1300,5 @@ bool FMordecai_Playtest_AgentBridge_Experience_NormalizesNames::RunTest(const FS
 	TestEqual("Empty", MordecaiAgentBridge::NormalizeExperienceName(FString()), FString());
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

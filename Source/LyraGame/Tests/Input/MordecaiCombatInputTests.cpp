@@ -3,6 +3,9 @@
 // headless tests below read those mappings and bindings directly and execute the bindings; they need no LocalPlayer.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
 #include "CommonInputTypeEnum.h"
@@ -540,3 +543,5 @@ bool FMordecai_Recovery_InputLyraCrouchBindingRemoved::RunTest(const FString& Pa
 		UMordecaiHeroComponent::RemoveNativeBindingsForTag(nullptr, Config, LyraGameplayTags::InputTag_Crouch, Bystander), 0);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

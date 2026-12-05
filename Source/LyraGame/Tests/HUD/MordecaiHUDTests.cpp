@@ -1,6 +1,9 @@
 // Project Mordecai — Combat HUD Widget Tests (US-052)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiHealthBarWidget.h"
 #include "Mordecai/UI/MordecaiStaminaBarWidget.h"
 #include "Mordecai/UI/MordecaiPostureBarWidget.h"
@@ -175,3 +178,5 @@ bool FMordecai_HUD_PosturePercentZeroMaxPosture::RunTest(const FString& Paramete
 	TestEqual("50/0 = 0.0 (safe div-by-zero)", UMordecaiPostureBarWidget::CalcPosturePercent(50.f, 0.f), 0.0f);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS
