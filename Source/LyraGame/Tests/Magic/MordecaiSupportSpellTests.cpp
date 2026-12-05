@@ -6,6 +6,8 @@
 
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffectExtension.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "Mordecai/Magic/MordecaiGA_Bless.h"
 #include "Mordecai/Magic/MordecaiGA_Restoration.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
@@ -961,13 +963,119 @@ bool FMordecaiSpell_Restoration_WorksNormallyAfterRespawn::RunTest(const FString
 		TestTrue("enemy Health restored to MaxHealth on ResetForArena",
 			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), EnemyMaxHP, 0.01f));
 
+		// Damage reset enemy and advance a tick window without recasting: pre-death HoT must not resume.
 		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+		Env.TickFrames(25);
+		TestTrue("no zombie ticks from pre-death Restoration after ResetForArena",
+			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 50.f, 0.01f));
+
 		EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 		TestTrue("Restoration applies again after ResetForArena", CastRestorationOnASC(Env, EnemyASC, SpellData));
 		Env.TickFrames(21);
 		TestTrue("post-ResetForArena Restoration tick healed enemy 50 -> 58",
 			FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
 	}
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 17. Mordecai.Spell.Restoration.StopsHealingAfterConcurrentCastAndGC (Issue #220)
+// Verifies unique transient HoT GEs keep UTargetTagRequirementsGameplayEffectComponent
+// rooted across refresh, concurrent casters, and GC so death still removes Restoration
+// and single-stack refresh does not double-tick.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC,
+	"Mordecai.Spell.Restoration.StopsHealingAfterConcurrentCastAndGC",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 300.f, 100.f), {});
+	UAbilitySystemComponent* EnemyASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	if (!TestNotNull("enemy ASC available for concurrent cast check", EnemyASC))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	TStrongObjectPtr<UMordecaiSpellDataAsset> SpellData(CreateLiveRestorationData());
+	SpellData->CooldownDuration = 0.f; // Allow immediate refresh while active to test single-stack replace
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+	EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+
+	const FGameplayTagContainer RestorationTagContainer(MordecaiGameplayTags::Status_Restoration);
+
+	// Player casts Restoration, waits past Recovery (0.2s), then refreshes it while still active.
+	if (!TestTrue("player initial Restoration applied", CastRestorationOnASC(Env, PlayerASC, SpellData.Get())))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+	TestEqual("1 active Restoration effect after initial cast",
+		PlayerASC->GetActiveEffectsWithAllTags(RestorationTagContainer).Num(), 1);
+
+	Env.TickFrames(6); // 0.30s: past 0.2s Recovery, before first 1.0s tick
+	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+	FGameplayAbilitySpec RefreshSpec(UMordecaiGA_Restoration::StaticClass(), 1, INDEX_NONE, SpellData.Get());
+	const FGameplayAbilitySpecHandle RefreshHandle = PlayerASC->GiveAbility(RefreshSpec);
+	if (!TestTrue("player refresh Restoration activated",
+		RefreshHandle.IsValid() && PlayerASC->TryActivateAbility(RefreshHandle)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+	Env.TickFrames(14); // 0.70s: completes Windup (0.2s) + Cast (0.4s) so OnSpellCast runs
+	TestTrue("player still has Status_Restoration after refresh",
+		PlayerASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration));
+	TestEqual("still exactly 1 active Restoration effect after refresh (single-stack)",
+		PlayerASC->GetActiveEffectsWithAllTags(RestorationTagContainer).Num(), 1);
+
+	// Second actor concurrently casts Restoration while player's refreshed Restoration is active.
+	if (!TestTrue("enemy concurrent Restoration applied", CastRestorationOnASC(Env, EnemyASC, SpellData.Get())))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	// Trigger GC: each active HoT GE must keep its own TagRequirements component rooted.
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	// Advance one tick (~1.05s): player must heal by exactly 1 stack (+8: 50 -> 58), not 2 stacks (+16).
+	Env.TickFrames(21);
+	TestTrue("refreshed Restoration stays single-stack (50 -> 58, not 66)",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+	TestTrue("concurrent enemy Restoration healed 50 -> 58",
+		FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 58.f, 0.01f));
+
+	// Kill player after GC: Restoration must still be removed immediately and stop healing.
+	Env.ApplyPlayerHealthDelta(-1000.f);
+	TestTrue("player entered dead state after GC", Env.Player->IsDead());
+	TestFalse("player Restoration cleared on death after concurrent cast and GC",
+		Env.PlayerHas(MordecaiGameplayTags::Status_Restoration));
+	TestTrue("enemy Restoration remains active after player dies",
+		EnemyASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration));
+
+	Env.TickFrames(90); // ~4.5s: clears remaining duration on both actors
+	TestTrue("player Health stays 0 after death post-GC",
+		FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()), 0.f, 0.01f));
+	TestTrue("enemy Restoration continued healing normally (58 -> 90)",
+		FMath::IsNearlyEqual(EnemyASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 90.f, 0.01f));
+	TestFalse("enemy Restoration expired cleanly after full duration",
+		EnemyASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration));
 
 	Env.TeardownDefender();
 	return true;
