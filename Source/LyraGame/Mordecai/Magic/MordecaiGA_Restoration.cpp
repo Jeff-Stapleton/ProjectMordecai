@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_Restoration::UMordecaiGA_Restoration(const FObjectInitializer& Objec
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Restoration);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -87,8 +90,10 @@ void UMordecaiGA_Restoration::OnSpellCast()
 		return;
 	}
 
-	// AC-022.4/AC-022.5: Create periodic duration GE for HoT
-	UGameplayEffect* HoTGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiRestoration"));
+	// AC-022.4/AC-022.5: Create periodic duration GE for HoT with a unique transient name
+	// so concurrent casters or refreshes never reconstruct a shared UGameplayEffect in place
+	// and orphan its UTargetTagRequirementsGameplayEffectComponent from GC.
+	UGameplayEffect* HoTGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	HoTGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	HoTGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -117,6 +122,23 @@ void UMordecaiGA_Restoration::OnSpellCast()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Restoration);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	// Stop and remove Restoration HoT on death so periodic ticks cannot heal a dead target
+	// or resume from a prior life after respawn.
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		HoTGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
+
+	// AC-022.6: Replace any existing Restoration HoT on this ASC before applying the refreshed
+	// instance so single-stack refresh/recalculate is preserved with unique GE instances.
+	if (!ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead))
+	{
+		FGameplayTagContainer RestorationTags;
+		RestorationTags.AddTag(MordecaiGameplayTags::Status_Restoration);
+		ASC->RemoveActiveEffectsWithGrantedTags(RestorationTags);
+	}
 
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
