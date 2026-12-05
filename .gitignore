@@ -112,3 +112,6 @@ __pycache__/
 
 # Personal Claude Code settings (permission allowlist)
 .claude/settings.local.json
+
+# Local marketing capture staging output (archived in agent evidence bundles, never committed)
+marketing/

@@ -44,7 +44,6 @@
 #include "LoadingScreenManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
-#include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/UObjectIterator.h"
 #include "UnrealClient.h"
