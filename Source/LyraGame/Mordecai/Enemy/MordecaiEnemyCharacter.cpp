@@ -9,6 +9,7 @@
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
 #include "Mordecai/Combat/MordecaiHitDetectionSubsystem.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/MordecaiGameMode.h"
 #include "Mordecai/Enemy/MordecaiEnemyAIController.h"
@@ -23,33 +24,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "GameplayEffectExtension.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiEnemyCharacter)
 
 DEFINE_LOG_CATEGORY(LogMordecaiEnemy);
-
-namespace
-{
-#if UE_BUILD_SHIPPING
-	constexpr bool bEnemyMarketingCaptureSupported = false;
-#else
-	constexpr bool bEnemyMarketingCaptureSupported = true;
-#endif
-	static_assert(!UE_BUILD_SHIPPING || !bEnemyMarketingCaptureSupported,
-		"Shipping must not honor Mordecai marketing capture flags");
-
-	bool IsEnemyMarketingCaptureRequested()
-	{
-#if UE_BUILD_SHIPPING
-		return false;
-#else
-		return FParse::Param(
-			FCommandLine::Get(), TEXT("MordecaiMarketingCapture"));
-#endif
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Constructor
@@ -84,7 +62,8 @@ AMordecaiEnemyCharacter::AMordecaiEnemyCharacter(const FObjectInitializer& Objec
 	FacingArrowComponent->ArrowColor = FColor::Green;
 	FacingArrowComponent->ArrowSize = 1.5f;
 	FacingArrowComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
-	FacingArrowComponent->SetHiddenInGame(IsEnemyMarketingCaptureRequested());
+	FacingArrowComponent->SetHiddenInGame(
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested());
 	FacingArrowComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FacingArrowComponent->SetGenerateOverlapEvents(false);
 	FacingArrowComponent->SetCanEverAffectNavigation(false);

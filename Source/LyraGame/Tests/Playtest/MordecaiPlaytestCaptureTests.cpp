@@ -154,3 +154,30 @@ bool FMordecai_Playtest_CaptureRejectsCombinedModes::RunTest(const FString& Para
 	TestFalse("Combined capture modes are refused", Config.bEnabled);
 	return true;
 }
+
+// Mordecai.Playtest.Capture.MarketingHelperRespectsCommandLine (issue #208)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_CaptureMarketingHelperRespectsCommandLine,
+	"Mordecai.Playtest.Capture.MarketingHelperRespectsCommandLine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_CaptureMarketingHelperRespectsCommandLine::RunTest(const FString& Parameters)
+{
+	TestFalse("Null command line does not request marketing capture",
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested(nullptr));
+	TestFalse("Normal launch does not request marketing capture",
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested(
+			TEXT("/MordecaiCore/Game/Maps/DevTestMap -windowed -log")));
+	TestFalse("Prefix-mismatched flag does not request marketing capture",
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested(
+			TEXT("-MordecaiMarketingCaptureExtra")));
+#if UE_BUILD_SHIPPING
+	TestFalse("Shipping builds never honor -MordecaiMarketingCapture",
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested(
+			TEXT("-MordecaiMarketingCapture")));
+#else
+	TestTrue("Non-Shipping builds honor -MordecaiMarketingCapture",
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested(
+			TEXT("-MordecaiMarketingCapture")));
+#endif
+	return true;
+}

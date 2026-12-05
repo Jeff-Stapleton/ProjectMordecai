@@ -33,8 +33,7 @@ FMordecaiPlaytestCaptureConfig FMordecaiPlaytestCaptureConfig::FromCommandLine(c
 	Config.bPlaytestCapture = FParse::Param(CommandLine, TEXT("PlaytestCapture"));
 	Config.bMarketingFrameCapture = FParse::Param(CommandLine, TEXT("MarketingFrameCapture"));
 #if !UE_BUILD_SHIPPING
-	Config.bMarketingCaptureSession =
-		FParse::Param(CommandLine, TEXT("MordecaiMarketingCapture"));
+	Config.bMarketingCaptureSession = IsMarketingCaptureRequested(CommandLine);
 	Config.bSuppressDebugPresentation = Config.bMarketingCaptureSession;
 	Config.bFreezeAIUntilMarketingFrames =
 		FParse::Param(
