@@ -424,6 +424,61 @@ class TestDiscovery(StoryCase):
         self.assertEqual([s.name for s in chosen], ["us079_inventory.py"])
         self.assertEqual(chosen[0].suffix, "us079")
 
+    def test_discovers_issue_scripts_in_sorted_order(self):
+        self.stub("us902_two.py", "US-902", suffix="us902")
+        self.stub("us901_one.py", "US-901", suffix="us901")
+        self.stub("issue206_stoneskin.py", "ISSUE-206", suffix="issue206_ss")
+        self.stub("issue092_debug.py", "ISSUE-92", suffix="issue092")
+        self.stub("issue206_heal.py", "ISSUE-206", suffix="issue206_heal")
+        with open(os.path.join(self.pdir, "helper.py"), "w", encoding="utf-8") as f:
+            f.write("raise RuntimeError('not a playtest script')\n")
+        scripts, errors = ps.discover(self.pdir)
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [s.name for s in scripts],
+            [
+                "us901_one.py",
+                "us902_two.py",
+                "issue092_debug.py",
+                "issue206_heal.py",
+                "issue206_stoneskin.py",
+            ],
+        )
+
+    def test_real_issue_scripts_are_discovered_in_sorted_order(self):
+        scripts, errors = ps.discover()
+        self.assertEqual(errors, [])
+        names = [s.name for s in scripts]
+        for expected in (
+            "issue092_melee_debug_draw.py",
+            "issue206_restoration_heal_pop.py",
+            "issue206_stoneskin_reduction.py",
+        ):
+            self.assertIn(expected, names)
+        us_indices = [i for i, n in enumerate(names) if n.startswith("us")]
+        issue_indices = [i for i, n in enumerate(names) if n.startswith("issue")]
+        self.assertTrue(us_indices and issue_indices)
+        self.assertLess(max(us_indices), min(issue_indices))
+        self.assertEqual(
+            [n for n in names if n.startswith("issue")],
+            [
+                "issue092_melee_debug_draw.py",
+                "issue206_restoration_heal_pop.py",
+                "issue206_stoneskin_reduction.py",
+            ],
+        )
+
+    def test_sweep_runs_discovered_issue_scripts(self):
+        self.stub("us901_one.py", "US-901", suffix="us901",
+                  behavior={"exit": 0, "report": t4_report("US-901", 0)})
+        self.stub("issue206_one.py", "ISSUE-206", suffix="issue206",
+                  behavior={"exit": 0, "report": t4_report("ISSUE-206", 0)})
+        code, out = self.main("--all")
+        self.assertEqual(code, 0, out)
+        _, summary, _ = self.summary("sweep")
+        ran = [os.path.basename(r["script"]) for r in summary["tier4"]]
+        self.assertEqual(ran, ["us901_one.py", "issue206_one.py"])
+
     def test_no_script_is_infra(self):
         code, out = self.main("US-950")
         self.assertEqual(code, ps.EXIT_INFRA)

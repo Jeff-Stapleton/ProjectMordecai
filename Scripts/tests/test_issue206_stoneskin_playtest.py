@@ -25,10 +25,24 @@ spec.loader.exec_module(ss)
 class StoneSkinWorld(CombatWorld):
     """CombatWorld extended with Stone Skin (R) flat damage reduction and damage_pops."""
 
-    def __init__(self, *, stoneskin_reduction=5.0, stoneskin_duration_s=10.0, **kwargs):
+    def __init__(
+        self,
+        *,
+        stoneskin_reduction=5.0,
+        stoneskin_duration_s=10.0,
+        emit_control_pop=True,
+        control_pop_override=None,
+        emit_stoneskin_pop=True,
+        stoneskin_pop_override=None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self.stoneskin_reduction = stoneskin_reduction
         self.stoneskin_duration_s = stoneskin_duration_s
+        self.emit_control_pop = emit_control_pop
+        self.control_pop_override = control_pop_override
+        self.emit_stoneskin_pop = emit_stoneskin_pop
+        self.stoneskin_pop_override = stoneskin_pop_override
         self._pops = []
 
     def _on_key_pressed(self, key):
@@ -49,14 +63,18 @@ class StoneSkinWorld(CombatWorld):
         reduction = self.stoneskin_reduction if has_ss else 0.0
         actual = max(0.0, raw_damage - reduction)
         self.health = max(0.0, self.health - actual)
-        self._pops.append({
-            "amount": round(actual),
-            "is_healing": False,
-            "is_critical": False,
-            "damage_type": "Mordecai.Damage.Physical.Slash",
-            "world_location": [self.pos[0], self.pos[1], 92.0],
-            "spawn_world_time": self.world_time,
-        })
+        should_emit = self.emit_stoneskin_pop if has_ss else self.emit_control_pop
+        if should_emit:
+            override = self.stoneskin_pop_override if has_ss else self.control_pop_override
+            pop_amount = round(actual) if override is None else override
+            self._pops.append({
+                "amount": pop_amount,
+                "is_healing": False,
+                "is_critical": False,
+                "damage_type": "Mordecai.Damage.Physical.Slash",
+                "world_location": [self.pos[0], self.pos[1], 92.0],
+                "spawn_world_time": self.world_time,
+            })
         if self.health <= 0.0:
             self.is_dead = True
 
@@ -78,12 +96,25 @@ class TestIssue206StoneSkinDeclarations(unittest.TestCase):
 
 
 class TestIssue206StoneSkinAgainstFake(unittest.TestCase):
-    def _run(self, *, stoneskin_reduction, stoneskin_duration_s=10.0):
+    def _run(
+        self,
+        *,
+        stoneskin_reduction,
+        stoneskin_duration_s=10.0,
+        emit_control_pop=True,
+        control_pop_override=None,
+        emit_stoneskin_pop=True,
+        stoneskin_pop_override=None,
+    ):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         world = StoneSkinWorld(
             stoneskin_reduction=stoneskin_reduction,
             stoneskin_duration_s=stoneskin_duration_s,
+            emit_control_pop=emit_control_pop,
+            control_pop_override=control_pop_override,
+            emit_stoneskin_pop=emit_stoneskin_pop,
+            stoneskin_pop_override=stoneskin_pop_override,
             windup_s=0.05,
             attack_s=0.15,
             cooldown_s=0.2,
@@ -123,6 +154,26 @@ class TestIssue206StoneSkinAgainstFake(unittest.TestCase):
         self.assertEqual(code, 1, report)
         by_name = {c["name"]: c["status"] for c in report["checks"]}
         self.assertEqual(by_name["control_hit_without_stoneskin"], "PASS")
+        self.assertEqual(by_name["stoneskin_hit_reduced"], "FAIL")
+
+    def test_fails_when_control_hit_has_no_damage_pop(self):
+        code, report = self._run(stoneskin_reduction=5.0, emit_control_pop=False)
+        self.assertEqual(code, 1, report)
+        by_name = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(by_name["control_hit_without_stoneskin"], "FAIL")
+
+    def test_fails_when_control_hit_pop_amount_mismatches(self):
+        code, report = self._run(stoneskin_reduction=5.0, control_pop_override=10)
+        self.assertEqual(code, 1, report)
+        by_name = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(by_name["control_hit_without_stoneskin"], "FAIL")
+
+    def test_fails_when_stoneskin_hit_has_no_damage_pop(self):
+        code, report = self._run(stoneskin_reduction=5.0, emit_stoneskin_pop=False)
+        self.assertEqual(code, 1, report)
+        by_name = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(by_name["control_hit_without_stoneskin"], "PASS")
+        self.assertEqual(by_name["cast_stoneskin"], "PASS")
         self.assertEqual(by_name["stoneskin_hit_reduced"], "FAIL")
 
 

@@ -592,4 +592,112 @@ bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopWithoutAuthority::RunT
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// 12. Mordecai.Spell.Restoration.HealingPopUsesPawnLocationInsteadOfPlayerStateFallback (Issue #211)
+// Verifies when Data.Target.GetAvatarActor() is null (or is the PlayerState),
+// the heal pop uses the PlayerState's pawn location instead of the PlayerState
+// location, and emits no pop if the PlayerState has no pawn.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_HealingPopUsesPawnLocationInsteadOfPlayerStateFallback,
+	"Mordecai.Spell.Restoration.HealingPopUsesPawnLocationInsteadOfPlayerStateFallback",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_HealingPopUsesPawnLocationInsteadOfPlayerStateFallback::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	const FVector PawnLocation(500.f, 600.f, 100.f);
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(PawnLocation)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	Env.Pops->PopScatterRadius = 0.f;
+	Env.PlayerState->SetActorLocation(FVector::ZeroVector);
+	Env.Player->SetPlayerState(Env.PlayerState);
+	TestEqual("PlayerState pawn points to Player", Env.PlayerState->GetPawn(), static_cast<APawn*>(Env.Player));
+
+	UAbilitySystemComponent* ASC = Env.PlayerState->GetLyraAbilitySystemComponent();
+	// Clear AvatarActor so PostGameplayEffectExecute hits the owner-fallback path.
+	ASC->InitAbilityActorInfo(Env.PlayerState, nullptr);
+	TestNull("ASC avatar actor is null", ASC->GetAvatarActor());
+
+	auto ApplyDirectHeal = [ASC](float Amount)
+	{
+		UGameplayEffect* HealGE = NewObject<UGameplayEffect>(GetTransientPackage());
+		HealGE->DurationPolicy = EGameplayEffectDurationType::Instant;
+		FGameplayModifierInfo& Mod = HealGE->Modifiers.AddDefaulted_GetRef();
+		Mod.Attribute = UMordecaiAttributeSet::GetHealthAttribute();
+		Mod.ModifierOp = EGameplayModOp::Additive;
+		Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Amount));
+		FGameplayEffectSpec Spec(HealGE, ASC->MakeEffectContext(), 1.0f);
+		ASC->ApplyGameplayEffectSpecToSelf(Spec);
+	};
+
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	ApplyDirectHeal(10.f);
+	TestTrue("Health increased 50 -> 60",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 60.f, 0.01f));
+
+	TestEqual("1 healing pop broadcast via PlayerState->GetPawn() fallback", Env.PopCount(), 1);
+	if (Env.PopCount() >= 1)
+	{
+		const FMordecaiDamagePopEntry& Pop = Env.Pops->GetActivePops()[0];
+		TestTrue("pop marked as healing", Pop.bIsHealing);
+		TestEqual("pop reports 10 HP healed", Pop.DamageAmount, 10);
+		TestTrue("pop placed at pawn location, not PlayerState origin",
+			FVector::Dist(Pop.WorldLocation, PawnLocation) < 1.f);
+	}
+
+	// If the PlayerState has no pawn and AvatarActor is null, do not emit a pop at PlayerState origin.
+	Env.Player->SetPlayerState(nullptr);
+	TestNull("PlayerState has no pawn after detach", Env.PlayerState->GetPawn());
+	ApplyDirectHeal(10.f);
+	TestTrue("Health increased 60 -> 70 with no pawn",
+		FMath::IsNearlyEqual(ASC->GetNumericAttribute(UMordecaiAttributeSet::GetHealthAttribute()), 70.f, 0.01f));
+	TestEqual("no healing pop emitted when PlayerState has no pawn", Env.PopCount(), 1);
+
+	Env.TeardownDefender();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 13. Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopOnDeadTarget (Issue #211)
+// Verifies a dead target (State_Dead tag or 0 HP prior to heal) emits no heal pop.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopOnDeadTarget,
+	"Mordecai.Spell.Restoration.DoesNotBroadcastHealingPopOnDeadTarget",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopOnDeadTarget::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	if (!TestTrue("defense test env initialized", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		Env.TeardownDefender();
+		return true;
+	}
+
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+
+	// Case 1: target has Mordecai.State.Dead tag -> no heal pop.
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
+	ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_Dead);
+	Env.ApplyPlayerHealthDelta(+10.f);
+	TestEqual("no healing pop while State_Dead tag is present", Env.PopCount(), 0);
+
+	// Case 2: target is at 0 HP (dead health) -> no heal pop even without tag.
+	ASC->RemoveLooseGameplayTag(MordecaiGameplayTags::State_Dead);
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 0.f);
+	Env.ApplyPlayerHealthDelta(+10.f);
+	TestEqual("no healing pop when target started at 0 HP", Env.PopCount(), 0);
+
+	Env.TeardownDefender();
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
