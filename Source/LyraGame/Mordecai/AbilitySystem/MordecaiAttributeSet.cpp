@@ -2,9 +2,12 @@
 
 #include "MordecaiAttributeSet.h"
 #include "MordecaiAttributeScaling.h"
+#include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerState.h"
 #include "GameplayEffectExtension.h"
 #include "Net/UnrealNetwork.h"
 
@@ -285,15 +288,18 @@ bool UMordecaiAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackD
 		if (Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
 			&& Data.EvaluatedData.Magnitude < 0.0f)
 		{
-			AActor* OwningActor = GetOwningActor();
-			if (!OwningActor || !OwningActor->HasAuthority())
+			AActor* OwningActor = Cast<AActor>(GetOuter());
+			if (OwningActor && !OwningActor->HasAuthority())
 			{
 				return false;
 			}
 
-			const float RawDamage = -Data.EvaluatedData.Magnitude;
-			const float ReducedDamage = ApplyFlatDamageReduction(RawDamage, GetDamageReduction());
-			Data.EvaluatedData.Magnitude = -ReducedDamage;
+			if (OwningActor)
+			{
+				const float RawDamage = -Data.EvaluatedData.Magnitude;
+				const float ReducedDamage = ApplyFlatDamageReduction(RawDamage, GetDamageReduction());
+				Data.EvaluatedData.Magnitude = -ReducedDamage;
+			}
 		}
 	}
 
@@ -308,8 +314,14 @@ void UMordecaiAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 		&& Data.EvaluatedData.ModifierOp == EGameplayModOp::Additive
 		&& Data.EvaluatedData.Magnitude > 0.0f)
 	{
-		AActor* OwningActor = GetOwningActor();
+		AActor* OwningActor = Cast<AActor>(GetOuter());
 		if (!OwningActor || !OwningActor->HasAuthority())
+		{
+			return;
+		}
+
+		if (Data.Target.HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead)
+			|| HealthBeforeGameplayEffectExecute <= 0.0f)
 		{
 			return;
 		}
@@ -318,10 +330,30 @@ void UMordecaiAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 		const int32 DisplayHeal = FMath::RoundToInt32(ActualHeal);
 		if (DisplayHeal > 0)
 		{
-			AActor* AvatarActor = Data.Target.GetAvatarActor();
-			AActor* PopActor = AvatarActor ? AvatarActor : OwningActor;
-			const UWorld* World = PopActor ? PopActor->GetWorld() : GetWorld();
-			const FVector PopLocation = PopActor ? PopActor->GetActorLocation() : FVector::ZeroVector;
+			AActor* PopActor = Data.Target.GetAvatarActor();
+			if (APlayerState* AvatarAsPlayerState = Cast<APlayerState>(PopActor))
+			{
+				PopActor = AvatarAsPlayerState->GetPawn();
+			}
+			else if (!PopActor)
+			{
+				if (APlayerState* OwnerAsPlayerState = Cast<APlayerState>(OwningActor))
+				{
+					PopActor = OwnerAsPlayerState->GetPawn();
+				}
+				else
+				{
+					PopActor = OwningActor;
+				}
+			}
+
+			if (!PopActor)
+			{
+				return;
+			}
+
+			const UWorld* World = PopActor->GetWorld() ? PopActor->GetWorld() : GetWorld();
+			const FVector PopLocation = PopActor->GetActorLocation();
 			UMordecaiDamagePopComponent::BroadcastHealingPop(World, DisplayHeal, PopLocation);
 		}
 	}
