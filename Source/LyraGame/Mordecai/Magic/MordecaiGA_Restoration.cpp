@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_Restoration::UMordecaiGA_Restoration(const FObjectInitializer& Objec
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Restoration);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -117,6 +120,14 @@ void UMordecaiGA_Restoration::OnSpellCast()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Restoration);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	// Stop and remove Restoration HoT on death so periodic ticks cannot heal a dead target
+	// or resume from a prior life after respawn.
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		HoTGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
