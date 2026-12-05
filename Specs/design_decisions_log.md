@@ -681,6 +681,11 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
   - Projectile splash re-application in
     `Source/LyraGame/Mordecai/Combat/MordecaiProjectile.cpp:590-596`
     (AoE hit loop calling `ApplyDamageToTarget`, stacking with direct impact).
+- Damage-over-time ticks are separate instances too, so Stone Skin's flat 5
+  (floored at 0) cancels Burning's 3-per-tick
+  (`Source/LyraGame/Mordecai/StatusEffects/Effects/MordecaiGE_Burning.cpp:24`)
+  entirely while it is active. This is consistent with the 2026-12-04 owner rule
+  that Stone Skin covers every kind of incoming health damage.
 - Changing reduction semantics to per-attack would be speculative today; revisit
   this decision if enemies gain multi-instance attacks.
 - Documented by automation test
