@@ -2,9 +2,10 @@
 """Story Playtest Runner -- a story's Tier 3 boot + Tier 4 real-input playtest, one summary
 
 The contract is Specs/story_playtests_v1.md sections 3, 4 and 6.  A story id maps to its Tier 4
-script(s) (Scripts/playtests/us*.py: every script whose Run.STORY is the story -- a story may own
-several, e.g. one per test map (DevTestMap, MovementTestMap, CombatTestMap) -- else the script(s)
-whose Run.COVERS contains it).  One run = the STALE gate once, one Tier 3 boot playtest
+script(s) (Scripts/playtests/us*.py and Scripts/playtests/issue*.py: every script whose Run.STORY
+is the story -- a story may own several, e.g. one per test map (DevTestMap, MovementTestMap,
+CombatTestMap) -- else the script(s) whose Run.COVERS contains it; issue*.py scripts run only via
+--all/--list or standalone, because normalize_story accepts US ids only).  One run = the STALE gate once, one Tier 3 boot playtest
 (Scripts/playtest_boot.py) per launch path (map) of the story's scripts, then each Tier 4 script,
 all on the same package, each in a subprocess with a timeout and its own run dir.  The summary
 gives per-AC acceptance for the story (from the Tier 4 reports' acs; when several scripts prove
@@ -393,10 +394,16 @@ class Script:
 
 
 def discover(playtests_dir=None):
-    """(scripts sorted by story, [(path, error)]) for every Scripts/playtests/us*.py."""
+    """(scripts sorted by story, [(path, error)]) for Scripts/playtests/us*.py and issue*.py."""
     playtests_dir = playtests_dir or PLAYTEST_SCRIPTS_DIR
     scripts, errors = [], []
-    for path in sorted(glob.glob(os.path.join(glob.escape(playtests_dir), "us*.py"))):
+    escaped = glob.escape(playtests_dir)
+    paths = sorted({
+        p
+        for pat in ("us*.py", "issue*.py")
+        for p in glob.glob(os.path.join(escaped, pat))
+    })
+    for path in paths:
         try:
             with kit_quiet():
                 scripts.append(Script(path, load_run_class(path)))
@@ -404,7 +411,8 @@ def discover(playtests_dir=None):
             if isinstance(e, KeyboardInterrupt):
                 raise
             errors.append((path, f"{type(e).__name__}: {e}"))
-    scripts.sort(key=lambda s: (story_number(s.story), s.name))
+    scripts.sort(key=lambda s: (0 if str(s.story).upper().startswith("US-") else 1,
+                                story_number(s.story), s.name))
     return scripts, errors
 
 
@@ -1373,7 +1381,7 @@ def newest_run(saved_dir, suffix):
 def list_stories(args, scripts, import_errors):
     stories = all_story_files(args.test_stories_dir)
     saved = os.path.abspath(args.test_saved_dir or SAVED_DIR)
-    say("Tier 4 story playtests (Scripts/playtests/us*.py):")
+    say("Tier 4 story playtests (Scripts/playtests/us*.py, issue*.py):")
     if not scripts:
         say("  (none)")
     for s in scripts:
@@ -1495,9 +1503,10 @@ def main(argv=None):
     story = args.story
     chosen = scripts_for(story, scripts)
     if not chosen:
-        log(f"ERROR: {story} has no Tier 4 playtest script (no Scripts/playtests/us*.py has "
-            f"STORY = {story!r} or COVERS it).  A story with no input-driven AC needs none: run "
-            "py Scripts/playtest_boot.py alone.")
+        log(f"ERROR: {story} has no Tier 4 playtest script (no Scripts/playtests/us*.py or "
+            f"issue*.py has STORY = {story!r} or COVERS it; issue scripts run only via "
+            "--all/--list or standalone, since normalize_story accepts US ids only).  A story "
+            "with no input-driven AC needs none: run py Scripts/playtest_boot.py alone.")
         return EXIT_INFRA
     if args.plan:
         if _LOG_STREAM is None:

@@ -100,7 +100,7 @@ public:
 	/** Recalculate all derived stats from current primary attribute values. */
 	void RecalculateDerivedStats();
 
-	/** Apply flat incoming damage reduction (Stone Skin, Jeff decision 2026-12-04), floored at 0. */
+	/** Apply flat incoming damage reduction, floored at 0. */
 	static float ApplyFlatDamageReduction(float RawDamage, float FlatDamageReduction);
 	static float ApplyFlatDamageReduction(const UAbilitySystemComponent* TargetASC, float RawDamage);
 

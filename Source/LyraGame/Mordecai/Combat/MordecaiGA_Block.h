@@ -143,6 +143,9 @@ protected:
 	// --- Guard Break ---
 	void TriggerGuardBreak();
 
+	// --- Chip Damage ---
+	void ApplyBlockChipDamage(UAbilitySystemComponent* OwnerASC, UAbilitySystemComponent* AttackerASC, float FinalDamage);
+
 	// --- State ---
 	EMordecaiBlockPhase CurrentBlockPhase = EMordecaiBlockPhase::None;
 	bool bPerfectBlockWindowActive = false;

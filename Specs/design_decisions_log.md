@@ -664,3 +664,30 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Server-authoritative (damage is server-only since US-123); applied centrally
   in `UMordecaiAttributeSet::PreGameplayEffectExecute`.
 - Source: Jeff decision 2026-12-04, flat 5 per hit (issue #206).
+
+---
+
+## 2026-12-04 — Stone Skin flat 5 cut remains per damage instance (issue #211)
+
+- Stone Skin's flat 5 damage reduction stays **per damage instance** (current
+  `UMordecaiAttributeSet::PreGameplayEffectExecute` behavior, floored at 0 per
+  instance), with no gameplay change.
+- Rationale: no attack that hits a Stone Skin player today produces two damage
+  instances — both current multi-instance paths are player-sourced only:
+  - Enchant Weapon bonus fire GE in
+    `Source/LyraGame/Mordecai/Combat/MordecaiGA_MeleeAttack.cpp:796` and
+    `Source/LyraGame/Mordecai/Combat/MordecaiGA_MeleeAttack.cpp:846-862`
+    (`ApplyEnchantWeaponBonusDamage` applying `GE_MordecaiEnchantWeaponFireDamage`).
+  - Projectile splash re-application in
+    `Source/LyraGame/Mordecai/Combat/MordecaiProjectile.cpp:590-596`
+    (AoE hit loop calling `ApplyDamageToTarget`, stacking with direct impact).
+- Damage-over-time ticks are separate instances too, so Stone Skin's flat 5
+  (floored at 0) cancels Burning's 3-per-tick
+  (`Source/LyraGame/Mordecai/StatusEffects/Effects/MordecaiGE_Burning.cpp:24`)
+  entirely while it is active. This is consistent with the 2026-12-04 owner rule
+  that Stone Skin covers every kind of incoming health damage.
+- Changing reduction semantics to per-attack would be speculative today; revisit
+  this decision if enemies gain multi-instance attacks.
+- Documented by automation test
+  `Mordecai.Spell.StoneSkin.ReducesEachDamageInstanceSeparately`.
+- Source: PM design call for Jeff (issue #211, 2026-12-04).
