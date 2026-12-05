@@ -4,6 +4,9 @@
 // raised through their input tags, and Blink is cast. The tests read Health, Stamina and Posture, not just tags.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
@@ -953,3 +956,5 @@ bool FMordecai_DefenseArc_ParryBehindDoesNotSucceed::RunTest(const FString& Para
 		Parry->GetCurrentParryPhase() == EMordecaiParryPhase::Active);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

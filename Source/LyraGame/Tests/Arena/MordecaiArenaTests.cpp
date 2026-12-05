@@ -1,6 +1,9 @@
 // Project Mordecai — Arena/Death/Respawn Tests (US-053)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/MordecaiCharacter.h"
 #include "Mordecai/MordecaiGameMode.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
@@ -317,3 +320,5 @@ bool FMordecai_Arena_RespawnDelayIsConfigurable::RunTest(const FString& Paramete
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

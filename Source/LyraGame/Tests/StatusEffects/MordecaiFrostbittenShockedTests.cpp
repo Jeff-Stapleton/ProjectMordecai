@@ -1,6 +1,9 @@
 // Project Mordecai — Frostbitten & Shocked Status Effect Tests (US-015)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagsManager.h"
 #include "GameplayEffect.h"
 #include "AbilitySystemComponent.h"
@@ -564,3 +567,5 @@ bool FMordecaiStatusEffect_Shocked_BlockedByImmunity::RunTest(const FString& Par
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

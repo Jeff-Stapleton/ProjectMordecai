@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
 #include "Mordecai/Weapons/MordecaiWeaponTypes.h"
@@ -318,3 +320,5 @@ bool FMordecai_Weapon_Widget_UpdatesOnWeaponChange::RunTest(const FString& Param
 	TestEqual("Type Axe", Widget->GetDisplayedWeaponType(), EMordecaiWeaponType::Axe);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

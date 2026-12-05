@@ -13,6 +13,9 @@
 // AMordecaiPlayerController::CreateCombatHUD binds it. The tests read what the agent bridge reads: the TextBlocks.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
 #include "Blueprint/WidgetTree.h"
@@ -442,3 +445,5 @@ bool FMordecai_Recovery_KillCounter_OnlyPlayerKillsCount::RunTest(const FString&
 	TestEqualSensitive("the HUD counter shows 1", Env.CounterText(), FString(TEXT("Kills: 1")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

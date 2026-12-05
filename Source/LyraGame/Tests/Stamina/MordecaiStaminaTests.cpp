@@ -1,6 +1,9 @@
 // Project Mordecai — Stamina Tier System Tests (US-008)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiStaminaSystem.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiGA_Block.h"
@@ -506,3 +509,5 @@ bool FMordecai_Stamina_StandardizedConsumptionGE::RunTest(const FString& Paramet
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

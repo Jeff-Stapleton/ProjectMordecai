@@ -1,6 +1,9 @@
 // Project Mordecai — Posture & Stagger System Tests (US-007)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiPostureSystem.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
 #include "Mordecai/Combat/MordecaiGA_Block.h"
@@ -540,3 +543,5 @@ bool FMordecai_Posture_ClampedToMax::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

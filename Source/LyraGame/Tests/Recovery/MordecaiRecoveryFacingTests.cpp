@@ -1,6 +1,9 @@
 // Project Mordecai — aim-driven player facing (US-098 / issue #34)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
 #include "AbilitySystem/LyraAbilitySystemComponent.h"
@@ -821,3 +824,5 @@ bool FMordecai_Recovery_Facing_PreservesCapsuleContract::RunTest(
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

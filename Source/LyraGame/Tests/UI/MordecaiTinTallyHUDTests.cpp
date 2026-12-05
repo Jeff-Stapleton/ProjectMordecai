@@ -1,8 +1,9 @@
 // Project Mordecai — Tin Tally final combat HUD contract (US-105).
 
-#if WITH_AUTOMATION_TESTS
-
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 
 #include "AbilitySystemComponent.h"
@@ -919,4 +920,4 @@ bool FMordecai_UI_HUD_LowHealthFrameThreshold::RunTest(const FString& Parameters
 	return true;
 }
 
-#endif // WITH_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS

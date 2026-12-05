@@ -8,6 +8,9 @@
 // instance without a local player: the case where NativeOnInitialized does not run.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -246,3 +249,5 @@ bool FMordecai_UI_LoadingScreen_NoLyraBranding::RunTest(const FString& Parameter
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

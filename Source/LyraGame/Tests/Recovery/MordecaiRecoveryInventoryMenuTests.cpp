@@ -9,6 +9,9 @@
 // content's unbind that ~SObjectWidget runs in the game.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/PanelWidget.h"
@@ -462,3 +465,5 @@ bool FMordecai_Recovery_Inventory_RepeatedOpenStaysBound::RunTest(const FString&
 	Env.TeardownWithController();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

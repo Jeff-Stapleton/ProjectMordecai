@@ -9,6 +9,9 @@
 // enemies' bodies, and where the enemies stand against their aggro range.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponentBase.h"
 #include "Components/PrimitiveComponent.h"
@@ -1178,3 +1181,5 @@ bool FMordecai_Level_TestMaps_PickupProjectileFixture::RunTest(const FString& Pa
 		*FString::Join(Blockers, TEXT("; "))), Blockers.Num(), 0);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

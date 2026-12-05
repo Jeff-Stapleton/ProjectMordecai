@@ -1,6 +1,9 @@
 // Project Mordecai — Projectile System Tests (US-009)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiProjectile.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
 #include "Mordecai/Combat/MordecaiAttackProfileDataAsset.h"
@@ -379,3 +382,5 @@ bool FMordecai_Projectile_OnHitAoEUsesCorrectDamageType::RunTest(const FString& 
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

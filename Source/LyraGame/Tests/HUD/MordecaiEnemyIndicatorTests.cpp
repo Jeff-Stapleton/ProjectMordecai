@@ -1,6 +1,9 @@
 // Project Mordecai — Enemy Indicator System Tests (US-064)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
@@ -245,3 +248,5 @@ bool FMordecai_UI_EnemyIndicator_StatusIconMapping::RunTest(const FString& Param
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,9 @@
 // Project Mordecai — Spell HUD & Status Effect Indicator Tests (US-055)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiSpellPointsBarWidget.h"
 #include "Mordecai/UI/MordecaiStatusEffectBarWidget.h"
 #include "Mordecai/UI/MordecaiStatusEffectIndicatorWidget.h"
@@ -167,3 +170,5 @@ bool FMordecai_UI_SpellCooldown_FormatRemainingTime::RunTest(const FString& Para
 	TestEqual("negative = ready", UMordecaiSpellCooldownWidget::FormatRemainingTime(-1.0f), FString(TEXT("")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

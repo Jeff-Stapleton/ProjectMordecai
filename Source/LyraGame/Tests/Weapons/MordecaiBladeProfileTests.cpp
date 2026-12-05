@@ -5,6 +5,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Weapons/MordecaiWeaponProfileFactory.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
 #include "Mordecai/Weapons/MordecaiWeaponTypes.h"
@@ -452,3 +454,5 @@ bool FMordecai_Weapon_Blades_LightAttacksCancelIntoDodge::RunTest(const FString&
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

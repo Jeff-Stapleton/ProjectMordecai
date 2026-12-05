@@ -4,6 +4,9 @@
 // unarmed fallback, base damage, attack speed, and GetEquippedWeapon.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "AbilitySystemComponent.h"
@@ -546,3 +549,5 @@ bool FMordecai_Weapon_GetEquippedWeaponReturnsCorrect::RunTest(const FString& Pa
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

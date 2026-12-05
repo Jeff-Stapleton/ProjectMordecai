@@ -3,6 +3,9 @@
 // and subsystem state management. All NullRHI-compatible.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiPauseMenuTypes.h"
 #include "Mordecai/UI/MordecaiPauseMenuPlaceholderWidget.h"
 
@@ -441,3 +444,5 @@ bool FMordecai_UI_PauseMenu_DefaultBackActionIsEscape::RunTest(const FString& Pa
 	TestTrue("gamepad back key is a gamepad key", GamepadKey.IsValid() && GamepadKey.IsGamepadKey());
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

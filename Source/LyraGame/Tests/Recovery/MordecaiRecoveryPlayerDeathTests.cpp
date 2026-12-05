@@ -4,6 +4,9 @@
 // wiring: Health on the PlayerState ASC, attached to the pawn after it exists (as ULyraHeroComponent does).
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
@@ -157,3 +160,5 @@ bool FMordecai_Recovery_Player_DeathBindingFollowsAbilitySystemInit::RunTest(con
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

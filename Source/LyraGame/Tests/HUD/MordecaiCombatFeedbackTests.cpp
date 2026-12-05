@@ -1,6 +1,9 @@
 // Project Mordecai — Combat Feedback & Combo Counter Tests (US-061)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiComboCounterWidget.h"
 #include "Mordecai/UI/MordecaiCombatFeedbackWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -95,3 +98,5 @@ bool FMordecai_UI_CombatFeedback_UnknownTagReturnsEmpty::RunTest(const FString& 
 	TestEqual("Unknown tag = empty", UMordecaiCombatFeedbackWidget::GetFeedbackTextForTag(Unknown), FString(TEXT("")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

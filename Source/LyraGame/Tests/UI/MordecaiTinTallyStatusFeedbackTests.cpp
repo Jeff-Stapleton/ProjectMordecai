@@ -1,8 +1,9 @@
 // Project Mordecai — Tin Tally status chips and centre-lane feedback (US-106).
 
-#if WITH_AUTOMATION_TESTS
-
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 
@@ -866,4 +867,4 @@ bool FMordecai_UI_Combo_SurvivesHUDReactivation::RunTest(const FString& Paramete
 	return true;
 }
 
-#endif // WITH_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS

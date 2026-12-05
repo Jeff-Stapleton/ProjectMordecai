@@ -1,6 +1,9 @@
 // Project Mordecai — Recovery: enemy attacks reach the player (US-084, issue #12 / N7)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -639,3 +642,5 @@ bool FMordecai_Recovery_Enemy_NoSilentAttackLoop::RunTest(const FString& Paramet
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,9 @@
 // Project Mordecai — Enemy AI Tests (US-051)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Enemy/MordecaiEnemyAIController.h"
 #include "Mordecai/Enemy/MordecaiEnemyAITypes.h"
 #include "Mordecai/MordecaiGameplayTags.h"
@@ -397,3 +400,5 @@ bool FMordecai_EnemyAI_MarketingCaptureDoesNotFreezeAI::RunTest(const FString& P
 		AMordecaiEnemyAIController::ShouldFreezeAIForMarketing(TEXT("-windowed -log")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

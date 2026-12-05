@@ -1,6 +1,9 @@
 // Project Mordecai — US-123 enemy posture runtime RED-first contracts.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Misc/ScopeExit.h"
 
 #include "AbilitySystem/Abilities/LyraGameplayAbility.h"
@@ -1718,3 +1721,5 @@ bool FMordecai_Posture_Runtime_PlayerLiveBreakDeathRespawn::RunTest(
 	RunCase(true);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

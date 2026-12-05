@@ -3,6 +3,9 @@
 // ASC binding / delegate bookkeeping. All NullRHI-compatible.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "AbilitySystemComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -359,3 +362,5 @@ bool FMordecai_UI_CharacterSheet_ClearsDelegatesOnDestroy::RunTest(const FString
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

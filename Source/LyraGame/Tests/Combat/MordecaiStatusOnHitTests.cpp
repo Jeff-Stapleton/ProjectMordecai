@@ -1,6 +1,9 @@
 // Project Mordecai — Status-Applying Attack Profile Tests (US-056)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayEffect.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -330,3 +333,5 @@ bool FMordecai_StatusOnHit_EmptyArrayNoEffect::RunTest(const FString& Parameters
 	Env.Teardown();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

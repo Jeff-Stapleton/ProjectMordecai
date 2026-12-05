@@ -1,6 +1,9 @@
 // Project Mordecai — Level Tests (Story 2.3)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/MordecaiGameMode.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -49,3 +52,5 @@ bool FMordecaiLevel_GameModeClass::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

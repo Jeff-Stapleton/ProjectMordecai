@@ -4,6 +4,9 @@
 // name label that faces the camera (issues #30, #38).
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Camera/PlayerCameraManager.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/World.h"
@@ -441,3 +444,5 @@ bool FMordecai_Items_ItemPickup_NameLabelTicksOnClientsAfterTheCamera::RunTest(c
 	TestFalse("never ticks on a dedicated server (no local camera)", CDO->PrimaryActorTick.bAllowTickOnDedicatedServer);
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

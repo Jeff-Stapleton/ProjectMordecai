@@ -4,6 +4,9 @@
 // and graceful behavior without a component.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayTagContainer.h"
 
 #include "Mordecai/Feats/MordecaiFeatComponent.h"
@@ -417,3 +420,5 @@ bool FMordecai_UI_FeatDisplay_GracefulWithoutComponent::RunTest(const FString& P
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

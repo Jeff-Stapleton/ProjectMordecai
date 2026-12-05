@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/ProgressBar.h"
@@ -370,3 +372,5 @@ bool FMordecai_Recovery_EnemyIndicator_ReplacesLegacyHealthBar::RunTest(const FS
 	Env.TeardownWithController();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

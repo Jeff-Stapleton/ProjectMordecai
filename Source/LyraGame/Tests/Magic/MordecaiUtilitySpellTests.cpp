@@ -1,6 +1,9 @@
 // Project Mordecai — Utility Spell Tests (US-021)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Magic/MordecaiGA_Blink.h"
 #include "Mordecai/Magic/MordecaiGA_Sleep.h"
 #include "Mordecai/Magic/MordecaiGA_FireWard.h"
@@ -529,3 +532,5 @@ bool FMordecaiSpell_FireWard_BreaksWhenShieldDepleted::RunTest(const FString& Pa
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

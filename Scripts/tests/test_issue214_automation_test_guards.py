@@ -461,9 +461,8 @@ class Issue214AutomationTestGuardTests(unittest.TestCase):
         claude_md = os.path.join(ROOT, "CLAUDE.md")
         with open(claude_md, "r", encoding="utf-8") as stream:
             claude_text = stream.read()
-        self.assertIn(
-            "LyraGame Win64 Shipping",
-            claude_text,
+        self.assertTrue(
+            "LyraGame Win64 Shipping" in claude_text,
             "CLAUDE.md gate ladder must include the LyraGame Win64 Shipping compile step",
         )
 

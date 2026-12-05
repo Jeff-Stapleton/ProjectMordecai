@@ -7,6 +7,9 @@
 // the agent bridge reads: the non-empty TextBlocks in the widget's own tree.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Blueprint/WidgetTree.h"
 #include "CommonInputModeTypes.h"
 #include "Components/TextBlock.h"
@@ -245,3 +248,5 @@ bool FMordecai_Recovery_DeathScreen_KeepsTheViewportCaptureMode::RunTest(const F
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

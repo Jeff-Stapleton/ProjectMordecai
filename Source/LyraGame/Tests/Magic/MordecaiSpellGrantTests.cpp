@@ -4,6 +4,9 @@
 // and a CDO pointing at a loaded data asset is a fatal GC verification error.
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayAbilitySpec.h"
 #include "Mordecai/Magic/MordecaiGA_Blink.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
@@ -61,3 +64,5 @@ bool FMordecai_Magic_SpellGrantNeverWritesTheCDO::RunTest(const FString& Paramet
 	CDO->SpellData = Before;
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

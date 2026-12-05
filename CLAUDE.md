@@ -122,6 +122,9 @@ Read these when working on the relevant area — they contain patterns, pitfalls
 # Compile (Development Editor, Win64)
 & "C:\Users\jeffd\Documents\Gamedev\UnrealEngine\Engine\Build\BatchFiles\Build.bat" LyraEditor Win64 Development -Project="C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\ProjectMordecai.uproject" -WaitMutex -FromMsBuild
 
+# Compile Shipping game target (Win64 — catches UE_BUILD_SHIPPING / WITH_DEV_AUTOMATION_TESTS=0 regressions)
+& "C:\Users\jeffd\Documents\Gamedev\UnrealEngine\Engine\Build\BatchFiles\Build.bat" LyraGame Win64 Shipping -Project="C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\ProjectMordecai.uproject" -WaitMutex -FromMsBuild
+
 # Run ALL Mordecai tests (from the repo root)
 py Scripts/run_tests.py
 
@@ -210,11 +213,11 @@ Every task follows this sequence. No exceptions.
 - Use `TODO(DECISION)` for open items — never guess
 
 ### Step 4: Verify — Tier 1 (MANDATORY — Do Not Skip)
-- Compile the full project (see Build & Test Commands above)
+- Compile the Development Editor target AND the Shipping game target (`LyraGame Win64 Shipping`, see Build & Test Commands above; `Scripts\BuildShipping.bat` / `Scripts\Verify.bat`)
 - Then run ALL Mordecai tests (not just new ones): `py Scripts/run_tests.py`
-- Both must pass with zero errors (`run_tests.py` exit 0)
-- If tests fail or build breaks, **fix before proceeding** — do not commit broken code
-- Passing here proves logic only. Continue to Step 4b, Step 4c and Step 4d.
+- All three must pass with zero errors (`run_tests.py` exit 0)
+- If tests fail or either build breaks, **fix before proceeding** — do not commit broken code
+- Passing here proves logic and Shipping compilation only. Continue to Step 4b, Step 4c and Step 4d.
 
 ### Step 4b: PIE Smoke Test — Tier 2 (MANDATORY — Run Every Time)
 Headless tests (NullRHI) cannot catch visual or integration issues (invisible widgets, broken spawn chains, missing Blueprint content). After headless tests pass, **always** run PIE smoke tests to verify the game works in-editor.

@@ -1,6 +1,9 @@
 // Project Mordecai — Feat System Tests (US-012)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Feats/MordecaiFeatTypes.h"
 #include "Mordecai/Feats/MordecaiFeatDataAsset.h"
 #include "Mordecai/Feats/MordecaiFeatComponent.h"
@@ -806,3 +809,5 @@ bool FMordecaiFeats_PyromaniacPipeline::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,6 +1,9 @@
 // Project Mordecai — Spell Framework Tests (US-019)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Magic/MordecaiSpellTypes.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
 #include "Mordecai/Magic/MordecaiGA_SpellBase.h"
@@ -469,3 +472,5 @@ bool FMordecaiSpell_SilencedBlocks::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

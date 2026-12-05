@@ -1,6 +1,9 @@
 // Project Mordecai — Death Screen & Respawn Countdown Tests (US-062)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/UI/MordecaiDeathScreenWidget.h"
 
 // ---------------------------------------------------------------------------
@@ -50,3 +53,5 @@ bool FMordecai_UI_DeathScreen_FormatKillCount::RunTest(const FString& Parameters
 	TestEqual("42 kills", UMordecaiDeathScreenWidget::FormatKillCount(42), FString(TEXT("Kills: 42")));
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

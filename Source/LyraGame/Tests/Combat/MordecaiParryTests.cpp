@@ -1,6 +1,9 @@
 // Project Mordecai — Parry System Tests (US-006)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "Mordecai/Combat/MordecaiGA_Parry.h"
 #include "Mordecai/Combat/MordecaiGA_Block.h"
 #include "Mordecai/Combat/MordecaiCombatTypes.h"
@@ -216,3 +219,5 @@ bool FMordecai_Parry_PriorityOverBlock::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS

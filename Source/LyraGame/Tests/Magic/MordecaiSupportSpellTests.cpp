@@ -1,6 +1,9 @@
 // Project Mordecai — Support Spell Tests (US-022)
 
 #include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffectExtension.h"
 #include "Mordecai/Magic/MordecaiGA_Bless.h"
@@ -588,3 +591,5 @@ bool FMordecaiSpell_Restoration_DoesNotBroadcastHealingPopWithoutAuthority::RunT
 	Env.TeardownDefender();
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS
