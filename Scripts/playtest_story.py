@@ -393,10 +393,16 @@ class Script:
 
 
 def discover(playtests_dir=None):
-    """(scripts sorted by story, [(path, error)]) for every Scripts/playtests/us*.py."""
+    """(scripts sorted by story, [(path, error)]) for Scripts/playtests/us*.py and issue*.py."""
     playtests_dir = playtests_dir or PLAYTEST_SCRIPTS_DIR
     scripts, errors = [], []
-    for path in sorted(glob.glob(os.path.join(glob.escape(playtests_dir), "us*.py"))):
+    escaped = glob.escape(playtests_dir)
+    paths = sorted({
+        p
+        for pat in ("us*.py", "issue*.py")
+        for p in glob.glob(os.path.join(escaped, pat))
+    })
+    for path in paths:
         try:
             with kit_quiet():
                 scripts.append(Script(path, load_run_class(path)))
@@ -404,7 +410,8 @@ def discover(playtests_dir=None):
             if isinstance(e, KeyboardInterrupt):
                 raise
             errors.append((path, f"{type(e).__name__}: {e}"))
-    scripts.sort(key=lambda s: (story_number(s.story), s.name))
+    scripts.sort(key=lambda s: (0 if str(s.story).upper().startswith("US-") else 1,
+                                story_number(s.story), s.name))
     return scripts, errors
 
 
@@ -1373,7 +1380,7 @@ def newest_run(saved_dir, suffix):
 def list_stories(args, scripts, import_errors):
     stories = all_story_files(args.test_stories_dir)
     saved = os.path.abspath(args.test_saved_dir or SAVED_DIR)
-    say("Tier 4 story playtests (Scripts/playtests/us*.py):")
+    say("Tier 4 story playtests (Scripts/playtests/us*.py, issue*.py):")
     if not scripts:
         say("  (none)")
     for s in scripts:
