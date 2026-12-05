@@ -455,17 +455,16 @@ class TestDiscovery(StoryCase):
             "issue206_stoneskin_reduction.py",
         ):
             self.assertIn(expected, names)
-        us_indices = [i for i, n in enumerate(names) if n.startswith("us")]
-        issue_indices = [i for i, n in enumerate(names) if n.startswith("issue")]
+        us_indices = [i for i, s in enumerate(scripts) if str(s.story).upper().startswith("US-")]
+        issue_indices = [
+            i for i, s in enumerate(scripts) if str(s.story).upper().startswith("ISSUE-")
+        ]
         self.assertTrue(us_indices and issue_indices)
         self.assertLess(max(us_indices), min(issue_indices))
+        issue_scripts = [scripts[i] for i in issue_indices]
         self.assertEqual(
-            [n for n in names if n.startswith("issue")],
-            [
-                "issue092_melee_debug_draw.py",
-                "issue206_restoration_heal_pop.py",
-                "issue206_stoneskin_reduction.py",
-            ],
+            [s.name for s in issue_scripts],
+            [s.name for s in sorted(issue_scripts, key=lambda s: (ps.story_number(s.story), s.name))],
         )
 
     def test_sweep_runs_discovered_issue_scripts(self):
