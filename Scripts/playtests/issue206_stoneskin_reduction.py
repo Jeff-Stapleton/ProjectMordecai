@@ -146,7 +146,9 @@ class Issue206StoneSkinRun(kit.PlaytestRun):
                     dmg = round(h_before - cur_h, 2)
                     pop = _latest_damage_pop_after(p, t_before)
                     pop_amt = _num(pop.get("amount")) if pop else None
-                    ok = abs(dmg - EXPECTED_CONTROL_DAMAGE) <= DAMAGE_TOL
+                    pop_ok = (pop_amt is not None
+                              and abs(pop_amt - EXPECTED_CONTROL_DAMAGE) <= DAMAGE_TOL)
+                    ok = abs(dmg - EXPECTED_CONTROL_DAMAGE) <= DAMAGE_TOL and pop_ok
                     detail = (f"without Stone Skin: health {h_before:g} -> {cur_h:g} "
                               f"(control_damage={dmg:g}, expected={EXPECTED_CONTROL_DAMAGE:g}, "
                               f"damage_pop={pop_amt})")
@@ -240,8 +242,8 @@ class Issue206StoneSkinRun(kit.PlaytestRun):
                     diff = round(control_damage - dmg, 2)
                     pop = _latest_damage_pop_after(p, t_before)
                     pop_amt = _num(pop.get("amount")) if pop else None
-                    pop_ok = (pop_amt is None
-                              or abs(pop_amt - EXPECTED_REDUCED_DAMAGE) <= DAMAGE_TOL)
+                    pop_ok = (pop_amt is not None
+                              and abs(pop_amt - EXPECTED_REDUCED_DAMAGE) <= DAMAGE_TOL)
                     ok = (ss_active
                           and abs(dmg - EXPECTED_REDUCED_DAMAGE) <= DAMAGE_TOL
                           and abs(diff - EXPECTED_REDUCTION) <= DAMAGE_TOL
