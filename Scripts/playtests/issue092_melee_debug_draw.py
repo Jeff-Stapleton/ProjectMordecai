@@ -86,7 +86,7 @@ def plan_for_mode(draw_off):
         Step("visual_empty_space_overlay", f"review screenshot_miss for "
              f"{visual_expectation}", proves=visual_proves["visual_empty_space_overlay"]),
         Step("walk_to_dummy", f"walk_to{DUMMY_SPOT} -> within {SPOT_TOL:g} cm of the melee spot"),
-        Step("player_hits_dummy", f"click Left -> {DUMMY} health decreases within "
+        Step("player_hits_dummy", f"aim world +X, click Left -> {DUMMY} health decreases within "
              f"{HIT_TIMEOUT_S:g}s"),
         Step("visual_player_hit_overlay", f"review screenshot_hit for "
              f"{visual_expectation}", proves=visual_proves["visual_player_hit_overlay"]),
@@ -120,6 +120,13 @@ def _xy(value):
 def _player(state):
     value = (state or {}).get("player")
     return value if isinstance(value, dict) and value.get("valid") is True else None
+
+
+def _yaw(player):
+    rotation = (player or {}).get("rotation")
+    if isinstance(rotation, (list, tuple)) and len(rotation) >= 2:
+        return _num(rotation[1])
+    return None
 
 
 def _target(state, fragment):
@@ -277,10 +284,17 @@ class Issue092Run(kit.PlaytestRun):
             self.sample_enemy_arrow(DUMMY)
 
         def hit(bridge):
-            before = bridge.state(["actors"], radius=ACTOR_RADIUS)
+            before = bridge.state(["player", "actors"], radius=ACTOR_RADIUS)
+            yaw_before = _yaw(_player(before))
             health_before = _health(_target(before, DUMMY))
             if health_before is None:
                 return "FAIL", "no TestDummy health before player swing", None
+            kit.aim_world_positive_x(bridge)
+            after_aim = bridge.state(["player"], radius=ACTOR_RADIUS)
+            yaw_after = _yaw(_player(after_aim))
+            yaw_note = (f"yaw {yaw_before:.1f} -> {yaw_after:.1f} deg"
+                        if yaw_before is not None and yaw_after is not None else
+                        f"yaw {yaw_before!r} -> {yaw_after!r}")
             response = bridge.click(*ATTACK_POINT, button="Left")
             deadline = time.monotonic() + HIT_TIMEOUT_S
             health_after = health_before
@@ -289,11 +303,12 @@ class Issue092Run(kit.PlaytestRun):
                     bridge.state(["actors"], radius=ACTOR_RADIUS), DUMMY))
                 if health_after is not None and health_after < health_before:
                     self.shot("hit")
-                    return ("PASS", f"TestDummy health {health_before} -> {health_after}; "
+                    return ("PASS", f"aimed world +X ({yaw_note}); "
+                            f"TestDummy health {health_before} -> {health_after}; "
                             f"Slate hit {response.get('hit')}", None)
                 time.sleep(POLL_S)
-            return ("FAIL", f"TestDummy health stayed {health_after} for "
-                    f"{HIT_TIMEOUT_S:g}s after click", None)
+            return ("FAIL", f"aimed world +X ({yaw_note}); TestDummy health stayed "
+                    f"{health_after} for {HIT_TIMEOUT_S:g}s after click", None)
 
         ok, _ = self.measure("player_hits_dummy", hit, needs=walked,
                              needs_why="not run: walk_to_dummy failed")

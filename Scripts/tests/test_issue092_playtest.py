@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import math
 import os
 import sys
 import tempfile
@@ -33,6 +34,63 @@ class MissingEnemyArrowWorld(CombatWorld):
             if actor.get("kind") == "enemy":
                 actor.pop("facing_arrow", None)
         return actors
+
+
+class OffAxisFacingCombatWorld(CombatWorld):
+    """Post-US-098 player facing: movement leaves yaw off-axis until mouse aim turns to +X."""
+
+    def __init__(self, *args, initial_yaw_deg=-75.2, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.player_yaw_deg = float(initial_yaw_deg)
+
+    def move_cursor(self, x, y):
+        super().move_cursor(x, y)
+        # Viewport-up (y < 200) maps to world +X (yaw 0) under the fixed diorama camera.
+        if y < 200:
+            self.player_yaw_deg = 0.0
+
+    def _s_player(self):
+        d = super()._s_player()
+        if d.get("valid"):
+            d["rotation"] = [0.0, self.player_yaw_deg, 0.0]
+            rad = math.radians(self.player_yaw_deg)
+            fwd = [round(math.cos(rad), 3), round(math.sin(rad), 3), 0.0]
+            d["facing_arrow"] = {
+                "forward": fwd,
+                "pawn_forward": fwd,
+                "forward_alignment": 1.0,
+            }
+        return d
+
+    def mouse_down(self, conn_id, x, y, button):
+        hit = fb.FakeWorld.mouse_down(self, conn_id, x, y, button)
+        with self.lock:
+            if (button == "Left" and self.attacks and self.game_input_allowed
+                    and not self.is_dead):
+                now = self.real_time()
+                self.combo_hit = (
+                    self.combo_hit + 1
+                    if "Mordecai.State.ComboWindow" in self.timed_tags else 1
+                )
+                if self.attack_tag:
+                    self.timed_tags["Mordecai.State.Attacking"] = now + 0.5
+                    self.timed_tags["Mordecai.State.ComboWindow"] = now + 0.5
+                if self.click_damage:
+                    px, py = self.pos
+                    yaw_rad = math.radians(self.player_yaw_deg)
+                    half = math.radians(self.melee_arc_deg / 2.0)
+                    struck = []
+                    for e in self.enemies:
+                        if e.get("is_dead"):
+                            continue
+                        dx, dy = e["location"][0] - px, e["location"][1] - py
+                        angle = abs((math.atan2(dy, dx) - yaw_rad + math.pi)
+                                    % (2.0 * math.pi) - math.pi)
+                        if math.hypot(dx, dy) <= self.melee_reach and angle <= half:
+                            struck.append(e)
+                    if struck:
+                        self.after(self.click_damage_delay_s, lambda w: w._strike(struck))
+        return hit
 
 
 class TestIssue092Declarations(unittest.TestCase):
@@ -165,7 +223,10 @@ class TestIssue092AgainstFake(unittest.TestCase):
         self.assertTrue(any("--draw-off has no effect" in str(call.args[0])
                             for call in log.call_args_list))
         commands = {request.get("cmd") for request in server.received}
-        self.assertLessEqual(commands, {"ping", "state", "key", "click", "screenshot", "quit"})
+        self.assertLessEqual(
+            commands, {"ping", "state", "key", "mouse", "click", "screenshot", "quit"}
+        )
+        self.assertIn("mouse", commands)
         self.assertIn("click", commands)
         self.assertIn("key", commands)
 
@@ -184,6 +245,15 @@ class TestIssue092AgainstFake(unittest.TestCase):
         self.assertEqual(check["status"], "FAIL")
         self.assertIn("TestDummy: facing_arrow=None", check["detail"])
         self.assertIn("TestAttacker: facing_arrow=None", check["detail"])
+
+    def test_step_hit_aims_toward_dummy_when_facing_away(self):
+        code, report, server = self.play_attached(world_class=OffAxisFacingCombatWorld)
+        self.assertEqual(code, 0, report["checks"])
+        check = self.checks(report)["player_hits_dummy"]
+        self.assertEqual(check["status"], "PASS", check["detail"])
+        self.assertIn("yaw -75.2 -> 0.0 deg", check["detail"])
+        commands = {request.get("cmd") for request in server.received}
+        self.assertIn("mouse", commands)
 
 
 if __name__ == "__main__":
