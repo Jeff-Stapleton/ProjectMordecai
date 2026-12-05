@@ -1000,6 +1000,9 @@ bool FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC::RunTest(co
 		Env.TeardownDefender();
 		return true;
 	}
+	// FDefenseTestEnv allocates GrantPC in GetTransientPackage() as a raw pointer; keep it
+	// rooted across CollectGarbage so TeardownDefender() cannot dereference a collected UObject.
+	TStrongObjectPtr<AMordecaiPlayerController> GrantPCGuard(Env.GrantPC);
 
 	UAbilitySystemComponent* PlayerASC = Env.GetPlayerASC();
 	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 300.f, 100.f), {});
