@@ -470,9 +470,9 @@ class TestDiscovery(StoryCase):
 
     def test_sweep_runs_discovered_issue_scripts(self):
         self.stub("us901_one.py", "US-901", suffix="us901",
-                  behavior={"exit": 0, "report": t4_report("US-901", 0)})
+                  behavior={"exit": 0, "report": t4_report("US-901", 0, [])})
         self.stub("issue206_one.py", "ISSUE-206", suffix="issue206",
-                  behavior={"exit": 0, "report": t4_report("ISSUE-206", 0)})
+                  behavior={"exit": 0, "report": t4_report("ISSUE-206", 0, [])})
         code, out = self.main("--all")
         self.assertEqual(code, 0, out)
         _, summary, _ = self.summary("sweep")
