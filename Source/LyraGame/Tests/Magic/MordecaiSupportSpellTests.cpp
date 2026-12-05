@@ -1020,7 +1020,8 @@ bool FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC::RunTest(co
 	EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetHealthAttribute(), 50.f);
 	EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
 
-	const FGameplayTagContainer RestorationTagContainer(MordecaiGameplayTags::Status_Restoration);
+	const FGameplayEffectQuery RestorationQuery =
+		FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(FGameplayTagContainer(MordecaiGameplayTags::Status_Restoration));
 
 	// Player casts Restoration, waits past Recovery (0.2s), then refreshes it while still active.
 	if (!TestTrue("player initial Restoration applied", CastRestorationOnASC(Env, PlayerASC, SpellData.Get())))
@@ -1029,7 +1030,7 @@ bool FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC::RunTest(co
 		return true;
 	}
 	TestEqual("1 active Restoration effect after initial cast",
-		PlayerASC->GetActiveEffectsWithAllTags(RestorationTagContainer).Num(), 1);
+		PlayerASC->GetActiveEffects(RestorationQuery).Num(), 1);
 
 	Env.TickFrames(6); // 0.30s: past 0.2s Recovery, before first 1.0s tick
 	PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
@@ -1045,7 +1046,7 @@ bool FMordecaiSpell_Restoration_StopsHealingAfterConcurrentCastAndGC::RunTest(co
 	TestTrue("player still has Status_Restoration after refresh",
 		PlayerASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Restoration));
 	TestEqual("still exactly 1 active Restoration effect after refresh (single-stack)",
-		PlayerASC->GetActiveEffectsWithAllTags(RestorationTagContainer).Num(), 1);
+		PlayerASC->GetActiveEffects(RestorationQuery).Num(), 1);
 
 	// Second actor concurrently casts Restoration while player's refreshed Restoration is active.
 	if (!TestTrue("enemy concurrent Restoration applied", CastRestorationOnASC(Env, EnemyASC, SpellData.Get())))
