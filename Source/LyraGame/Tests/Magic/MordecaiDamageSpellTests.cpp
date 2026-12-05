@@ -1535,7 +1535,7 @@ bool FMordecaiSpell_StoneSkin_HealthDamageAppliesWhenOwningActorIsNull::RunTest(
 	StandaloneSet->InitHealth(100.f);
 	StandaloneSet->InitMaxHealth(100.f);
 	StandaloneSet->InitDamageReduction(5.f);
-	TestNull("standalone attribute set has no owning actor", StandaloneSet->GetOwningActor());
+	TestNull("standalone attribute set has no owning actor", Cast<AActor>(StandaloneSet->GetOuter()));
 
 	UAbilitySystemComponent* DummyASC = Env.GetPlayerASC();
 	UGameplayEffect* DamageGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_TestNullOwnerDamage"));
