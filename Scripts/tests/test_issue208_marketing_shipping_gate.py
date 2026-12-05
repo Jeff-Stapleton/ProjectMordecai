@@ -2,7 +2,10 @@
 
 import os
 import re
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCE_ROOT = os.path.join(ROOT, "Source")
@@ -437,6 +440,148 @@ class Issue208MarketingShippingGateTests(unittest.TestCase):
                 text,
                 f"{rel} still contains the tautological PR #207 static_assert",
             )
+
+    def _scan_temp_source_tree(self, files_by_rel_path):
+        """Write files into a temp Source/ tree and scan with the module's real iterator + analyzer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = os.path.join(tmp, "Source")
+            plugins_root = os.path.join(tmp, "Plugins")
+            tests_root = os.path.join(src_root, "LyraGame", "Tests")
+            os.makedirs(src_root, exist_ok=True)
+            for rel, content in files_by_rel_path.items():
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as stream:
+                    stream.write(content)
+            mod = sys.modules[__name__]
+            iterator = getattr(mod, "iter_source_files", iter_non_test_source_files)
+            findings = []
+            with mock.patch.object(mod, "SOURCE_ROOT", src_root), \
+                 mock.patch.object(mod, "PLUGINS_ROOT", plugins_root), \
+                 mock.patch.object(mod, "TESTS_ROOT", tests_root, create=True):
+                for path in iterator():
+                    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+                        text = stream.read()
+                    for line_no, flag, snippet in find_ungated_marketing_flags_in_text(text):
+                        rel = os.path.relpath(path, tmp).replace("\\", "/")
+                        findings.append((rel, line_no, flag, snippet))
+            return findings
+
+    def test_mutation_lowercase_marketing_flag_is_caught(self):
+        findings = self._scan_temp_source_tree(
+            {
+                "Source/Game/Lower.cpp": (
+                    'bool b1 = FParse::Param(FCommandLine::Get(), TEXT("mordecaimarketingcapture"));\n'
+                    'bool b2 = FParse::Param(FCommandLine::Get(), TEXT("marketingframecapture"));\n'
+                )
+            }
+        )
+        self.assertEqual(len(findings), 2, f"Expected lowercase readers to be caught, got: {findings}")
+
+    def test_mutation_leading_dash_or_slash_value_or_contains_is_caught(self):
+        findings = self._scan_temp_source_tree(
+            {
+                "Source/Game/Prefix.cpp": (
+                    'FString Val;\n'
+                    'FParse::Value(FCommandLine::Get(), TEXT("-MordecaiMarketingCapture"), Val);\n'
+                    'bool b1 = FString(FCommandLine::Get()).Contains(TEXT("/MordecaiMarketingCapture"));\n'
+                    'int32 Lim = 0;\n'
+                    'FParse::Value(FCommandLine::Get(), TEXT("-MarketingFrameLimit="), Lim);\n'
+                )
+            }
+        )
+        self.assertEqual(len(findings), 3, f"Expected -/ prefixed readers to be caught, got: {findings}")
+
+    def test_mutation_adjacent_literal_concat_and_raw_strings_are_caught(self):
+        findings = self._scan_temp_source_tree(
+            {
+                "Source/Game/Tricky.cpp": (
+                    'bool b1 = FParse::Param(Cmd, TEXT("Mordecai" "MarketingCapture"));\n'
+                    'bool b2 = FParse::Param(Cmd, TEXT("Marketing") TEXT("FrameCapture"));\n'
+                    'bool b3 = FParse::Param(Cmd, R"(MordecaiMarketingCapture)");\n'
+                    'FParse::Value(Cmd, R"delim(-MarketingFrameDir=)delim", OutDir);\n'
+                )
+            }
+        )
+        self.assertEqual(len(findings), 4, f"Expected concat/raw-string readers to be caught, got: {findings}")
+
+    def test_mutation_inl_and_hpp_files_are_scanned(self):
+        findings = self._scan_temp_source_tree(
+            {
+                "Source/Game/InlineReader.inl": (
+                    'inline bool ReadInl() { return FParse::Param(Cmd, TEXT("MordecaiMarketingCapture")); }\n'
+                ),
+                "Source/Game/HeaderReader.hpp": (
+                    'inline bool ReadHpp() { return FParse::Param(Cmd, TEXT("MarketingFrameCapture")); }\n'
+                ),
+            }
+        )
+        files = {f[0] for f in findings}
+        self.assertEqual(
+            files,
+            {"Source/Game/InlineReader.inl", "Source/Game/HeaderReader.hpp"},
+            f"Expected .inl and .hpp readers to be caught, got: {findings}",
+        )
+
+    def test_mutation_unguarded_tests_folder_file_is_caught_while_guarded_test_passes(self):
+        findings = self._scan_temp_source_tree(
+            {
+                "Source/LyraGame/Tests/RuntimeRpc.cpp": (
+                    'bool Leak() { return FParse::Param(Cmd, TEXT("MordecaiMarketingCapture")); }\n'
+                ),
+                "Source/LyraGame/Tests/UnguardedTest.cpp": (
+                    'bool TestLeak() { return FParse::Param(Cmd, TEXT("MarketingFrameCapture")); }\n'
+                ),
+                "Source/LyraGame/Tests/GuardedTest.cpp": (
+                    '#include "Misc/AutomationTest.h"\n'
+                    "#if WITH_DEV_AUTOMATION_TESTS\n"
+                    'bool TestOk() { return FParse::Param(Cmd, TEXT("-MordecaiMarketingCapture")); }\n'
+                    "#endif\n"
+                ),
+            }
+        )
+        files = {f[0] for f in findings}
+        self.assertEqual(
+            files,
+            {
+                "Source/LyraGame/Tests/RuntimeRpc.cpp",
+                "Source/LyraGame/Tests/UnguardedTest.cpp",
+            },
+            f"Expected unguarded Tests/ files caught and guarded test allowed, got: {findings}",
+        )
+
+    def test_marketing_frame_reads_in_capture_subsystem_are_shipping_gated(self):
+        capture_cpp = os.path.join(
+            SOURCE_ROOT, "LyraGame", "Mordecai", "Playtest", "MordecaiPlaytestCaptureSubsystem.cpp"
+        )
+        with open(capture_cpp, "r", encoding="utf-8") as stream:
+            text = stream.read()
+        findings = find_ungated_marketing_flags_in_text(text)
+        self.assertEqual(
+            findings,
+            [],
+            f"MordecaiPlaytestCaptureSubsystem.cpp has ungated Marketing* flags in Shipping: {findings}",
+        )
+        # Also verify the analyzer catches ungated MarketingFrame* reads in isolation and ignores log messages.
+        ungated_frame = (
+            'FParse::Param(Cmd, TEXT("MarketingFrameCapture"));\n'
+            'FParse::Value(Cmd, TEXT("MarketingFrameLimit="), Limit);\n'
+            'FParse::Value(Cmd, TEXT("MarketingFrameDir="), Dir);\n'
+        )
+        self.assertEqual(len(find_ungated_marketing_flags_in_text(ungated_frame)), 3)
+        log_and_path = (
+            'UE_LOG(LogMordecaiPlaytest, Display, TEXT("MarketingCapture: debug draws suppressed"));\n'
+            'UE_LOG(LogMordecaiPlaytest, Display, TEXT("MarketingFrameCapture: up to %d frames"));\n'
+            'FString Dir = FPaths::ProjectSavedDir() / TEXT("Playtests/MarketingFrames");\n'
+        )
+        self.assertEqual(find_ungated_marketing_flags_in_text(log_and_path), [])
+
+    def test_no_brittle_hardcoded_expected_helper_callers_list(self):
+        mod = sys.modules[__name__]
+        self.assertFalse(
+            hasattr(mod, "EXPECTED_HELPER_CALLERS"),
+            "Replace brittle hard-coded EXPECTED_HELPER_CALLERS with dynamic caller/invariant checks",
+        )
 
 
 if __name__ == "__main__":
