@@ -615,7 +615,6 @@ bool FMordecaiSpell_Restoration_HealingPopUsesPawnLocationInsteadOfPlayerStateFa
 	}
 
 	Env.Pops->PopScatterRadius = 0.f;
-	Env.PlayerState->SetActorLocation(FVector::ZeroVector);
 	Env.Player->SetPlayerState(Env.PlayerState);
 	TestEqual("PlayerState pawn points to Player", Env.PlayerState->GetPawn(), static_cast<APawn*>(Env.Player));
 
