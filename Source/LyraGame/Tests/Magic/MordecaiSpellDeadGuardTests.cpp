@@ -29,7 +29,7 @@
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Tests/Recovery/MordecaiDefenseTestEnv.h"
 
-namespace
+namespace MordecaiSpellDeadGuardTest
 {
 	struct FDeadActivationCase
 	{
@@ -170,6 +170,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_SpellBase_DeadCasterCannotActiva
 bool FMordecaiSpell_SpellBase_DeadCasterCannotActivateSpells::RunTest(const FString& Parameters)
 {
 	using namespace MordecaiRecoveryDefenseTest;
+	using namespace MordecaiSpellDeadGuardTest;
 
 	const TArray<FDeadActivationCase> Cases = GetAllSpellDeadActivationCases();
 	for (const FDeadActivationCase& Case : Cases)
@@ -249,6 +250,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_SpellBase_MidWindupCasterDeathCa
 bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FString& Parameters)
 {
 	using namespace MordecaiRecoveryDefenseTest;
+	using namespace MordecaiSpellDeadGuardTest;
 
 	struct FMidWindupCase
 	{
@@ -428,6 +430,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_SpellBase_RespawnAndResetForAren
 bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTest(const FString& Parameters)
 {
 	using namespace MordecaiRecoveryDefenseTest;
+	using namespace MordecaiSpellDeadGuardTest;
 
 	// Part A: Player death -> HandlePlayerRespawn -> spells cast and land normally again
 	{
