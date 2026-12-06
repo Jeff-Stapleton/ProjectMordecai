@@ -553,7 +553,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 			UAbilitySystemComponent* EnemyASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
 			if (TestNotNull(TEXT("[EnemyResetForArena] enemy ASC"), EnemyASC))
 			{
-				ApplyInstantHealthDelta(EnemyASC, -1000.f);
+				MordecaiSpellDeadGuardTest::ApplyInstantHealthDelta(EnemyASC, -1000.f);
 				TestTrue(TEXT("[EnemyResetForArena] enemy dead"), Enemy->IsDead());
 
 				Enemy->ResetForArena();
