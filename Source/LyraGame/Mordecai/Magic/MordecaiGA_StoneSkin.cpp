@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_StoneSkin::UMordecaiGA_StoneSkin(const FObjectInitializer& ObjectIni
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_StoneSkin);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +70,7 @@ void UMordecaiGA_StoneSkin::OnSpellCast()
 	}
 
 	// AC-020.10: Create duration GE that grants flat DamageReduction bonus
-	UGameplayEffect* StoneSkinGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiStoneSkin"));
+	UGameplayEffect* StoneSkinGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	StoneSkinGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	StoneSkinGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -82,6 +85,12 @@ void UMordecaiGA_StoneSkin::OnSpellCast()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_StoneSkin);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		StoneSkinGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();

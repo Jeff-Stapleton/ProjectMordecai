@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiGA_Blur)
@@ -21,6 +22,8 @@ UMordecaiGA_Blur::UMordecaiGA_Blur(const FObjectInitializer& ObjectInitializer)
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Blur);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +97,7 @@ void UMordecaiGA_Blur::ApplyBlurGE()
 	}
 
 	// AC-060.6: Create duration GE granting Blurred tag and RangedEvasionChance
-	UGameplayEffect* BlurGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiBlur"));
+	UGameplayEffect* BlurGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	BlurGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	BlurGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -103,6 +106,12 @@ void UMordecaiGA_Blur::ApplyBlurGE()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Blurred);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		BlurGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// AC-060.6: Set RangedEvasionChance attribute to miss chance value
 	FGameplayModifierInfo& EvasionMod = BlurGE->Modifiers.AddDefaulted_GetRef();

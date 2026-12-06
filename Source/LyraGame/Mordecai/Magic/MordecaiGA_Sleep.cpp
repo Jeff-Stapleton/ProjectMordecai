@@ -7,6 +7,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "GameFramework/Character.h"
 
@@ -21,6 +22,8 @@ UMordecaiGA_Sleep::UMordecaiGA_Sleep(const FObjectInitializer& ObjectInitializer
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Sleep);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -124,13 +127,13 @@ void UMordecaiGA_Sleep::ApplySleepToTarget(AActor* Target)
 	}
 
 	float Duration = GetSleepDuration();
-	if (Duration <= 0.f)
+	if (Duration <= 0.f || TargetASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead))
 	{
 		return;
 	}
 
 	// AC-021.6: Create Sleep GE with duration
-	UGameplayEffect* SleepGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiSleep"));
+	UGameplayEffect* SleepGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	SleepGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	SleepGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -141,6 +144,12 @@ void UMordecaiGA_Sleep::ApplySleepToTarget(AActor* Target)
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Sleeping);
 	TagChanges.AddTag(MordecaiGameplayTags::State_Rooted);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		SleepGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply to target
 	UAbilitySystemComponent* InstigatorASC = GetAbilitySystemComponentFromActorInfo();

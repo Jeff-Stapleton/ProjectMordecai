@@ -6,6 +6,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_Snare::UMordecaiGA_Snare(const FObjectInitializer& ObjectInitializer
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Snare);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +126,7 @@ void UMordecaiGA_Snare::ApplyRootToTarget(AActor* Target)
 	}
 
 	// AC-023.2: Create Root GE with duration
-	UGameplayEffect* RootGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiSnareRoot"));
+	UGameplayEffect* RootGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	RootGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	RootGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -132,6 +135,12 @@ void UMordecaiGA_Snare::ApplyRootToTarget(AActor* Target)
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Rooted);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		RootGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply to target
 	UAbilitySystemComponent* InstigatorASC = GetAbilitySystemComponentFromActorInfo();

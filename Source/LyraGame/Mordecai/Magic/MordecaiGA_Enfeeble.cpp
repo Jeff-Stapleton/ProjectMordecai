@@ -7,6 +7,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -20,6 +21,8 @@ UMordecaiGA_Enfeeble::UMordecaiGA_Enfeeble(const FObjectInitializer& ObjectIniti
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Enfeeble);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -135,7 +138,7 @@ void UMordecaiGA_Enfeeble::ApplyWeakenedToTarget(AActor* Target)
 	}
 
 	// AC-023.5: Create Weakened GE with duration
-	UGameplayEffect* WeakenedGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiEnfeebleWeakened"));
+	UGameplayEffect* WeakenedGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	WeakenedGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	WeakenedGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -153,6 +156,12 @@ void UMordecaiGA_Enfeeble::ApplyWeakenedToTarget(AActor* Target)
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Weakened);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		WeakenedGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply to target
 	UAbilitySystemComponent* InstigatorASC = GetAbilitySystemComponentFromActorInfo();
