@@ -201,7 +201,7 @@ bool FMordecaiSpell_SpellBase_DeadCasterCannotActivateSpells::RunTest(const FStr
 			Env.PlayerHas(MordecaiGameplayTags::State_Dead));
 
 		UAbilitySystemComponent* ASC = Env.GetPlayerASC();
-		ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+		ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 
 		UMordecaiSpellDataAsset* SpellData = Case.bIsBlink
 			? MakeSpellData(Case.SpellId, 0.f, 0.3f, 400.f, 0.f, 0.f, 0.f, 0.2f, 2)
@@ -217,7 +217,7 @@ bool FMordecaiSpell_SpellBase_DeadCasterCannotActivateSpells::RunTest(const FStr
 		Env.TickFrames(10);
 
 		TestTrue(FString::Printf(TEXT("[%s] SP unchanged when activation blocked"), Case.Name),
-			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 20.f, 0.01f));
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 10.f, 0.01f));
 		TestEqual(FString::Printf(TEXT("[%s] no projectiles spawned while dead"), Case.Name),
 			CountProjectiles(Env.World), 0);
 		TestEqual(FString::Printf(TEXT("[%s] no illusions spawned while dead"), Case.Name),
@@ -295,7 +295,7 @@ bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FSt
 		const float EnemyHPBefore = GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute());
 
 		UAbilitySystemComponent* CasterASC = Env.GetPlayerASC();
-		CasterASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+		CasterASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 
 		// Track Event_SpellCast broadcasts
 		int32 SpellCastEvents = 0;
@@ -330,8 +330,8 @@ bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FSt
 			Env.PlayerHas(MordecaiGameplayTags::State_Casting));
 		TestTrue(FString::Printf(TEXT("[%s] movement policy tag present while winding up"), Case.Name),
 			Env.PlayerHas(MordecaiGameplayTags::State_CastingRooted));
-		TestTrue(FString::Printf(TEXT("[%s] SP committed on activation (20 -> 17)"), Case.Name),
-			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 17.f, 0.01f));
+		TestTrue(FString::Printf(TEXT("[%s] SP committed on activation (10 -> 7)"), Case.Name),
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 7.f, 0.01f));
 
 		if (Case.bKillDuringCastPhase)
 		{
@@ -403,8 +403,8 @@ bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FSt
 
 		// Verify Event_SpellCast did not fire, SP stays consumed (no refund), and cooldown not applied (per AC-019.8)
 		TestEqual(FString::Printf(TEXT("[%s] Event_SpellCast not broadcast"), Case.Name), SpellCastEvents, 0);
-		TestTrue(FString::Printf(TEXT("[%s] SP remains consumed (17, no refund)"), Case.Name),
-			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 17.f, 0.01f));
+		TestTrue(FString::Printf(TEXT("[%s] SP remains consumed (7, no refund)"), Case.Name),
+			FMath::IsNearlyEqual(Env.GetPlayer(UMordecaiAttributeSet::GetSpellPointsAttribute()), 7.f, 0.01f));
 		TestFalse(FString::Printf(TEXT("[%s] cooldown not applied on cancelled cast"), Case.Name),
 			Env.PlayerHas(MordecaiGameplayTags::Cooldown_Spell_Fireball));
 
