@@ -267,11 +267,12 @@ bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FSt
 		{ TEXT("Enfeeble_Cast"),    UMordecaiGA_Enfeeble::StaticClass(),   FName(TEXT("Enfeeble")),   MordecaiGameplayTags::Status_Weakened,  FGameplayTag(), true  },
 		{ TEXT("Snare_Windup"),     UMordecaiGA_Snare::StaticClass(),      FName(TEXT("Snare")),      MordecaiGameplayTags::Status_Rooted,    FGameplayTag(), false },
 		{ TEXT("Sleep_Windup"),     UMordecaiGA_Sleep::StaticClass(),      FName(TEXT("Sleep")),      MordecaiGameplayTags::Status_Sleeping,  FGameplayTag(), false },
-		{ TEXT("Fireball_Windup"),  UMordecaiGA_Fireball::StaticClass(),   FName(TEXT("Fireball")),   FGameplayTag(),                         FGameplayTag(), false },
-		{ TEXT("ConeOfCold_Windup"),UMordecaiGA_ConeOfCold::StaticClass(), FName(TEXT("ConeOfCold")), FGameplayTag(),                         FGameplayTag(), false },
-		{ TEXT("Illusion_Windup"),  UMordecaiGA_Illusion::StaticClass(),   FName(TEXT("Illusion")),   FGameplayTag(),                         FGameplayTag(), false },
-		{ TEXT("StoneSkin_Windup"), UMordecaiGA_StoneSkin::StaticClass(),  FName(TEXT("StoneSkin")),  FGameplayTag(),                         MordecaiGameplayTags::Status_StoneSkin, false },
-		{ TEXT("FireWard_Windup"),  UMordecaiGA_FireWard::StaticClass(),   FName(TEXT("FireWard")),   FGameplayTag(),                         MordecaiGameplayTags::Status_FireWard,  false },
+		{ TEXT("Fireball_Windup"),     UMordecaiGA_Fireball::StaticClass(),     FName(TEXT("Fireball")),     FGameplayTag(),                         FGameplayTag(), false },
+		{ TEXT("ConeOfCold_Windup"),   UMordecaiGA_ConeOfCold::StaticClass(),   FName(TEXT("ConeOfCold")),   FGameplayTag(),                         FGameplayTag(), false },
+		{ TEXT("MagicMissile_Windup"), UMordecaiGA_MagicMissile::StaticClass(), FName(TEXT("MagicMissile")), FGameplayTag(),                         FGameplayTag(), false },
+		{ TEXT("Illusion_Windup"),     UMordecaiGA_Illusion::StaticClass(),     FName(TEXT("Illusion")),     FGameplayTag(),                         FGameplayTag(), false },
+		{ TEXT("StoneSkin_Windup"),    UMordecaiGA_StoneSkin::StaticClass(),    FName(TEXT("StoneSkin")),    FGameplayTag(),                         MordecaiGameplayTags::Status_StoneSkin, false },
+		{ TEXT("FireWard_Windup"),     UMordecaiGA_FireWard::StaticClass(),     FName(TEXT("FireWard")),     FGameplayTag(),                         MordecaiGameplayTags::Status_FireWard,  false },
 	};
 
 	for (const FMidWindupCase& Case : Cases)
@@ -358,21 +359,35 @@ bool FMordecaiSpell_SpellBase_MidWindupCasterDeathCancelsCast::RunTest(const FSt
 		Env.ApplyPlayerHealthDelta(-1000.f);
 		TestTrue(FString::Printf(TEXT("[%s] caster died"), Case.Name), Env.Player->IsDead());
 
-		// Advance well past original Windup + Cast + Recovery timers (1.0s)
+		// Verify synchronous tag-driven cancellation before any phase timer fires
+		const FGameplayAbilitySpec* ImmediateSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
+		TestFalse(FString::Printf(TEXT("[%s] ability cancelled immediately on caster death"), Case.Name),
+			ImmediateSpec && ImmediateSpec->IsActive());
+		if (Instance)
+		{
+			TestEqual(FString::Printf(TEXT("[%s] phase reset to None immediately on death"), Case.Name),
+				Instance->GetCurrentPhase(), EMordecaiCastingPhase::None);
+		}
+		TestFalse(FString::Printf(TEXT("[%s] State_Casting removed immediately"), Case.Name),
+			Env.PlayerHas(MordecaiGameplayTags::State_Casting));
+		TestFalse(FString::Printf(TEXT("[%s] State_CastingRooted removed immediately"), Case.Name),
+			Env.PlayerHas(MordecaiGameplayTags::State_CastingRooted));
+
+		// Advance well past original Windup + Cast + Recovery timers (1.0s) to confirm no dangling timer fires
 		Env.TickFrames(20);
 
-		// Verify ability cancelled cleanly
+		// Verify ability remains inactive and clean after original timer window
 		const FGameplayAbilitySpec* PostSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
-		TestFalse(FString::Printf(TEXT("[%s] ability no longer active after caster death"), Case.Name),
+		TestFalse(FString::Printf(TEXT("[%s] ability remains inactive after timer window"), Case.Name),
 			PostSpec && PostSpec->IsActive());
 		if (Instance)
 		{
-			TestEqual(FString::Printf(TEXT("[%s] phase reset to None"), Case.Name),
+			TestEqual(FString::Printf(TEXT("[%s] phase remains None"), Case.Name),
 				Instance->GetCurrentPhase(), EMordecaiCastingPhase::None);
 		}
-		TestFalse(FString::Printf(TEXT("[%s] State_Casting removed"), Case.Name),
+		TestFalse(FString::Printf(TEXT("[%s] State_Casting remains absent"), Case.Name),
 			Env.PlayerHas(MordecaiGameplayTags::State_Casting));
-		TestFalse(FString::Printf(TEXT("[%s] State_CastingRooted removed"), Case.Name),
+		TestFalse(FString::Printf(TEXT("[%s] State_CastingRooted remains absent"), Case.Name),
 			Env.PlayerHas(MordecaiGameplayTags::State_CastingRooted));
 
 		// Verify spell effect did NOT land
@@ -455,7 +470,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				TestFalse(TEXT("[PlayerRespawn] State_Dead cleared"), Env.PlayerHas(MordecaiGameplayTags::State_Dead));
 
 				// 1. Fireball spawns a projectile
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* FireballData = MakeSpellData(FName(TEXT("Fireball")), 25.f, 0.f, 1000.f);
 				FGameplayAbilitySpecHandle FBHandle = PlayerASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_Fireball::StaticClass(), 1, INDEX_NONE, FireballData));
@@ -465,7 +480,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				DestroyAllProjectilesAndIllusions(Env.World);
 
 				// 2. Cone of Cold damages enemy in cone
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				const float HPBeforeCone = GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute());
 				UMordecaiSpellDataAsset* ConeData = MakeSpellData(FName(TEXT("ConeOfCold")), 20.f, 0.f, 500.f, 90.f);
 				FGameplayAbilitySpecHandle ConeHandle = PlayerASC->GiveAbility(
@@ -476,7 +491,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 					GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute()) < HPBeforeCone);
 
 				// 3. Magic Missile spawns projectile(s)
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* MMData = MakeSpellData(FName(TEXT("MagicMissile")), 30.f, 0.f, 1000.f);
 				FGameplayAbilitySpecHandle MMHandle = PlayerASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_MagicMissile::StaticClass(), 1, INDEX_NONE, MMData));
@@ -486,7 +501,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				DestroyAllProjectilesAndIllusions(Env.World);
 
 				// 4. Enfeeble applies Status_Weakened to enemy
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* EnfeebleData = MakeSpellData(FName(TEXT("Enfeeble")), 25.f, 10.f, 600.f);
 				FGameplayAbilitySpecHandle EnfHandle = PlayerASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_Enfeeble::StaticClass(), 1, INDEX_NONE, EnfeebleData));
@@ -496,7 +511,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 					EnemyASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_Weakened));
 
 				// 5. Illusion spawns decoy
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* IllusionData = MakeSpellData(FName(TEXT("Illusion")), 50.f, 5.f, 600.f);
 				FGameplayAbilitySpecHandle IllHandle = PlayerASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_Illusion::StaticClass(), 1, INDEX_NONE, IllusionData));
@@ -508,7 +523,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				// 6. Blink teleports player forward and grants State_Invulnerable (face +Y clear of enemy)
 				Env.Player->SetActorRotation(FRotator(0.f, 90.f, 0.f));
 				const FVector LocBeforeBlink = Env.Player->GetActorLocation();
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* BlinkData = MakeSpellData(FName(TEXT("Blink")), 0.f, 0.3f, 400.f, 0.f, 0.f, 0.f, 0.2f);
 				FGameplayAbilitySpecHandle BlinkHandle = PlayerASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_Blink::StaticClass(), 1, INDEX_NONE, BlinkData));
@@ -517,10 +532,11 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 					FVector::Dist(Env.Player->GetActorLocation(), LocBeforeBlink) > 100.f);
 				TestTrue(TEXT("[PlayerRespawn] Blink granted State_Invulnerable"),
 					Env.PlayerHas(MordecaiGameplayTags::State_Invulnerable));
+				Env.TickFrames(10); // Let Blink recovery (0.2s) and invulnerability (0.3s) finish cleanly
 
 				// 7. Reusing the exact same ability handle after a mid-windup death + respawn works cleanly
 				Env.Player->SetActorRotation(FRotator::ZeroRotator);
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* ReuseData = MakeSpellData(
 					FName(TEXT("FireballReuse")), 25.f, 0.f, 1000.f, 0.f, 0.25f, 0.15f, 0.10f, 2);
 				FGameplayAbilitySpecHandle ReuseHandle = PlayerASC->GiveAbility(
@@ -528,10 +544,12 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				TestTrue(TEXT("[PlayerRespawnReuse] initial windup activation"), PlayerASC->TryActivateAbility(ReuseHandle));
 				Env.TickFrames(2);
 				Env.ApplyPlayerHealthDelta(-1000.f);
+				TestTrue(TEXT("[PlayerRespawnReuse] player died mid-windup"), Env.Player->IsDead());
 				Env.TickFrames(15);
+				TestEqual(TEXT("[PlayerRespawnReuse] no projectile spawned from dead cast"), CountProjectiles(Env.World), 0);
 				DestroyAllProjectilesAndIllusions(Env.World);
 				Env.Player->HandlePlayerRespawn();
-				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				PlayerASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				TestTrue(TEXT("[PlayerRespawnReuse] same handle activates again after mid-windup death + respawn"),
 					PlayerASC->TryActivateAbility(ReuseHandle));
 				Env.TickFrames(12);
@@ -561,7 +579,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				TestFalse(TEXT("[EnemyResetForArena] State_Dead cleared"),
 					EnemyASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead));
 
-				EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* FireballData = MakeSpellData(FName(TEXT("Fireball")), 25.f, 0.f, 1000.f);
 				FGameplayAbilitySpecHandle FBHandle = EnemyASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_Fireball::StaticClass(), 1, INDEX_NONE, FireballData));
@@ -571,7 +589,7 @@ bool FMordecaiSpell_SpellBase_RespawnAndResetForArenaRestoreSpellCasting::RunTes
 				TestTrue(TEXT("[EnemyResetForArena] Fireball spawned projectile"), CountProjectiles(Env.World) >= 1);
 				DestroyAllProjectilesAndIllusions(Env.World);
 
-				EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 20.f);
+				EnemyASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 				UMordecaiSpellDataAsset* StoneData = MakeSpellData(FName(TEXT("StoneSkin")), 5.f, 10.f, 0.f);
 				FGameplayAbilitySpecHandle StoneHandle = EnemyASC->GiveAbility(
 					FGameplayAbilitySpec(UMordecaiGA_StoneSkin::StaticClass(), 1, INDEX_NONE, StoneData));

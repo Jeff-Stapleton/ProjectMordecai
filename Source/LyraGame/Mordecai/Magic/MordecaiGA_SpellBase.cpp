@@ -231,6 +231,14 @@ void UMordecaiGA_SpellBase::ActivateAbility(
 		return;
 	}
 
+	bCooldownApplied = false;
+
+	if (IsCasterDead())
+	{
+		CancelAbility(Handle, ActorInfo, ActivationInfo, true);
+		return;
+	}
+
 	// AC-019.4: Deduct SP on activation (cost committed)
 	ApplySpellPointCost();
 
@@ -254,8 +262,6 @@ void UMordecaiGA_SpellBase::ActivateAbility(
 			EGameplayTagEventType::NewOrRemoved).AddUObject(
 				this, &UMordecaiGA_SpellBase::OnCasterDeadTagChanged);
 	}
-
-	bCooldownApplied = false;
 
 	if (IsCasterDead())
 	{
@@ -304,12 +310,17 @@ void UMordecaiGA_SpellBase::EndAbility(
 	// Remove movement policy tag
 	RemoveMovementPolicyTag();
 
+	UAbilitySystemComponent* ASCForCleanup =
+		(ActorInfo && ActorInfo->AbilitySystemComponent.IsValid())
+			? ActorInfo->AbilitySystemComponent.Get()
+			: GetAbilitySystemComponentFromActorInfo();
+
 	// Unregister damage event callback
 	if (DamageEventDelegateHandle.IsValid())
 	{
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		if (ASCForCleanup)
 		{
-			ASC->GenericGameplayEventCallbacks.FindOrAdd(
+			ASCForCleanup->GenericGameplayEventCallbacks.FindOrAdd(
 				MordecaiGameplayTags::Event_DamageTaken).Remove(DamageEventDelegateHandle);
 		}
 		DamageEventDelegateHandle.Reset();
@@ -318,9 +329,9 @@ void UMordecaiGA_SpellBase::EndAbility(
 	// Unregister caster death tag callback
 	if (DeadTagDelegateHandle.IsValid())
 	{
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		if (ASCForCleanup)
 		{
-			ASC->RegisterGameplayTagEvent(
+			ASCForCleanup->RegisterGameplayTagEvent(
 				MordecaiGameplayTags::State_Dead,
 				EGameplayTagEventType::NewOrRemoved).Remove(DeadTagDelegateHandle);
 		}
