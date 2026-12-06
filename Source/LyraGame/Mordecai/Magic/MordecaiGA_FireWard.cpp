@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_FireWard::UMordecaiGA_FireWard(const FObjectInitializer& ObjectIniti
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_FireWard);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -106,12 +109,24 @@ void UMordecaiGA_FireWard::OnSpellCast()
 		return;
 	}
 
+	if (ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead))
+	{
+		return;
+	}
+
+	// Replace any existing FireWard GE before setting the new shield HP and applying the refreshed instance.
+	{
+		FGameplayTagContainer FireWardTags;
+		FireWardTags.AddTag(MordecaiGameplayTags::Status_FireWard);
+		ASC->RemoveActiveEffectsWithGrantedTags(FireWardTags);
+	}
+
 	// AC-021.8: Set FireWardShieldHP attribute to BasePower
 	ASC->ApplyModToAttribute(UMordecaiAttributeSet::GetFireWardShieldHPAttribute(),
 		EGameplayModOp::Override, ShieldAmount);
 
 	// AC-021.9: Create duration GE that grants Status.FireWard tag
-	UGameplayEffect* WardGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiFireWard"));
+	UGameplayEffect* WardGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	WardGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	WardGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -121,22 +136,48 @@ void UMordecaiGA_FireWard::OnSpellCast()
 	TagChanges.AddTag(MordecaiGameplayTags::Status_FireWard);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
 
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		WardGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
+
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
 	Context.AddSourceObject(this);
 
 	FGameplayEffectSpec Spec(WardGE, Context, 1.0f);
-	ASC->ApplyGameplayEffectSpecToSelf(Spec);
+	const FActiveGameplayEffectHandle ActiveHandle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
+
+	// Clear FireWardShieldHP when the ward GE ends (death, expiry, or removal) so no residual shield survives.
+	TWeakObjectPtr<UAbilitySystemComponent> WeakASC(ASC);
+	if (FOnActiveGameplayEffectRemoved_Info* RemovedDelegate = ASC->OnGameplayEffectRemoved_InfoDelegate(ActiveHandle))
+	{
+		RemovedDelegate->AddLambda(
+			[WeakASC](const FGameplayEffectRemovalInfo&)
+			{
+				if (WeakASC.IsValid() &&
+					!WeakASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_FireWard) &&
+					WeakASC->GetNumericAttribute(UMordecaiAttributeSet::GetFireWardShieldHPAttribute()) > 0.f)
+				{
+					WeakASC->ApplyModToAttribute(
+						UMordecaiAttributeSet::GetFireWardShieldHPAttribute(),
+						EGameplayModOp::Override,
+						0.f);
+				}
+			});
+	}
 
 	// AC-021.9/AC-021.10: Monitor FireWardShieldHP attribute for depletion
 	// When shield HP reaches 0, remove the ward GE
 	ASC->GetGameplayAttributeValueChangeDelegate(
 		UMordecaiAttributeSet::GetFireWardShieldHPAttribute()).AddWeakLambda(
 		GetAvatarActorFromActorInfo(),
-		[ASC](const FOnAttributeChangeData& Data)
+		[WeakASC](const FOnAttributeChangeData& Data)
 		{
-			if (Data.NewValue <= 0.f &&
-				ASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_FireWard))
+			if (WeakASC.IsValid() &&
+				Data.NewValue <= 0.f &&
+				WeakASC->HasMatchingGameplayTag(MordecaiGameplayTags::Status_FireWard))
 			{
 				// Shield depleted — remove all GEs that grant FireWard tag
 				FGameplayEffectQuery Query;
@@ -147,7 +188,7 @@ void UMordecaiGA_FireWard::OnSpellCast()
 						Effect.Spec.GetAllGrantedTags(GrantedTags);
 						return GrantedTags.HasTag(MordecaiGameplayTags::Status_FireWard);
 					});
-				ASC->RemoveActiveEffects(Query);
+				WeakASC->RemoveActiveEffects(Query);
 			}
 		});
 }

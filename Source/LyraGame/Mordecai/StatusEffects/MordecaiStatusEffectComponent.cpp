@@ -670,8 +670,7 @@ void UMordecaiStatusEffectComponent::UpdateShockedBlockCostModifier(int32 StackC
 	}
 
 	// Create new dynamic Infinite GE with the correct magnitude
-	UGameplayEffect* CompanionGE = NewObject<UGameplayEffect>(
-		GetTransientPackage(), TEXT("GE_MordecaiShockedBlockCostModifier"));
+	UGameplayEffect* CompanionGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	CompanionGE->DurationPolicy = EGameplayEffectDurationType::Infinite;
 
 	FGameplayModifierInfo& Mod = CompanionGE->Modifiers.AddDefaulted_GetRef();

@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_Bless::UMordecaiGA_Bless(const FObjectInitializer& ObjectInitializer
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Bless);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +87,7 @@ void UMordecaiGA_Bless::OnSpellCast()
 	}
 
 	// AC-022.1/AC-022.2: Create duration GE that increases both damage multipliers
-	UGameplayEffect* BlessGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiBless"));
+	UGameplayEffect* BlessGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	BlessGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	BlessGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -117,6 +120,21 @@ void UMordecaiGA_Bless::OnSpellCast()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_Blessed);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		BlessGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
+
+	// AC-022.3: Replace any existing Bless buff on this ASC before applying the refreshed
+	// instance so single-stack refresh is preserved with unique GE instances.
+	if (!ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead))
+	{
+		FGameplayTagContainer BlessTags;
+		BlessTags.AddTag(MordecaiGameplayTags::Status_Blessed);
+		ASC->RemoveActiveEffectsWithGrantedTags(BlessTags);
+	}
 
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();

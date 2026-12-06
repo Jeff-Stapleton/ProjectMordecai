@@ -691,3 +691,21 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Documented by automation test
   `Mordecai.Spell.StoneSkin.ReducesEachDamageInstanceSeparately`.
 - Source: PM design call for Jeff (issue #211, 2026-12-04).
+
+---
+
+## 2026-12-06 — DECIDED (coordinator for Jeff): duration debuffs remove on target death (issue #223, PR #224)
+
+- The specs and `Specs/skill_sheet_v1.1.md` are silent on debuff lifetime at
+  death.
+- `Enfeeble`, `Sleep`, and `Snare` debuffs now remove when the afflicted target
+  receives `Mordecai.State.Dead` (target-side
+  `UTargetTagRequirementsGameplayEffectComponent`), matching the five player
+  duration buffs (`StoneSkin`, `Bless`, `FireWard`, `Blur`, `EnchantWeapon`) and
+  `Restoration` (PR #221).
+- These spells also block activation while the caster has `Mordecai.State.Dead`.
+- **Not yet covered (tracked as follow-up issue #225):** status-effect-system
+  GEs (`Rooted`, `Weakened`, `Burning`, etc.), `Blink` invulnerability, and
+  spell cooldown GEs.
+- Source: DECIDED (coordinator for Jeff) during issue #223 / PR #224 review
+  (2026-12-06).

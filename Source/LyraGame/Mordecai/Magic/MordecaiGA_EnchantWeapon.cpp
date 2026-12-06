@@ -6,6 +6,7 @@
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 // ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ UMordecaiGA_EnchantWeapon::UMordecaiGA_EnchantWeapon(const FObjectInitializer& O
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_EnchantWeapon);
 	SetAssetTags(Tags);
+
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
@@ -81,7 +84,7 @@ void UMordecaiGA_EnchantWeapon::OnSpellCast()
 	}
 
 	// AC-023.8: Create Enchant Weapon GE with duration
-	UGameplayEffect* EnchantGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiEnchantWeapon"));
+	UGameplayEffect* EnchantGE = NewObject<UGameplayEffect>(GetTransientPackage());
 	EnchantGE->DurationPolicy = EGameplayEffectDurationType::HasDuration;
 	EnchantGE->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(Duration));
 
@@ -106,6 +109,21 @@ void UMordecaiGA_EnchantWeapon::OnSpellCast()
 	FInheritedTagContainer TagChanges;
 	TagChanges.AddTag(MordecaiGameplayTags::Status_EnchantedWeapon);
 	TargetTagsComp.SetAndApplyTargetTagChanges(TagChanges);
+
+	UTargetTagRequirementsGameplayEffectComponent& TagReqsComp =
+		EnchantGE->FindOrAddComponent<UTargetTagRequirementsGameplayEffectComponent>();
+	TagReqsComp.ApplicationTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.OngoingTagRequirements.IgnoreTags.AddTag(MordecaiGameplayTags::State_Dead);
+	TagReqsComp.RemovalTagRequirements.RequireTags.AddTag(MordecaiGameplayTags::State_Dead);
+
+	// AC-023.8: Replace any existing Enchant Weapon buff on this ASC before applying the refreshed
+	// instance so single-stack refresh is preserved with unique GE instances.
+	if (!ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead))
+	{
+		FGameplayTagContainer EnchantTags;
+		EnchantTags.AddTag(MordecaiGameplayTags::Status_EnchantedWeapon);
+		ASC->RemoveActiveEffectsWithGrantedTags(EnchantTags);
+	}
 
 	// Apply to self
 	FGameplayEffectContextHandle Context = ASC->MakeEffectContext();

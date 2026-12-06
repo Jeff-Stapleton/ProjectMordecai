@@ -380,7 +380,7 @@ void UMordecaiEquipmentComponent::ApplyWeaponEffects(const UMordecaiWeaponDataAs
 	// AC-024.6: Apply StatModifiers as an infinite-duration GE
 	if (WeaponData->StatModifiers.Num() > 0)
 	{
-		UGameplayEffect* StatGE = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("GE_MordecaiWeaponStatMod"));
+		UGameplayEffect* StatGE = NewObject<UGameplayEffect>(GetTransientPackage());
 		StatGE->DurationPolicy = EGameplayEffectDurationType::Infinite;
 
 		for (const FMordecaiStatModifier& StatMod : WeaponData->StatModifiers)
