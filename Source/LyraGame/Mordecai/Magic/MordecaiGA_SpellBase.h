@@ -133,9 +133,12 @@ protected:
 	void ApplyMovementPolicyTag();
 	void RemoveMovementPolicyTag();
 
-	// --- Interruption ---
+	// --- Interruption & Caster Death ---
 	void OnDamageTakenCallback(const FGameplayEventData* Payload);
+	void OnCasterDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
+	bool IsCasterDead() const;
 	FDelegateHandle DamageEventDelegateHandle;
+	FDelegateHandle DeadTagDelegateHandle;
 
 	// --- Internal Helpers ---
 	float ComputeAttributeScalingSumFromASC() const;

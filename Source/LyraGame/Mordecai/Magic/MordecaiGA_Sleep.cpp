@@ -22,8 +22,6 @@ UMordecaiGA_Sleep::UMordecaiGA_Sleep(const FObjectInitializer& ObjectInitializer
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Sleep);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

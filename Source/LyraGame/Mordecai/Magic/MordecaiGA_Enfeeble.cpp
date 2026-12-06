@@ -21,8 +21,6 @@ UMordecaiGA_Enfeeble::UMordecaiGA_Enfeeble(const FObjectInitializer& ObjectIniti
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Enfeeble);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

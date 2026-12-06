@@ -20,8 +20,6 @@ UMordecaiGA_EnchantWeapon::UMordecaiGA_EnchantWeapon(const FObjectInitializer& O
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_EnchantWeapon);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

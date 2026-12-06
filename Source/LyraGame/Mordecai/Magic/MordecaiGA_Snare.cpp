@@ -20,8 +20,6 @@ UMordecaiGA_Snare::UMordecaiGA_Snare(const FObjectInitializer& ObjectInitializer
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Snare);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

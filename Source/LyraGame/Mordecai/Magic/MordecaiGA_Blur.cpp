@@ -22,8 +22,6 @@ UMordecaiGA_Blur::UMordecaiGA_Blur(const FObjectInitializer& ObjectInitializer)
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Blur);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------
