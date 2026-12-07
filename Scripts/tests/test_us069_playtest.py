@@ -39,12 +39,20 @@ def load_playtest():
 
 us069 = load_playtest()
 # Exercise one representative case in each full fake-world run; the static test below locks the
-# shipped 6x5 matrix, and the actual Tier 4 script process retains all 30 real timing cases.
+# shipped 30-trial matrix, and the actual Tier 4 script process retains all 30 real timing cases.
 REAL_I_REPRESS_HOLDS_S = us069.I_REPRESS_HOLDS_S
 REAL_I_REPRESS_GAPS_S = us069.I_REPRESS_GAPS_S
-us069.I_REPRESS_HOLDS_S = (0.001,)
-us069.I_REPRESS_GAPS_S = (0.0,)
+REAL_I_REPRESS_TRIALS = us069.I_REPRESS_TRIALS
+us069.I_REPRESS_TRIALS = ({
+    "open_hold_s": 0.001,
+    "hold_s": 0.001,
+    "gap_s": 0.0,
+    "focus": "none",
+    "hold_w": False,
+},)
+us069.I_REPRESS_TAP_S = 0.001
 us069.I_REPRESS_TIMEOUT_S = 0.02
+us069.I_REPRESS_LATE_TIMEOUT_S = 0.04
 
 
 def read_jsonl(path):
@@ -452,12 +460,18 @@ class TestUs069CurrentGame(PlaytestCase):
         for k in ("Escape", "W", "Q", "Gamepad_LeftShoulder", "Gamepad_RightShoulder",
                   "Gamepad_FaceButton_Right", "Gamepad_Special_Right", "I"):
             self.assertIn(k, keys)
-        # Existing I checks use five commands; the representative issue-185 trial uses six more.
-        self.assertEqual(keys.count("I"), 11)
+        # Existing I checks use five commands; the representative issue-185 trial uses five more
+        # (open tap, close press, close release, immediate short repress tap, cleanup tap).
+        self.assertEqual(keys.count("I"), 10)
         actions = [r.get("action") for r in server.received
                    if r.get("cmd") == "key" and r.get("key") == "I"]
         self.assertEqual(actions[:5], ["tap", "tap", "tap", "press", "release"])
-        self.assertEqual(actions[5:], ["tap", "press", "release", "press", "release", "tap"])
+        self.assertEqual(actions[5:], ["tap", "press", "release", "tap", "tap"])
+        # No wait_until between the closing I release and the immediate short repress tap.
+        i_idxs = [idx for idx, r in enumerate(server.received)
+                  if r.get("cmd") == "key" and r.get("key") == "I"]
+        between = [r.get("cmd") for r in server.received[i_idxs[7] + 1:i_idxs[8]]]
+        self.assertNotIn("wait_until", between)
         self.assertFalse([r for r in server.received if r.get("route") == "viewport"])
         self.assertFalse([r for r in server.received if r.get("unsafe")])
         self.assertEqual(len([r for r in server.received if r.get("cmd") == "click"]), 4)
@@ -779,8 +793,24 @@ class TestUs069Plan(unittest.TestCase):
     def test_issue185_matrix_is_30_varied_trials(self):
         self.assertEqual(REAL_I_REPRESS_HOLDS_S, (0.03, 0.10, 0.49, 0.51, 0.75, 1.20))
         self.assertEqual(REAL_I_REPRESS_GAPS_S, (0.0, 0.005, 0.016, 0.05, 0.10))
-        self.assertEqual(len(REAL_I_REPRESS_HOLDS_S) * len(REAL_I_REPRESS_GAPS_S), 30)
         self.assertEqual(us069.I_REPRESS_FOCUS, ("none", "before", "during"))
+        self.assertEqual(len(REAL_I_REPRESS_TRIALS), 30)
+        # Every hold x focus combination appears independently at 0-gap (no modular aliasing).
+        hold_focus_pairs = {
+            (t["hold_s"], t["focus"])
+            for t in REAL_I_REPRESS_TRIALS
+            if t["gap_s"] == 0.0 and not t["hold_w"] and t["open_hold_s"] < 0.5
+        }
+        self.assertTrue(
+            {(h, f) for h in REAL_I_REPRESS_HOLDS_S for f in us069.I_REPRESS_FOCUS}.issubset(
+                hold_focus_pairs
+            )
+        )
+        # All 5 release gaps, opening-I holds past 0.5 s, and W-held trials are included.
+        self.assertTrue(set(REAL_I_REPRESS_GAPS_S).issubset({t["gap_s"] for t in REAL_I_REPRESS_TRIALS}))
+        self.assertTrue(any(t["open_hold_s"] > 0.5 for t in REAL_I_REPRESS_TRIALS))
+        self.assertTrue(any(t["hold_w"] for t in REAL_I_REPRESS_TRIALS))
+        self.assertLess(us069.I_REPRESS_TAP_S, 0.5)
         self.assertIn("30 varied trials", us069.PLAN[-5].does)
 
     def test_plan_prints_the_steps_table(self):
