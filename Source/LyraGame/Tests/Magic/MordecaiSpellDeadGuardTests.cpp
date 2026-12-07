@@ -726,8 +726,6 @@ bool FMordecaiSpell_MagicMissile_LivingCasterFiresFullVolley::RunTest(const FStr
 	}
 
 	Env.Player->SetActorRotation(FRotator::ZeroRotator); // Facing +X
-	// Place enemy ~4 deg off +X within aim-assist cone (default angles: 0, 2, 4, 6 deg) and far enough not to overlap.
-	Env.SpawnEnemy(FVector(1200.f, 370.f, 100.f), {});
 
 	UAbilitySystemComponent* CasterASC = Env.GetPlayerASC();
 	CasterASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
@@ -778,7 +776,7 @@ bool FMordecaiSpell_MagicMissile_LivingCasterFiresFullVolley::RunTest(const FStr
 	TestFalse(TEXT("ability ended cleanly after Recovery"), PostSpec && PostSpec->IsActive());
 	TestFalse(TEXT("State_Casting cleared after Recovery"), Env.PlayerHas(MordecaiGameplayTags::State_Casting));
 
-	// Verify each missile's damage profile and aim-assisted direction
+	// Verify each missile's damage profile, spec, and caster-forward direction
 	int32 Checked = 0;
 	for (TActorIterator<AMordecaiProjectile> It(Env.World); It; ++It)
 	{
@@ -788,8 +786,10 @@ bool FMordecaiSpell_MagicMissile_LivingCasterFiresFullVolley::RunTest(const FStr
 			TestEqual(TEXT("missile damage type is Arcane"), It->GetDamageProfile().DamageType, EMordecaiDamageType::Arcane);
 			TestTrue(TEXT("missile damage equals SpellPower / 3 (10)"),
 				FMath::IsNearlyEqual(It->GetDamageProfile().BasePower, 10.f, 0.01f));
-			TestTrue(TEXT("missile aim-assisted toward off-axis enemy (+Y)"),
-				It->GetActorForwardVector().Y > 0.02f);
+			TestTrue(TEXT("missile speed matches spec (500)"),
+				FMath::IsNearlyEqual(It->GetSpec().Speed, 500.f, 0.01f));
+			TestTrue(TEXT("missile fires along caster aim direction (+X)"),
+				It->GetActorForwardVector().X > 0.99f);
 		}
 	}
 	TestEqual(TEXT("verified all 3 projectiles"), Checked, 3);
