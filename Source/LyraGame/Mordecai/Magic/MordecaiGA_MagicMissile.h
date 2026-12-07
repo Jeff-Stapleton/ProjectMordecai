@@ -45,6 +45,7 @@ protected:
 	//~ End UGameplayAbility interface
 
 	virtual void OnSpellCast() override;
+	virtual void HandleRecoveryComplete() override;
 
 	/** Fire a single Magic Missile projectile toward the best target. */
 	void FireSingleMissile(float DamageMagnitude);
@@ -64,4 +65,7 @@ private:
 
 	/** Damage per missile (cached at cast start). */
 	float CachedDamagePerMissile = 0.f;
+
+	/** Set when normal Recovery completes while volley missiles are still in flight. */
+	bool bRecoveryCompleted = false;
 };

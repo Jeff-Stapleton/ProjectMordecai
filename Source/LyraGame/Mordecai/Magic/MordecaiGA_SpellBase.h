@@ -123,7 +123,7 @@ protected:
 	// --- Phase Callbacks ---
 	void HandleWindupComplete();
 	void HandleCastComplete();
-	void HandleRecoveryComplete();
+	virtual void HandleRecoveryComplete();
 
 	// --- SP & Cooldown ---
 	void ApplySpellPointCost();

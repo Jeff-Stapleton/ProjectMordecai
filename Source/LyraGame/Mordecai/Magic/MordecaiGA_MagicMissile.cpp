@@ -103,11 +103,30 @@ void UMordecaiGA_MagicMissile::OnSpellCast()
 	}
 }
 
+void UMordecaiGA_MagicMissile::HandleRecoveryComplete()
+{
+	if (MissilesRemaining > 0 && IsActive() && !IsCasterDead())
+	{
+		bRecoveryCompleted = true;
+		OnSpellRecoveryComplete();
+		TransitionToPhase(EMordecaiCastingPhase::None);
+		return;
+	}
+
+	Super::HandleRecoveryComplete();
+}
+
 void UMordecaiGA_MagicMissile::HandleMissileTimerTick()
 {
 	if (!IsActive() || IsCasterDead() || MissilesRemaining <= 0)
 	{
+		const bool bShouldEnd = bRecoveryCompleted && IsActive();
+		const bool bCancelled = IsCasterDead();
 		ClearMissileVolley();
+		if (bShouldEnd)
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
+		}
 		return;
 	}
 
@@ -116,7 +135,13 @@ void UMordecaiGA_MagicMissile::HandleMissileTimerTick()
 
 	if (MissilesRemaining <= 0 || !IsActive() || IsCasterDead())
 	{
+		const bool bShouldEnd = bRecoveryCompleted && IsActive();
+		const bool bCancelled = IsCasterDead();
 		ClearMissileVolley();
+		if (bShouldEnd)
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
+		}
 	}
 }
 
@@ -129,6 +154,7 @@ void UMordecaiGA_MagicMissile::ClearMissileVolley()
 	MissileTimerHandle.Invalidate();
 	MissilesRemaining = 0;
 	CachedDamagePerMissile = 0.f;
+	bRecoveryCompleted = false;
 }
 
 // ---------------------------------------------------------------------------
