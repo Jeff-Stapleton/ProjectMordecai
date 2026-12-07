@@ -700,6 +700,75 @@ bool FMordecaiSpell_MagicMissile_CasterDeathDuringVolleyStopsRemainingMissiles::
 
 	DestroyAllProjectilesAndIllusions(Env.World);
 	Env.TeardownDefender();
+
+	// Part 2: Caster dies during deferred-end tail (RecoveryTime=0 already complete, missiles 2..3 pending)
+	{
+		FDefenseTestEnv TailEnv;
+		if (TestTrue(TEXT("[DeferredTailDeath] defense env initialized"), TailEnv.SetupDefender(FVector(200.f, 300.f, 100.f))))
+		{
+			TailEnv.Player->SetActorRotation(FRotator::ZeroRotator);
+			UAbilitySystemComponent* TailASC = TailEnv.GetPlayerASC();
+			TailASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+
+			// RecoveryTime=0.0f (data-asset default) completes synchronously on Cast end, deferring EndAbility until missile 3
+			UMordecaiSpellDataAsset* TailData = MakeSpellData(
+				FName(TEXT("MagicMissile")),
+				/*BasePower=*/30.f,
+				/*BuffDuration=*/0.f,
+				/*Range=*/5000.f,
+				/*ArcDegrees=*/0.f,
+				/*WindupTime=*/0.05f,
+				/*CastTime=*/0.60f,
+				/*RecoveryTime=*/0.0f,
+				/*SPCost=*/2,
+				/*CooldownDuration=*/5.0f,
+				/*CooldownTag=*/MordecaiGameplayTags::Cooldown_Spell);
+			TailData->ProjectileCount = 3;
+			TailData->ProjectileSpeed = 500.f;
+			TailData->ProjectileLifetime = 5.0f;
+
+			const FGameplayAbilitySpecHandle TailHandle = TailASC->GiveAbility(
+				FGameplayAbilitySpec(UMordecaiGA_MagicMissile::StaticClass(), 1, INDEX_NONE, TailData));
+			TestTrue(TEXT("[DeferredTailDeath] Magic Missile activated"), TailASC->TryActivateAbility(TailHandle));
+
+			for (int32 Frame = 0; Frame < 30 && CountProjectiles(TailEnv.World) < 1; ++Frame)
+			{
+				TailEnv.TickFrames(1);
+			}
+			TestEqual(TEXT("[DeferredTailDeath] missile 1 fired"), CountProjectiles(TailEnv.World), 1);
+
+			const FGameplayAbilitySpec* TailSpec = TailASC->FindAbilitySpecFromHandle(TailHandle);
+			UMordecaiGA_SpellBase* TailInstance = TailSpec ? Cast<UMordecaiGA_SpellBase>(TailSpec->GetPrimaryInstance()) : nullptr;
+			TestTrue(TEXT("[DeferredTailDeath] ability remains active during deferred volley tail"),
+				TailSpec && TailSpec->IsActive());
+			if (TailInstance)
+			{
+				TestEqual(TEXT("[DeferredTailDeath] Recovery already complete (phase None)"),
+					TailInstance->GetCurrentPhase(), EMordecaiCastingPhase::None);
+			}
+
+			// Advance +0.10s (still before missile 2 at +0.20s), then kill caster
+			TailEnv.TickFrames(2);
+			TestEqual(TEXT("[DeferredTailDeath] still 1 missile before death"), CountProjectiles(TailEnv.World), 1);
+
+			TailEnv.ApplyPlayerHealthDelta(-1000.f);
+			TestTrue(TEXT("[DeferredTailDeath] caster died"), TailEnv.Player->IsDead());
+			const FGameplayAbilitySpec* DeadTailSpec = TailASC->FindAbilitySpecFromHandle(TailHandle);
+			TestFalse(TEXT("[DeferredTailDeath] ability ended immediately on death during deferred tail"),
+				DeadTailSpec && DeadTailSpec->IsActive());
+			TestFalse(TEXT("[DeferredTailDeath] State_Casting cleared on death"),
+				TailEnv.PlayerHas(MordecaiGameplayTags::State_Casting));
+
+			// Advance +1.00s past full volley window — no further missiles may spawn
+			TailEnv.TickFrames(20);
+			TestEqual(TEXT("[DeferredTailDeath] only missile 1 exists after death in deferred tail"),
+				CountProjectiles(TailEnv.World), 1);
+
+			DestroyAllProjectilesAndIllusions(TailEnv.World);
+		}
+		TailEnv.TeardownDefender();
+	}
+
 	return true;
 }
 
@@ -801,10 +870,9 @@ bool FMordecaiSpell_MagicMissile_LivingCasterFiresFullVolley::RunTest(const FStr
 
 // ---------------------------------------------------------------------------
 // 6. Mordecai.Spell.MagicMissile.NonDeathCancelStopsRemainingMissiles (Issue #230)
-// Verifies that ending Magic Missile for non-death reasons — (A) explicit
-// CancelAbilityHandle while alive, and (B) normal EndAbility when Recovery
-// finishes before remaining missiles — stops the volley and leaves the
-// InstancedPerActor ability reusable for a subsequent full volley.
+// Verifies that explicitly cancelling Magic Missile while alive stops remaining
+// missiles immediately (both during Recovery and during a deferred-end tail)
+// and leaves the InstancedPerActor ability reusable for a subsequent full volley.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_MagicMissile_NonDeathCancelStopsRemainingMissiles,
 	"Mordecai.Spell.MagicMissile.NonDeathCancelStopsRemainingMissiles",
@@ -871,41 +939,202 @@ bool FMordecaiSpell_MagicMissile_NonDeathCancelStopsRemainingMissiles::RunTest(c
 		Env.TeardownDefender();
 	}
 
-	// Part B: Normal EndAbility (Recovery ends before missile 2) also clears the volley timer
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Mordecai.Spell.MagicMissile.LivingCasterCompletesVolleyWhenRecoveryShorterThanVolley (Issue #230)
+// Regression test: when RecoveryTime == 0 (data-asset default) or RecoveryTime
+// < volley tail, a living caster still fires all N missiles at SpellPower/N
+// each, normal EndAbility is deferred until after the last missile, cooldown
+// still starts at HandleCastComplete (unchanged from main), and re-activation
+// works cleanly once cooldown clears.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecaiSpell_MagicMissile_LivingCasterCompletesVolleyWhenRecoveryShorterThanVolley,
+	"Mordecai.Spell.MagicMissile.LivingCasterCompletesVolleyWhenRecoveryShorterThanVolley",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiSpell_MagicMissile_LivingCasterCompletesVolleyWhenRecoveryShorterThanVolley::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryDefenseTest;
+	using namespace MordecaiSpellDeadGuardTest;
+
+	// Case 1: RecoveryTime = 0.0f (UMordecaiSpellDataAsset default), CastTime = 0.60s, N = 3, Cooldown = 1.0s
 	{
 		FDefenseTestEnv Env;
-		if (TestTrue(TEXT("[NormalEnd] defense env initialized"), Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
+		if (TestTrue(TEXT("[RecoveryZero] defense env initialized"), Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
 		{
 			Env.Player->SetActorRotation(FRotator::ZeroRotator);
 			UAbilitySystemComponent* CasterASC = Env.GetPlayerASC();
 			CasterASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
 
-			// CastTime=0.60s (Interval=0.20s), RecoveryTime=0.10s (ends normally before missile 2 at +0.20s)
 			UMordecaiSpellDataAsset* MMData = MakeSpellData(
 				FName(TEXT("MagicMissile")),
-				30.f, 0.f, 5000.f, 0.f,
-				/*WindupTime=*/0.05f, /*CastTime=*/0.60f, /*RecoveryTime=*/0.10f,
-				/*SPCost=*/2, /*CooldownDuration=*/0.f, FGameplayTag());
+				/*BasePower=*/30.f,
+				/*BuffDuration=*/0.f,
+				/*Range=*/5000.f,
+				/*ArcDegrees=*/0.f,
+				/*WindupTime=*/0.05f,
+				/*CastTime=*/0.60f,
+				/*RecoveryTime=*/0.0f,
+				/*SPCost=*/2,
+				/*CooldownDuration=*/1.0f,
+				/*CooldownTag=*/MordecaiGameplayTags::Cooldown_Spell);
 			MMData->ProjectileCount = 3;
 			MMData->ProjectileSpeed = 500.f;
 			MMData->ProjectileLifetime = 5.0f;
 
 			const FGameplayAbilitySpecHandle Handle = CasterASC->GiveAbility(
 				FGameplayAbilitySpec(UMordecaiGA_MagicMissile::StaticClass(), 1, INDEX_NONE, MMData));
-			TestTrue(TEXT("[NormalEnd] Magic Missile activated"), CasterASC->TryActivateAbility(Handle));
+			TestTrue(TEXT("[RecoveryZero] Magic Missile activated"), CasterASC->TryActivateAbility(Handle));
 
 			for (int32 Frame = 0; Frame < 30 && CountProjectiles(Env.World) < 1; ++Frame)
 			{
 				Env.TickFrames(1);
 			}
-			TestEqual(TEXT("[NormalEnd] missile 1 fired"), CountProjectiles(Env.World), 1);
+			TestEqual(TEXT("[RecoveryZero] missile 1 fired on Cast completion"), CountProjectiles(Env.World), 1);
 
-			// Advance past Recovery (0.10s) and original volley interval (0.40s)
-			Env.TickFrames(20);
+			// Cooldown must start immediately at HandleCastComplete (same timing as main)
+			TestTrue(TEXT("[RecoveryZero] cooldown started immediately at HandleCastComplete"),
+				Env.PlayerHas(MordecaiGameplayTags::Cooldown_Spell));
+			const FGameplayAbilitySpec* DeferredSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
+			UMordecaiGA_SpellBase* Instance = DeferredSpec ? Cast<UMordecaiGA_SpellBase>(DeferredSpec->GetPrimaryInstance()) : nullptr;
+			TestTrue(TEXT("[RecoveryZero] ability stays active during deferred volley tail"),
+				DeferredSpec && DeferredSpec->IsActive());
+			if (Instance)
+			{
+				TestEqual(TEXT("[RecoveryZero] Recovery completed (phase None)"),
+					Instance->GetCurrentPhase(), EMordecaiCastingPhase::None);
+			}
+
+			// +0.25s: missile 2 fired at +0.20s; ability still active until missile 3
+			Env.TickFrames(5);
+			TestEqual(TEXT("[RecoveryZero] 2 missiles fired by +0.25s"), CountProjectiles(Env.World), 2);
+			TestTrue(TEXT("[RecoveryZero] ability still active while missile 3 pending"),
+				CasterASC->FindAbilitySpecFromHandle(Handle) && CasterASC->FindAbilitySpecFromHandle(Handle)->IsActive());
+
+			// +0.45s: missile 3 fired at +0.40s; ability ends immediately after missile 3
+			Env.TickFrames(4);
+			TestEqual(TEXT("[RecoveryZero] all 3 missiles fired"), CountProjectiles(Env.World), 3);
 			const FGameplayAbilitySpec* PostSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
-			TestFalse(TEXT("[NormalEnd] ability ended normally"), PostSpec && PostSpec->IsActive());
-			TestEqual(TEXT("[NormalEnd] no further missiles fire after normal EndAbility"),
-				CountProjectiles(Env.World), 1);
+			TestFalse(TEXT("[RecoveryZero] ability ended after last missile"), PostSpec && PostSpec->IsActive());
+			TestFalse(TEXT("[RecoveryZero] State_Casting cleared after last missile"),
+				Env.PlayerHas(MordecaiGameplayTags::State_Casting));
+
+			// Verify each projectile has Arcane damage = SpellPower / 3 (10)
+			int32 Verified = 0;
+			for (TActorIterator<AMordecaiProjectile> It(Env.World); It; ++It)
+			{
+				if (IsValid(*It))
+				{
+					++Verified;
+					TestEqual(TEXT("[RecoveryZero] missile damage type is Arcane"),
+						It->GetDamageProfile().DamageType, EMordecaiDamageType::Arcane);
+					TestTrue(TEXT("[RecoveryZero] missile damage equals SpellPower / 3 (10)"),
+						FMath::IsNearlyEqual(It->GetDamageProfile().BasePower, 10.f, 0.01f));
+				}
+			}
+			TestEqual(TEXT("[RecoveryZero] verified all 3 projectiles"), Verified, 3);
+
+			// Cooldown (1.0s from HandleCastComplete) still blocks re-activation at +0.45s
+			TestTrue(TEXT("[RecoveryZero] cooldown still active at +0.45s"),
+				Env.PlayerHas(MordecaiGameplayTags::Cooldown_Spell));
+			TestFalse(TEXT("[RecoveryZero] re-activation blocked while cooldown active"),
+				CasterASC->TryActivateAbility(Handle));
+
+			// Advance +0.65s (total +1.10s from HandleCastComplete): cooldown expires and recast fires all 3 missiles
+			DestroyAllProjectilesAndIllusions(Env.World);
+			Env.TickFrames(13);
+			TestFalse(TEXT("[RecoveryZero] cooldown expired at +1.10s (started at HandleCastComplete, not deferred end)"),
+				Env.PlayerHas(MordecaiGameplayTags::Cooldown_Spell));
+			TestTrue(TEXT("[RecoveryZero] recast succeeds after cooldown expires"),
+				CasterASC->TryActivateAbility(Handle));
+			for (int32 Frame = 0; Frame < 30 && CountProjectiles(Env.World) < 1; ++Frame)
+			{
+				Env.TickFrames(1);
+			}
+			Env.TickFrames(10); // +0.50s covers missiles 2 and 3
+			TestEqual(TEXT("[RecoveryZero] recast fires full 3-missile volley"), CountProjectiles(Env.World), 3);
+			TestFalse(TEXT("[RecoveryZero] recast ability ended after last missile"),
+				CasterASC->FindAbilitySpecFromHandle(Handle) && CasterASC->FindAbilitySpecFromHandle(Handle)->IsActive());
+
+			DestroyAllProjectilesAndIllusions(Env.World);
+		}
+		Env.TeardownDefender();
+	}
+
+	// Case 2: RecoveryTime = 0.10s (< volley tail 0.40s), CastTime = 0.60s, N = 3, Cooldown = 0.0f
+	{
+		FDefenseTestEnv Env;
+		if (TestTrue(TEXT("[ShortRecovery] defense env initialized"), Env.SetupDefender(FVector(200.f, 300.f, 100.f))))
+		{
+			Env.Player->SetActorRotation(FRotator::ZeroRotator);
+			UAbilitySystemComponent* CasterASC = Env.GetPlayerASC();
+			CasterASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetSpellPointsAttribute(), 10.f);
+
+			UMordecaiSpellDataAsset* MMData = MakeSpellData(
+				FName(TEXT("MagicMissile")),
+				/*BasePower=*/30.f,
+				/*BuffDuration=*/0.f,
+				/*Range=*/5000.f,
+				/*ArcDegrees=*/0.f,
+				/*WindupTime=*/0.05f,
+				/*CastTime=*/0.60f,
+				/*RecoveryTime=*/0.10f,
+				/*SPCost=*/2,
+				/*CooldownDuration=*/0.0f,
+				/*CooldownTag=*/FGameplayTag());
+			MMData->ProjectileCount = 3;
+			MMData->ProjectileSpeed = 500.f;
+			MMData->ProjectileLifetime = 5.0f;
+
+			const FGameplayAbilitySpecHandle Handle = CasterASC->GiveAbility(
+				FGameplayAbilitySpec(UMordecaiGA_MagicMissile::StaticClass(), 1, INDEX_NONE, MMData));
+			TestTrue(TEXT("[ShortRecovery] Magic Missile activated"), CasterASC->TryActivateAbility(Handle));
+
+			for (int32 Frame = 0; Frame < 30 && CountProjectiles(Env.World) < 1; ++Frame)
+			{
+				Env.TickFrames(1);
+			}
+			TestEqual(TEXT("[ShortRecovery] missile 1 fired"), CountProjectiles(Env.World), 1);
+
+			// +0.15s: past Recovery (0.10s) and before missile 2 (+0.20s) — still active in deferred tail
+			Env.TickFrames(3);
+			TestEqual(TEXT("[ShortRecovery] still 1 missile at +0.15s"), CountProjectiles(Env.World), 1);
+			const FGameplayAbilitySpec* MidSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
+			TestTrue(TEXT("[ShortRecovery] ability still active after 0.10s Recovery while volley continues"),
+				MidSpec && MidSpec->IsActive());
+
+			// +0.45s: past missile 2 (+0.20s) and missile 3 (+0.40s)
+			Env.TickFrames(6);
+			TestEqual(TEXT("[ShortRecovery] all 3 missiles fired"), CountProjectiles(Env.World), 3);
+			const FGameplayAbilitySpec* PostSpec = CasterASC->FindAbilitySpecFromHandle(Handle);
+			TestFalse(TEXT("[ShortRecovery] ability ended cleanly after missile 3"), PostSpec && PostSpec->IsActive());
+			TestFalse(TEXT("[ShortRecovery] State_Casting cleared after missile 3"),
+				Env.PlayerHas(MordecaiGameplayTags::State_Casting));
+
+			int32 Verified = 0;
+			for (TActorIterator<AMordecaiProjectile> It(Env.World); It; ++It)
+			{
+				if (IsValid(*It))
+				{
+					++Verified;
+					TestTrue(TEXT("[ShortRecovery] missile damage equals SpellPower / 3 (10)"),
+						FMath::IsNearlyEqual(It->GetDamageProfile().BasePower, 10.f, 0.01f));
+				}
+			}
+			TestEqual(TEXT("[ShortRecovery] verified all 3 projectiles"), Verified, 3);
+
+			// Immediate re-activation with 0 cooldown succeeds after last missile ends the ability
+			DestroyAllProjectilesAndIllusions(Env.World);
+			TestTrue(TEXT("[ShortRecovery] immediate re-activation succeeds after volley ends"),
+				CasterASC->TryActivateAbility(Handle));
+			for (int32 Frame = 0; Frame < 30 && CountProjectiles(Env.World) < 1; ++Frame)
+			{
+				Env.TickFrames(1);
+			}
+			Env.TickFrames(10);
+			TestEqual(TEXT("[ShortRecovery] re-activated cast fires all 3 missiles"), CountProjectiles(Env.World), 3);
 
 			DestroyAllProjectilesAndIllusions(Env.World);
 		}
