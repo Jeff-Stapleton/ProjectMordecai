@@ -10,6 +10,7 @@
 #include "Dom/JsonObject.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Components/SphereComponent.h"
+#include "InputActionValue.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "Mordecai/Combat/MordecaiGA_Block.h"
 #include "Mordecai/Combat/MordecaiGA_MeleeAttack.h"
@@ -21,6 +22,7 @@
 #include "Mordecai/Enemy/MordecaiEnemyAIController.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/MordecaiCharacter.h"
+#include "Mordecai/MordecaiHeroComponent.h"
 #include "Mordecai/MordecaiPlayerState.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -1587,6 +1589,9 @@ bool FMordecai_Posture_Runtime_PlayerKnockdownDeathAndRespawn::RunTest(const FSt
 		MordecaiGameplayTags::State_Riposte.GetTag() })
 	{
 		ASC->SetLooseGameplayTagCount(Tag, 1, EGameplayTagReplicationState::TagOnly);
+		TestTrue(
+			FString::Printf(TEXT("pre-death hand-set %s exists"), *Tag.ToString()),
+			ASC->HasMatchingGameplayTag(Tag));
 	}
 	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(EnemyASC, Env.Player, -1000.f);
 	TestTrue("real enemy damage kills the player", Env.Player->IsDead());
@@ -1672,12 +1677,18 @@ bool FMordecai_Posture_Runtime_PlayerLiveBreakDeathRespawn::RunTest(
 			*FString::Printf(TEXT("live %s locks movement"), *StateName),
 			Movement->MovementMode,
 			MOVE_None);
+		TestFalse(
+			*FString::Printf(TEXT("live %s rejects movement input"), *StateName),
+			Env.Player->CanAcceptMovementInput());
 
 		MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(
 			EnemyASC, Env.Player, -1000.f);
 		TestTrue(
 			*FString::Printf(TEXT("enemy damage kills during live %s"), *StateName),
 			Env.Player->IsDead());
+		TestFalse(
+			*FString::Printf(TEXT("%s death rejects movement input"), *StateName),
+			Env.Player->CanAcceptMovementInput());
 		for (const FGameplayTag Tag : {
 			MordecaiGameplayTags::State_PostureBroken.GetTag(),
 			MordecaiGameplayTags::State_KnockedDown.GetTag(),
@@ -1697,12 +1708,9 @@ bool FMordecai_Posture_Runtime_PlayerLiveBreakDeathRespawn::RunTest(
 			*FString::Printf(TEXT("%s respawn restores Walking"), *StateName),
 			Movement->MovementMode,
 			MOVE_Walking);
-		Env.Player->ConsumeMovementInputVector();
-		Env.Player->AddMovementInput(FVector::BackwardVector, 1.f);
 		TestTrue(
 			*FString::Printf(TEXT("%s respawn accepts movement input"), *StateName),
-			Env.Player->GetPendingMovementInputVector().SizeSquared() > 0.5f);
-		Env.Player->ConsumeMovementInputVector();
+			Env.Player->CanAcceptMovementInput());
 
 		SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 42.f);
 		Env.TickFrames(bKnockDown ? 45 : 35);
@@ -1719,6 +1727,455 @@ bool FMordecai_Posture_Runtime_PlayerLiveBreakDeathRespawn::RunTest(
 	RunCase(false);
 	Env.TeardownDefender();
 	RunCase(true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_CharacterizationEnemyStateMachine,
+	"Mordecai.Posture.Runtime.CharacterizationEnemyStateMachine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_CharacterizationEnemyStateMachine::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	UMordecaiAttackProfileDataAsset* Slash = MakePlayerSlash(16.f, 0.f);
+	if (!TestTrue("player setup", Env.SetupDefender(FVector::ZeroVector, { Slash })))
+	{
+		return true;
+	}
+	PinPlayerYellow(Env);
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(100.f, 0.f, 0.f), { Slash });
+	UAbilitySystemComponent* HazardASC = MakeNonHostileDamageSource(Env);
+	if (!TestNotNull("enemy", Enemy) || !TestNotNull("hazard ASC", HazardASC))
+	{
+		return true;
+	}
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetMaxHealthAttribute(), 500.f);
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute(), 500.f);
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetPostureRecoveryMultiplierAttribute(), 1.f);
+
+	// 1. Posture damage delay and regen (decay)
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute(), 70.f);
+	Env.TickFrames(58); // 2.90 s < 3.0 s regen delay
+	Enemy->RegeneratePosture(0.5f);
+	TestEqual("enemy posture does not regen before 3.0s delay",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()), 70.f);
+	Env.TickFrames(4); // 3.10 s > 3.0 s regen delay
+	Enemy->RegeneratePosture(1.0f);
+	TestEqual("enemy posture regens at 10/s after 3.0s delay",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()), 80.f);
+
+	// 2. Stagger 1.5 s and recovery to max posture
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("enemy enters PostureBroken at 0 posture",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("staggered vulnerability multiplier is 1.5x",
+		UMordecaiPostureSystem::GetVulnerabilityDamageMultiplier(Enemy->GetAbilitySystemComponent()),
+		1.5f);
+	Env.TickFrames(29); // 1.45 s < 1.5 s
+	Enemy->RegeneratePosture(1.0f);
+	TestTrue("enemy remains staggered before 1.5s",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("enemy posture does not regen during stagger",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()), 0.f);
+	Env.TickFrames(2); // 1.55 s > 1.5 s
+	TestFalse("enemy exits PostureBroken after 1.5s",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("enemy stagger recovery restores MaxPosture",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()),
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetMaxPostureAttribute()));
+
+	// 3. Knockdown accumulation at 40, duration 2.0 s, 2x damage taken, recovery
+	SetEnemyAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("enemy re-enters PostureBroken for knockdown check",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(HazardASC, Enemy, -100.f);
+	TestTrue("non-player damage keeps stagger",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestFalse("non-player damage does not accumulate knockdown",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_KnockedDown));
+
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(Env.GetPlayerASC(), Enemy, -39.f);
+	TestTrue("39 player damage keeps enemy staggered",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestFalse("39 player damage stays below 40 knockdown threshold",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_KnockedDown));
+
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(Env.GetPlayerASC(), Enemy, -1.f);
+	TestFalse("40 player damage replaces PostureBroken",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_PostureBroken));
+	TestTrue("40 player damage enters KnockedDown",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_KnockedDown));
+	TestEqual("knocked down vulnerability multiplier is 2.0x",
+		UMordecaiPostureSystem::GetVulnerabilityDamageMultiplier(Enemy->GetAbilitySystemComponent()),
+		2.0f);
+
+	const float HealthBeforeDownHit = GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute());
+	TestTrue("player melee lands during enemy knockdown", LandPlayerMelee(Env));
+	TestEqual("knocked-down enemy takes 2x damage (16 -> 32)",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetHealthAttribute()),
+		HealthBeforeDownHit - 32.f);
+
+	Env.TickFrames(37); // LandPlayerMelee advanced 2 frames; 39 total = 1.95 s < 2.0 s
+	Enemy->RegeneratePosture(1.0f);
+	TestTrue("enemy remains KnockedDown before 2.0s",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_KnockedDown));
+	TestEqual("enemy posture does not regen during knockdown",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()), 0.f);
+	Env.TickFrames(3); // > 2.0 s
+	TestFalse("enemy exits KnockedDown after 2.0s",
+		EnemyHas(Enemy, MordecaiGameplayTags::State_KnockedDown));
+	TestEqual("enemy knockdown recovery restores MaxPosture",
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetPostureAttribute()),
+		GetAttribute(Enemy, UMordecaiAttributeSet::GetMaxPostureAttribute()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_CharacterizationPlayerStateMachine,
+	"Mordecai.Posture.Runtime.CharacterizationPlayerStateMachine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_CharacterizationPlayerStateMachine::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("player setup", Env.SetupDefender(FVector::ZeroVector)))
+	{
+		return true;
+	}
+	UMordecaiPostureRuntimeComponent* Runtime = StartPlayerPostureRuntime(Env);
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(MakePlayerSlash(16.f, 0.f));
+	UAbilitySystemComponent* EnemyASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	UAbilitySystemComponent* HazardASC = MakeNonHostileDamageSource(Env);
+	UCharacterMovementComponent* Movement = Env.Player ? Env.Player->GetCharacterMovement() : nullptr;
+	if (!TestNotNull("player runtime", Runtime) || !TestNotNull("enemy ASC", EnemyASC)
+		|| !TestNotNull("hazard ASC", HazardASC) || !TestNotNull("movement", Movement))
+	{
+		return true;
+	}
+
+	auto TickRuntimeFrames = [&Env, Runtime](const int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			++GFrameCounter;
+			Env.World->TimeSeconds += FrameSeconds;
+			Env.World->GetTimerManager().Tick(FrameSeconds);
+			Runtime->PrimaryComponentTick.ExecuteTick(
+				FrameSeconds,
+				LEVELTICK_All,
+				ENamedThreads::GameThread,
+				nullptr);
+		}
+	};
+
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetMaxHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureRecoveryMultiplierAttribute(), 1.f);
+
+	// 1. Posture damage delay and regen (decay)
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 70.f);
+	TickRuntimeFrames(58); // 2.90 s < 3.0 s regen delay
+	TestEqual("player posture does not regen before 3.0s delay",
+		Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute()), 70.f);
+	TickRuntimeFrames(22); // +1.10 s -> 0.95-1.0 s of regen at 10/s
+	const float RegenedPosture = Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute());
+	TestTrue("player posture regens after 3.0s delay", RegenedPosture >= 79.f && RegenedPosture <= 81.f);
+
+	// 2. Stagger 1.5 s, 1.5x damage, movement lock, and recovery to max posture
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("player enters PostureBroken at 0 posture",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("player stagger locks movement", Movement->MovementMode, MOVE_None);
+	TestFalse("player stagger blocks movement input", Env.Player->CanAcceptMovementInput());
+	const float StaggerHealthBefore = Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute());
+	TestTrue("enemy melee lands during player stagger", Env.LandSwing(Enemy));
+	TestEqual("staggered player takes 1.5x damage (16 -> 24)",
+		Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()),
+		StaggerHealthBefore - 24.f);
+	Env.FinishSwing(Enemy);
+	TickRuntimeFrames(25); // 2 frames LandSwing + 2 FinishSwing + 25 = 29 frames (1.45 s < 1.5 s)
+	TestTrue("player remains staggered before 1.5s",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("player posture does not regen during stagger",
+		Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute()), 0.f);
+	TickRuntimeFrames(3); // > 1.5 s
+	TestFalse("player exits PostureBroken after 1.5s",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("player stagger recovery restores MaxPosture",
+		Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute()),
+		Env.GetPlayer(UMordecaiAttributeSet::GetMaxPostureAttribute()));
+	TestEqual("player stagger recovery restores Walking", Movement->MovementMode, MOVE_Walking);
+	TestTrue("player stagger recovery accepts movement input", Env.Player->CanAcceptMovementInput());
+
+	// 3. Knockdown accumulation at 40, duration 2.0 s, 2x damage taken, recovery
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("player re-enters PostureBroken for knockdown check",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(Env.GetPlayerASC(), Env.Player, -100.f);
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(HazardASC, Env.Player, -100.f);
+	TestFalse("self and hazard damage do not knock player down",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(EnemyASC, Env.Player, -39.f);
+	TestTrue("39 enemy damage keeps player staggered",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestFalse("39 enemy damage stays below 40 knockdown threshold",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(EnemyASC, Env.Player, -1.f);
+	TestFalse("40 enemy damage replaces PostureBroken",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestTrue("40 enemy damage enters KnockedDown",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	const float DownHealthBefore = Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute());
+	TestTrue("enemy melee lands during player knockdown", Env.LandSwing(Enemy));
+	TestEqual("knocked-down player takes 2x damage (16 -> 32)",
+		Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()),
+		DownHealthBefore - 32.f);
+	Env.FinishSwing(Enemy);
+
+	TickRuntimeFrames(35); // 4 frames melee + 35 = 39 frames (1.95 s < 2.0 s)
+	TestTrue("player remains KnockedDown before 2.0s",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	TestEqual("player posture does not regen during knockdown",
+		Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute()), 0.f);
+	TickRuntimeFrames(3); // > 2.0 s
+	TestFalse("player exits KnockedDown after 2.0s",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	TestEqual("player knockdown recovery restores MaxPosture",
+		Env.GetPlayer(UMordecaiAttributeSet::GetPostureAttribute()),
+		Env.GetPlayer(UMordecaiAttributeSet::GetMaxPostureAttribute()));
+	TestEqual("player knockdown recovery restores Walking", Movement->MovementMode, MOVE_Walking);
+	TestTrue("player knockdown recovery accepts movement input", Env.Player->CanAcceptMovementInput());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_PlayerMovementAndJumpInputGates,
+	"Mordecai.Posture.Runtime.PlayerMovementAndJumpInputGates",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_PlayerMovementAndJumpInputGates::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	MordecaiRecoveryTest::FRecoveryControlledTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownWithController(); };
+	if (!TestTrue("controlled player setup", Env.SetupWithController()))
+	{
+		return true;
+	}
+	Env.World->TimeSeconds = 10.0;
+	Env.PC->Possess(Env.Player);
+	UAbilitySystemComponent* ASC = Env.GetPlayerASC();
+	UMordecaiHeroComponent* Hero = Env.Player->FindComponentByClass<UMordecaiHeroComponent>();
+	UCharacterMovementComponent* Movement = Env.Player->GetCharacterMovement();
+	UFunction* InputMoveFn = Hero ? Hero->FindFunction(TEXT("Input_Move")) : nullptr;
+	if (!TestNotNull("player ASC", ASC) || !TestNotNull("hero component", Hero)
+		|| !TestNotNull("movement component", Movement) || !TestNotNull("Input_Move UFunction", InputMoveFn))
+	{
+		return true;
+	}
+	Movement->SetMovementMode(MOVE_Walking);
+
+	auto InvokeInputMove = [Hero, InputMoveFn](const FVector2D& Value)
+	{
+		struct FMoveParams
+		{
+			FInputActionValue InputActionValue;
+		};
+		FMoveParams Params{ FInputActionValue(Value) };
+		Hero->ProcessEvent(InputMoveFn, &Params);
+	};
+
+	auto CheckInputGates = [this, &Env, &InvokeInputMove](const TCHAR* Context, const bool bExpectedAllowed)
+	{
+		TestEqual(
+			*FString::Printf(TEXT("%s: CanAcceptMovementInput"), Context),
+			Env.Player->CanAcceptMovementInput(),
+			bExpectedAllowed);
+		TestEqual(
+			*FString::Printf(TEXT("%s: CanJumpInternal via CanJump"), Context),
+			Env.Player->CanJump(),
+			bExpectedAllowed);
+
+		Env.Player->ConsumeMovementInputVector();
+		InvokeInputMove(FVector2D(0.f, 1.f));
+		const bool bHasPendingMove =
+			Env.Player->GetPendingMovementInputVector().SizeSquared() > 0.5f;
+		TestEqual(
+			*FString::Printf(TEXT("%s: Input_Move gate"), Context),
+			bHasPendingMove,
+			bExpectedAllowed);
+		Env.Player->ConsumeMovementInputVector();
+	};
+
+	// Positive control: alive, walking, unbroken
+	CheckInputGates(TEXT("normal walking control"), true);
+
+	// Tag-based gates while MovementMode remains MOVE_Walking (isolates CanAcceptMovementInput from MOVE_None)
+	for (const FGameplayTag BlockingTag : {
+		MordecaiGameplayTags::State_PostureBroken.GetTag(),
+		MordecaiGameplayTags::State_KnockedDown.GetTag(),
+		MordecaiGameplayTags::Status_MicroStunned.GetTag(),
+		MordecaiGameplayTags::State_Dead.GetTag() })
+	{
+		ASC->SetLooseGameplayTagCount(BlockingTag, 1, EGameplayTagReplicationState::TagOnly);
+		CheckInputGates(*BlockingTag.ToString(), false);
+		ASC->SetLooseGameplayTagCount(BlockingTag, 0, EGameplayTagReplicationState::TagOnly);
+		CheckInputGates(*FString::Printf(TEXT("cleared %s"), *BlockingTag.ToString()), true);
+	}
+
+	// Controller ignore-move-input gate
+	Env.PC->SetIgnoreMoveInput(true);
+	CheckInputGates(TEXT("controller IgnoreMoveInput=true"), false);
+	Env.PC->SetIgnoreMoveInput(false);
+	CheckInputGates(TEXT("controller IgnoreMoveInput=false"), true);
+
+	// Live runtime posture break and recovery gate cycle
+	Env.PlayerState->DispatchBeginPlay();
+	ASC->SetNumericAttributeBase(UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("live runtime enters PostureBroken",
+		ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken));
+	CheckInputGates(TEXT("live runtime PostureBroken"), false);
+	for (int32 Frame = 0; Frame < 31; ++Frame)
+	{
+		++GFrameCounter;
+		Env.World->TimeSeconds += FrameSeconds;
+		Env.World->GetTimerManager().Tick(FrameSeconds);
+	}
+	TestFalse("live runtime recovers from PostureBroken",
+		ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken));
+	CheckInputGates(TEXT("live runtime recovered"), true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_PlayerProjectileCountsTowardKnockdown,
+	"Mordecai.Posture.Runtime.PlayerProjectileCountsTowardKnockdown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_PlayerProjectileCountsTowardKnockdown::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("player setup", Env.SetupDefender(FVector::ZeroVector))
+		|| !TestNotNull("player runtime", StartPlayerPostureRuntime(Env)))
+	{
+		return true;
+	}
+	AMordecaiEnemyCharacter* Enemy =
+		Env.SpawnEnemy(FVector(180.f, 0.f, 0.f), { MakePlayerSlash(10.f, 0.f) });
+	if (!TestNotNull("enemy", Enemy))
+	{
+		return true;
+	}
+	SetFalling(Enemy, false);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetMaxHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("player enters PostureBroken", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+
+	// First hostile projectile: 26 base * 1.5x stagger = 39 actual health (just below 40 threshold)
+	const float HealthBeforeFirst = Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute());
+	AMordecaiProjectile* FirstShot = SpawnProjectile(
+		Env,
+		Enemy,
+		Enemy->GetActorLocation() + FVector(0.f, 0.f, 40.f),
+		-FVector::ForwardVector,
+		26.f,
+		false);
+	TickProjectile(Env, FirstShot);
+	TestEqual("first enemy projectile deals 39 actual health (26 * 1.5x)",
+		Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()),
+		HealthBeforeFirst - 39.f);
+	TestTrue("39 projectile damage keeps PostureBroken",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestFalse("39 projectile damage does not knock down",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+
+	// Second hostile projectile: 2 base * 1.5x stagger = 3 actual health (cumulative 42 >= 40)
+	AMordecaiProjectile* SecondShot = SpawnProjectile(
+		Env,
+		Enemy,
+		Enemy->GetActorLocation() + FVector(0.f, 0.f, 40.f),
+		-FVector::ForwardVector,
+		2.f,
+		false);
+	TickProjectile(Env, SecondShot);
+	TestFalse("cumulative >= 40 projectile damage replaces PostureBroken",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestTrue("hostile projectile hits knock the player down",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_RespawnClearsMovementLockOnReusedPawn,
+	"Mordecai.Posture.Runtime.RespawnClearsMovementLockOnReusedPawn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_RespawnClearsMovementLockOnReusedPawn::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("player setup", Env.SetupDefender(FVector::ZeroVector))
+		|| !TestNotNull("player runtime", StartPlayerPostureRuntime(Env)))
+	{
+		return true;
+	}
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnAttacker(MakePlayerSlash(10.f, 0.f));
+	UAbilitySystemComponent* EnemyASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	UCharacterMovementComponent* Movement = Env.Player ? Env.Player->GetCharacterMovement() : nullptr;
+	if (!TestNotNull("enemy ASC", EnemyASC) || !TestNotNull("movement", Movement))
+	{
+		return true;
+	}
+
+	// Capture MOVE_Falling as SavedMovementMode when the first posture break locks movement.
+	Movement->SetMovementMode(MOVE_Falling);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("first posture break active", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("first break locks movement to MOVE_None", Movement->MovementMode, MOVE_None);
+
+	// Kill the player during the break: State_Dead prevents UnlockMovement() from restoring MOVE_Falling
+	// while dead, so bMovementLocked persists across death until respawn.
+	MordecaiRecoveryTest::FRecoveryTestEnv::ApplyHealthDelta(EnemyASC, Env.Player, -1000.f);
+	TestTrue("player dies during live posture break", Env.Player->IsDead());
+	TestFalse("death clears PostureBroken tag", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("movement stays MOVE_None while dead (bMovementLocked persists across death)",
+		Movement->MovementMode, MOVE_None);
+
+	// Respawn reuses the same pawn, removes State_Dead (which clears bMovementLocked via OnDeadTagChanged),
+	// and restores MOVE_Walking.
+	AMordecaiCharacter* PawnBeforeRespawn = Env.Player;
+	Env.Player->HandlePlayerRespawn();
+	TestEqual("respawn reuses the same pawn", Env.Player, PawnBeforeRespawn);
+	TestFalse("respawn clears death", Env.Player->IsDead());
+	TestEqual("respawn restores MOVE_Walking", Movement->MovementMode, MOVE_Walking);
+	TestTrue("respawn restores movement input acceptance", Env.Player->CanAcceptMovementInput());
+
+	// Second posture break while walking: if respawn cleared bMovementLocked, LockMovement() records
+	// MOVE_Walking and recovery restores MOVE_Walking instead of the stale pre-death MOVE_Falling.
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("second posture break active on reused pawn", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("second break locks movement to MOVE_None", Movement->MovementMode, MOVE_None);
+	Env.TickFrames(31);
+	TestFalse("second posture break expires", Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestEqual("second recovery restores post-respawn MOVE_Walking (not stale pre-death MOVE_Falling)",
+		Movement->MovementMode, MOVE_Walking);
 	return true;
 }
 
