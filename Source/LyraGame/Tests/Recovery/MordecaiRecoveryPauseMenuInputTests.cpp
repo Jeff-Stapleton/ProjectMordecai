@@ -741,6 +741,7 @@ namespace MordecaiRecoveryPauseMenuInputTest
 				return false;
 			}
 
+			World->InitializeActorsForPlay(FURL());
 			PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass());
 			PS = World->SpawnActor<APlayerState>(APlayerState::StaticClass());
 			if (!PC || !PS)
