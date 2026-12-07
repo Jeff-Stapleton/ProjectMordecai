@@ -2,6 +2,7 @@
 
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -155,9 +156,29 @@ void UMordecaiPauseMenuSubsystem::PopMenuWidget()
 	}
 }
 
+UWorld* UMordecaiPauseMenuSubsystem::ResolveWorld() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		return World;
+	}
+	if (GEngine)
+	{
+		const UGameInstance* GI = GetGameInstance();
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (Context.OwningGameInstance == GI && Context.World())
+			{
+				return Context.World();
+			}
+		}
+	}
+	return nullptr;
+}
+
 void UMordecaiPauseMenuSubsystem::ClearDeferredActionRouterFlushTimers()
 {
-	UWorld* World = GetWorld();
+	UWorld* World = ResolveWorld();
 	if (!World)
 	{
 		return;
@@ -198,7 +219,7 @@ void UMordecaiPauseMenuSubsystem::FlushLocalPlayerInputOnMenuOpen()
 	// leave Triggered while the menu is open instead of swallowing the first press after close.
 	ClearDeferredActionRouterFlushTimers();
 
-	UWorld* World = GetWorld();
+	UWorld* World = ResolveWorld();
 	if (!World)
 	{
 		return;

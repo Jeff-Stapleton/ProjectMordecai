@@ -72,6 +72,7 @@ public:
 private:
 	void PushMenuWidget();
 	void PopMenuWidget();
+	UWorld* ResolveWorld() const;
 	void FlushLocalPlayerInputOnMenuOpen();
 	void ClearDeferredActionRouterFlushTimers();
 
