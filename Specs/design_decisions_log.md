@@ -709,3 +709,20 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
   spell cooldown GEs.
 - Source: DECIDED (coordinator for Jeff) during issue #223 / PR #224 review
   (2026-12-06).
+
+---
+
+## 2026-12-06 — DECIDED (coordinator for Jeff): spell dead-guard and mid-cast caster death policy (issue #226, PR #229)
+
+- All spells now block activation while the caster has `Mordecai.State.Dead`
+  (enforced once in `UMordecaiGA_SpellBase` constructor `ActivationBlockedTags`),
+  and caster death during Windup or Cast cancels immediately via a `State_Dead`
+  tag listener in `UMordecaiGA_SpellBase`.
+- **Mid-cast death policy:** spell points stay consumed (no refund) and no
+  cooldown is applied, matching US-019 interrupt rules (AC-019.4 / AC-019.8: SP
+  committed on activation, no refund on interrupt; cooldown only after
+  `OnSpellCast`). Respawn already refills SP (US-090). Docs were silent on
+  caster death specifically, so this is a coordinator call; Jeff can revisit.
+- **Known gap (issue #230):** Magic Missile's volley timer (missiles 2..N during
+  Recovery) is not cleared on cancel; Magic Missile is not in the default loadout.
+- Source: DECIDED (coordinator for Jeff) during issue #226 / PR #229 review (2026-12-06).
