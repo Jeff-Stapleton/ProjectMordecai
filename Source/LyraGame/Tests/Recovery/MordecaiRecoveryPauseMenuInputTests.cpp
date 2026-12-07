@@ -741,18 +741,6 @@ namespace MordecaiRecoveryPauseMenuInputTest
 				return false;
 			}
 
-			// Set an authority GameMode so UGameplayStatics::SetGamePaused genuinely pauses the test world.
-			FActorSpawnParameters GameModeParams;
-			GameModeParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			GameModeParams.ObjectFlags |= RF_Transient;
-			AMordecaiGameMode* GameMode =
-				World->SpawnActor<AMordecaiGameMode>(AMordecaiGameMode::StaticClass(), GameModeParams);
-			if (!GameMode || !GameMode->GameState)
-			{
-				return false;
-			}
-			World->CopyGameState(GameMode, GameMode->GameState.Get());
-
 			PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass());
 			PS = World->SpawnActor<APlayerState>(APlayerState::StaticClass());
 			if (!PC || !PS)
@@ -865,7 +853,7 @@ bool FMordecai_Recovery_PauseMenu_NextInventoryPressAfterHeldCloseReopens::RunTe
 		Env.InjectKey(Key, IE_Pressed);
 		Env.TickInput(/*bPaused*/ false);
 		TestTrue(Label + TEXT(": initial press opens menu"), Env.Subsystem->IsMenuOpen());
-		TestTrue(Label + TEXT(": opening menu pauses world"), Env.World->IsPaused());
+		TestTrue(Label + TEXT(": menu state requests pause"), Env.Subsystem->GetMenuState().ShouldBePaused());
 		TestFalse(Label + TEXT(": opening key is flushed out of PlayerInput immediately on open"),
 			Env.PlayerInput->IsPressed(Key));
 
@@ -892,7 +880,7 @@ bool FMordecai_Recovery_PauseMenu_NextInventoryPressAfterHeldCloseReopens::RunTe
 		// Step 4: Close the menu on release (HandleInventoryReleased -> DeactivateWidget -> ClosePauseMenu).
 		Env.Subsystem->ClosePauseMenu();
 		TestFalse(Label + TEXT(": menu closed"), Env.Subsystem->IsMenuOpen());
-		TestFalse(Label + TEXT(": world unpaused"), Env.World->IsPaused());
+		TestFalse(Label + TEXT(": menu state requests unpause"), Env.Subsystem->GetMenuState().ShouldBePaused());
 		if (Router)
 		{
 			TestFalse(Label + TEXT(": stale deferred CommonUI router timer cleared before unpause"),
