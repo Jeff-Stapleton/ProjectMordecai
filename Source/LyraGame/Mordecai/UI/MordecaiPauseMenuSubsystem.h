@@ -72,6 +72,8 @@ public:
 private:
 	void PushMenuWidget();
 	void PopMenuWidget();
+	void FlushLocalPlayerInputOnMenuOpen();
+	void ClearDeferredActionRouterFlushTimers();
 
 	FMordecaiPauseMenuState MenuState;
 

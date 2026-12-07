@@ -741,6 +741,18 @@ namespace MordecaiRecoveryPauseMenuInputTest
 				return false;
 			}
 
+			// Set an authority GameMode so UGameplayStatics::SetGamePaused genuinely pauses the test world.
+			FActorSpawnParameters GameModeParams;
+			GameModeParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			GameModeParams.ObjectFlags |= RF_Transient;
+			AMordecaiGameMode* GameMode =
+				World->SpawnActor<AMordecaiGameMode>(AMordecaiGameMode::StaticClass(), GameModeParams);
+			if (!GameMode || !GameMode->GameState)
+			{
+				return false;
+			}
+			World->CopyGameState(GameMode, GameMode->GameState.Get());
+
 			PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass());
 			PS = World->SpawnActor<APlayerState>(APlayerState::StaticClass());
 			if (!PC || !PS)
