@@ -2149,6 +2149,80 @@ bool FMordecai_Posture_Runtime_PlayerProjectileCountsTowardKnockdown::RunTest(co
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_OrphanedEnemyProjectileCountsTowardKnockdown,
+	"Mordecai.Posture.Runtime.OrphanedEnemyProjectileCountsTowardKnockdown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Posture_Runtime_OrphanedEnemyProjectileCountsTowardKnockdown::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPostureRuntimeTest;
+	using namespace MordecaiRecoveryDefenseTest;
+
+	FDefenseTestEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownDefender(); };
+	if (!TestTrue("player setup", Env.SetupDefender(FVector::ZeroVector))
+		|| !TestNotNull("player runtime", StartPlayerPostureRuntime(Env)))
+	{
+		return true;
+	}
+
+	// Negative control: orphaned non-hostile projectile must NOT credit player knockdown
+	AActor* NeutralInstigator = Env.World->SpawnActor<AActor>(AActor::StaticClass());
+	if (!TestNotNull("neutral instigator", NeutralInstigator))
+	{
+		return true;
+	}
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetMaxHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetHealthAttribute(), 500.f);
+	SetPlayerAttribute(Env, UMordecaiAttributeSet::GetPostureAttribute(), 0.f);
+	TestTrue("player enters PostureBroken for neutral control",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+
+	AMordecaiProjectile* NeutralShot = SpawnProjectile(
+		Env,
+		NeutralInstigator,
+		FVector(180.f, 0.f, 40.f),
+		-FVector::ForwardVector,
+		30.f,
+		false);
+	NeutralInstigator->Destroy();
+	TickProjectile(Env, NeutralShot);
+	TestFalse("orphaned non-hostile projectile does not knock player down",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	TestTrue("orphaned non-hostile projectile leaves player staggered",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+
+	// Positive test (issue #159 item 3): enemy instigator destroyed before projectile hits
+	AMordecaiEnemyCharacter* Enemy =
+		Env.SpawnEnemy(FVector(180.f, 0.f, 0.f), { MakePlayerSlash(10.f, 0.f) });
+	if (!TestNotNull("enemy instigator", Enemy))
+	{
+		return true;
+	}
+	SetFalling(Enemy, false);
+	const float HealthBeforeOrphanEnemyShot =
+		Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute());
+	AMordecaiProjectile* EnemyShot = SpawnProjectile(
+		Env,
+		Enemy,
+		Enemy->GetActorLocation() + FVector(0.f, 0.f, 40.f),
+		-FVector::ForwardVector,
+		28.f,
+		false);
+	Enemy->Destroy();
+	TestTrue("enemy instigator is destroyed before projectile impacts", !IsValid(Enemy));
+
+	TickProjectile(Env, EnemyShot);
+	TestEqual("orphaned enemy projectile deals 42 actual health (28 * 1.5x stagger)",
+		Env.GetPlayer(UMordecaiAttributeSet::GetHealthAttribute()),
+		HealthBeforeOrphanEnemyShot - 42.f);
+	TestFalse("orphaned enemy projectile replaces PostureBroken",
+		Env.PlayerHas(MordecaiGameplayTags::State_PostureBroken));
+	TestTrue("orphaned enemy projectile attributes hostile team and knocks player down",
+		Env.PlayerHas(MordecaiGameplayTags::State_KnockedDown));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Posture_Runtime_RespawnClearsMovementLockOnReusedPawn,
 	"Mordecai.Posture.Runtime.RespawnClearsMovementLockOnReusedPawn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
