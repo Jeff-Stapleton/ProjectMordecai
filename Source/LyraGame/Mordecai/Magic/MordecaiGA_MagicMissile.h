@@ -40,12 +40,22 @@ public:
 	bool IsHomingEnabled() const { return true; }
 
 protected:
+	//~ UGameplayAbility interface
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+	//~ End UGameplayAbility interface
+
 	virtual void OnSpellCast() override;
 
 	/** Fire a single Magic Missile projectile toward the best target. */
 	void FireSingleMissile(float DamageMagnitude);
 
 private:
+	/** Timer callback for subsequent projectiles in the volley. */
+	void HandleMissileTimerTick();
+
+	/** Clear the volley timer and reset remaining missile state. */
+	void ClearMissileVolley();
+
 	/** Timer handle for channeled missile firing. */
 	FTimerHandle MissileTimerHandle;
 
