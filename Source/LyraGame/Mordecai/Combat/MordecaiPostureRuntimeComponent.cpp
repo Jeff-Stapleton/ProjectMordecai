@@ -7,6 +7,7 @@
 #include "AbilitySystem/Abilities/LyraGameplayAbility.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "Mordecai/Combat/MordecaiPostureSystem.h"
+#include "Mordecai/Combat/MordecaiProjectile.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/MordecaiCharacter.h"
 #include "Mordecai/MordecaiGameplayTags.h"
@@ -216,6 +217,14 @@ bool UMordecaiPostureRuntimeComponent::IsEnemyDamage(
 	}
 	const FGameplayEffectContextHandle& Context =
 		Data.GEModData->EffectSpec.GetEffectContext();
+	if (const AMordecaiProjectile* SourceProjectile =
+		Cast<AMordecaiProjectile>(Context.GetSourceObject()))
+	{
+		if (SourceProjectile->GetInstigatorTeamTag() == MordecaiGameplayTags::Team_Enemy)
+		{
+			return true;
+		}
+	}
 	for (AActor* Actor : {
 		Context.GetOriginalInstigator(),
 		Context.GetEffectCauser() })
@@ -223,6 +232,13 @@ bool UMordecaiPostureRuntimeComponent::IsEnemyDamage(
 		if (Cast<AMordecaiEnemyCharacter>(Actor))
 		{
 			return true;
+		}
+		if (const AMordecaiProjectile* CauserProjectile = Cast<AMordecaiProjectile>(Actor))
+		{
+			if (CauserProjectile->GetInstigatorTeamTag() == MordecaiGameplayTags::Team_Enemy)
+			{
+				return true;
+			}
 		}
 		if (Actor && Cast<AMordecaiEnemyCharacter>(Actor->GetInstigator()))
 		{

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 #include "MordecaiCombatTypes.h"
 
 #include "MordecaiProjectile.generated.h"
@@ -39,6 +40,9 @@ public:
 
 	/** Set the instigator actor (shooter) to exclude from hits (AC-009.6). */
 	void SetProjectileInstigator(AActor* InInstigator);
+
+	/** Hostile/ally team tag snapshotted from the instigator at launch time for orphaned-projectile attribution. */
+	FGameplayTag GetInstigatorTeamTag() const { return InstigatorTeamTag; }
 
 	// --- Component Access ---
 
@@ -144,6 +148,8 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<AActor> ProjectileInstigator;
+
+	FGameplayTag InstigatorTeamTag;
 
 	FVector SpawnLocation = FVector::ZeroVector;
 	float DistanceTraveled = 0.f;
