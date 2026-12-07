@@ -563,6 +563,11 @@ The contract is `Specs/story_playtests_v1.md`.
   observe player posture tags from a remote client. US-124 tests authority-only mutation and
   the existing loose-tag replication route, but leaves AC-124.6
   `PENDING TIER 4 (bridge cannot drive: no two-client MultiplayerTestMap harness exists)`.
+- **B5 No OS window deactivation / alt-tab simulation (issue #185).** The bridge injects
+  Slate key/axis/mouse/click events into the packaged game window and emulates an active window
+  when unfocused, so it cannot simulate OS-level Alt+Tab / window deactivation while a key is
+  held across a menu close. Window-deactivation key-up loss therefore cannot be driven by Tier 4
+  scripts today.
 - **B3 A hold was timed in wall time, so a frame hitch cut it short (FIXED 2026-10-29, US-100).**
   - What happened: the packaged game hitches for a few hundred ms after a `screenshot`, and often during its first launches after a package. us001 runs first in a sweep, and 31-46% of its 0.4 s holds ran at under 30 fps, in every sweep since Phase 3, on DevTestMap as on MovementTestMap.
   - The bridge let a held input up once `hold_s` of wall time had passed, at the end of a frame. A long frame's delta is simulated by the frame after it, so a hitch inside a hold left the character almost no input. Evidence (ad62476 and ea0205f sweeps):

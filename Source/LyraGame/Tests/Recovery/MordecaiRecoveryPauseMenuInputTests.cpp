@@ -17,11 +17,20 @@
 #include "CommonUITypes.h"
 #include "Components/HorizontalBox.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputSettings.h"
 #include "Input/CommonUIInputTypes.h"
 #include "Input/UIActionBinding.h"
 #include "Input/UIActionBindingHandle.h"
+#include "InputAction.h"
 #include "InputCoreTypes.h"
+#include "InputMappingContext.h"
 #include "ICommonInputModule.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
@@ -34,6 +43,7 @@
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
+#include "TimerManager.h"
 #include "UITag.h"
 
 namespace MordecaiRecoveryPauseMenuInputTest
@@ -685,6 +695,255 @@ bool FMordecai_Recovery_PauseMenu_ShoulderButtonsCycleTabs::RunTest(const FStrin
 
 	Menu->DeactivateWidget();
 	Env.TeardownWithController();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Mordecai.Recovery.PauseMenu.NextInventoryPressAfterHeldCloseReopens (issue #185)
+// When I (or Escape / Start) opens the pause menu, the world pauses immediately, freezing
+// CommonUI's deferred SetTimerForNextTick(FlushPressedKeys). Because CommonUI Menu mode consumes
+// subsequent key-ups and InventoryAction / PauseAction set bTriggerWhenPaused = true, UPlayerInput
+// keeps KeyStateMap[Key].bDown == true and LastTriggerState == Triggered across the entire menu
+// lifetime unless the pause menu flushes pressed keys on open and clears stale router timers before
+// unpausing. Without that flush, the very next press immediately after close evaluates
+// Triggered -> Triggered instead of Started and is dropped.
+// ---------------------------------------------------------------------------
+namespace MordecaiRecoveryPauseMenuInputTest
+{
+	struct FEnhancedPauseInputTestEnv
+	{
+		FTestWorldWrapper WorldWrapper;
+		UWorld* World = nullptr;
+		UMordecaiPauseMenuSubsystem* Subsystem = nullptr;
+		APlayerController* PC = nullptr;
+		APlayerState* PS = nullptr;
+		ULocalPlayer* LocalPlayer = nullptr;
+		UEnhancedPlayerInput* PlayerInput = nullptr;
+		UEnhancedInputComponent* InputComponent = nullptr;
+		UInputMappingContext* MappingContext = nullptr;
+		UInputAction* InventoryAction = nullptr;
+		UInputAction* PauseAction = nullptr;
+		TArray<UInputComponent*> InputStack;
+		bool bPlayerAdded = false;
+
+		bool Setup(FAutomationTestBase* Test)
+		{
+			if (!WorldWrapper.CreateTestWorld(EWorldType::Game))
+			{
+				WorldWrapper.ForwardErrorMessages(Test);
+				return false;
+			}
+			World = WorldWrapper.GetTestWorld();
+			UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+			Subsystem = GI ? GI->GetSubsystem<UMordecaiPauseMenuSubsystem>() : nullptr;
+			if (!World || !GI || !Subsystem)
+			{
+				return false;
+			}
+
+			World->InitializeActorsForPlay(FURL());
+			PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass());
+			PS = World->SpawnActor<APlayerState>(APlayerState::StaticClass());
+			if (!PC || !PS)
+			{
+				return false;
+			}
+			PC->PlayerState = PS;
+
+			LocalPlayer = NewObject<ULocalPlayer>(GEngine, ULocalPlayer::StaticClass());
+			PC->Player = LocalPlayer;
+			LocalPlayer->PlayerController = PC;
+			LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+			bPlayerAdded = true;
+
+			PlayerInput = NewObject<UEnhancedPlayerInput>(PC);
+			PC->PlayerInput = PlayerInput;
+
+			InputComponent = NewObject<UEnhancedInputComponent>(PC);
+			InputStack = { InputComponent };
+
+			InventoryAction = NewObject<UInputAction>(PC);
+			InventoryAction->ValueType = EInputActionValueType::Boolean;
+			InventoryAction->bTriggerWhenPaused = true;
+
+			PauseAction = NewObject<UInputAction>(PC);
+			PauseAction->ValueType = EInputActionValueType::Boolean;
+			PauseAction->bTriggerWhenPaused = true;
+
+			MappingContext = NewObject<UInputMappingContext>(PC);
+			MappingContext->MapKey(InventoryAction, EKeys::I);
+			MappingContext->MapKey(PauseAction, EKeys::Escape);
+			MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);
+
+			InputComponent->BindActionValueLambda(InventoryAction, ETriggerEvent::Started,
+				[Sub = Subsystem](const FInputActionValue&)
+				{
+					Sub->TogglePauseMenuToTab(UMordecaiInventoryWidget::GetInventoryTabId());
+				});
+			InputComponent->BindActionValueLambda(PauseAction, ETriggerEvent::Started,
+				[Sub = Subsystem](const FInputActionValue&)
+				{
+					Sub->TogglePauseMenu();
+				});
+
+			UEnhancedInputLocalPlayerSubsystem* EnhancedInput =
+				LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+			if (!EnhancedInput)
+			{
+				return false;
+			}
+			FModifyContextOptions Options;
+			Options.bForceImmediately = true;
+			EnhancedInput->AddMappingContext(MappingContext, 0, Options);
+			return true;
+		}
+
+		void InjectKey(const FKey& Key, EInputEvent Event) const
+		{
+			const float Value = Event == IE_Released ? 0.0f : 1.0f;
+			PlayerInput->InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Value));
+		}
+
+		void TickInput(bool bPaused)
+		{
+			PlayerInput->ProcessInputStack(InputStack, 1.0f / 60.0f, bPaused);
+		}
+
+		void Teardown()
+		{
+			if (Subsystem && Subsystem->IsMenuOpen())
+			{
+				Subsystem->ClosePauseMenu();
+			}
+			if (LocalPlayer && bPlayerAdded)
+			{
+				LocalPlayer->PlayerRemoved();
+				bPlayerAdded = false;
+			}
+			if (PC)
+			{
+				PC->Player = nullptr;
+				PC->PlayerInput = nullptr;
+				PC->PlayerState = nullptr;
+			}
+			if (LocalPlayer)
+			{
+				LocalPlayer->PlayerController = nullptr;
+			}
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Recovery_PauseMenu_NextInventoryPressAfterHeldCloseReopens,
+	"Mordecai.Recovery.PauseMenu.NextInventoryPressAfterHeldCloseReopens",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Recovery_PauseMenu_NextInventoryPressAfterHeldCloseReopens::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryPauseMenuInputTest;
+	FEnhancedPauseInputTestEnv Env;
+	if (!TestTrue("enhanced pause input test environment initialized", Env.Setup(this)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	auto VerifyImmediateReopenAfterMenuClose = [&](const FKey& Key, const FString& Label)
+	{
+		// Step 1: Open the menu via Enhanced Input (e.g. I -> Inventory, Escape/Start -> Pause).
+		Env.InjectKey(Key, IE_Pressed);
+		Env.TickInput(/*bPaused*/ false);
+		TestTrue(Label + TEXT(": initial press opens menu"), Env.Subsystem->IsMenuOpen());
+		TestTrue(Label + TEXT(": menu state requests pause"), Env.Subsystem->GetMenuState().ShouldBePaused());
+		TestFalse(Label + TEXT(": opening key is flushed out of PlayerInput immediately on open"),
+			Env.PlayerInput->IsPressed(Key));
+
+		// Step 2: Simulate the menu staying open while CommonUI Menu mode consumes the opening
+		// key-up and the closing key hold + release (none of those reach UPlayerInput).
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			Env.TickInput(/*bPaused*/ true);
+		}
+
+		// Step 3: Model a stale CommonUI deferred flush timer frozen in TimerManager while paused.
+		UCommonUIActionRouterBase* Router = Env.LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>();
+		FTimerHandle StaleRouterTimer;
+		if (Router)
+		{
+			Env.World->GetTimerManager().SetTimer(
+				StaleRouterTimer,
+				Router,
+				&UCommonUIActionRouterBase::FlushInput,
+				0.001f,
+				false);
+		}
+
+		// Step 4: Close the menu on release (HandleInventoryReleased -> DeactivateWidget -> ClosePauseMenu).
+		Env.Subsystem->ClosePauseMenu();
+		TestFalse(Label + TEXT(": menu closed"), Env.Subsystem->IsMenuOpen());
+		TestFalse(Label + TEXT(": menu state requests unpause"), Env.Subsystem->GetMenuState().ShouldBePaused());
+		if (Router)
+		{
+			TestFalse(Label + TEXT(": stale deferred CommonUI router timer cleared before unpause"),
+				Env.World->GetTimerManager().IsTimerActive(StaleRouterTimer)
+				|| Env.World->GetTimerManager().IsTimerPending(StaleRouterTimer));
+		}
+
+		// Step 5: Immediately press the same key again on the very next frame with zero extra
+		// unpaused settle ticks. Started must fire and reopen the menu.
+		Env.InjectKey(Key, IE_Pressed);
+		Env.TickInput(/*bPaused*/ false);
+		TestTrue(Label + TEXT(": very next press after close reopens the menu"), Env.Subsystem->IsMenuOpen());
+
+		// Cleanup for the next key case.
+		Env.Subsystem->ClosePauseMenu();
+		Env.InjectKey(Key, IE_Released);
+		Env.TickInput(/*bPaused*/ false);
+	};
+
+	VerifyImmediateReopenAfterMenuClose(EKeys::I, TEXT("Inventory (I)"));
+	VerifyImmediateReopenAfterMenuClose(EKeys::Escape, TEXT("Pause (Escape)"));
+	VerifyImmediateReopenAfterMenuClose(EKeys::Gamepad_Special_Right, TEXT("Pause (Start)"));
+
+	Env.Teardown();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Mordecai.Recovery.PauseMenu.TapOpenCloseCharacterization (issue #185)
+// Characterization test (green on main): when UPlayerInput observes key-up and an unpressed tick
+// between close and reopen, normal tap open/close on I works cleanly.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Recovery_PauseMenu_TapOpenCloseCharacterization,
+	"Mordecai.Recovery.PauseMenu.TapOpenCloseCharacterization",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Recovery_PauseMenu_TapOpenCloseCharacterization::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiRecoveryPauseMenuInputTest;
+	FEnhancedPauseInputTestEnv Env;
+	if (!TestTrue("enhanced pause input test environment initialized", Env.Setup(this)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	Env.InjectKey(EKeys::I, IE_Pressed);
+	Env.TickInput(/*bPaused*/ false);
+	TestTrue("tap I opens menu", Env.Subsystem->IsMenuOpen());
+
+	Env.InjectKey(EKeys::I, IE_Released);
+	Env.TickInput(/*bPaused*/ true);
+
+	Env.Subsystem->ClosePauseMenu();
+	TestFalse("close path closes menu", Env.Subsystem->IsMenuOpen());
+
+	Env.TickInput(/*bPaused*/ false);
+	Env.InjectKey(EKeys::I, IE_Pressed);
+	Env.TickInput(/*bPaused*/ false);
+	TestTrue("subsequent tap I after released key reopens menu", Env.Subsystem->IsMenuOpen());
+
+	Env.Teardown();
 	return true;
 }
 
