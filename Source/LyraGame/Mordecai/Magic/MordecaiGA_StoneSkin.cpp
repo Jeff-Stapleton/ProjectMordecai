@@ -20,8 +20,6 @@ UMordecaiGA_StoneSkin::UMordecaiGA_StoneSkin(const FObjectInitializer& ObjectIni
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_StoneSkin);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

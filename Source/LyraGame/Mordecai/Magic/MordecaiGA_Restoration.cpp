@@ -20,8 +20,6 @@ UMordecaiGA_Restoration::UMordecaiGA_Restoration(const FObjectInitializer& Objec
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_Restoration);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

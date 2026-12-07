@@ -20,8 +20,6 @@ UMordecaiGA_FireWard::UMordecaiGA_FireWard(const FObjectInitializer& ObjectIniti
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(MordecaiGameplayTags::Ability_Spell_FireWard);
 	SetAssetTags(Tags);
-
-	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 }
 
 // ---------------------------------------------------------------------------

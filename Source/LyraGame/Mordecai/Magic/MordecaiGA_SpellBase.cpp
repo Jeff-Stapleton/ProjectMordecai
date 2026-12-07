@@ -31,9 +31,10 @@ UMordecaiGA_SpellBase::UMordecaiGA_SpellBase(const FObjectInitializer& ObjectIni
 	// AC-019.13: Cannot cast while silenced
 	ActivationBlockedTags.AddTag(MordecaiGameplayTags::Status_Silenced);
 
-	// Block during vulnerable states (consistent with melee)
+	// Block during vulnerable and dead states (consistent with melee)
 	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_PostureBroken);
 	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_KnockedDown);
+	ActivationBlockedTags.AddTag(MordecaiGameplayTags::State_Dead);
 
 	// Apply casting state tag while active
 	ActivationOwnedTags.AddTag(MordecaiGameplayTags::State_Casting);
@@ -230,6 +231,14 @@ void UMordecaiGA_SpellBase::ActivateAbility(
 		return;
 	}
 
+	bCooldownApplied = false;
+
+	if (IsCasterDead())
+	{
+		CancelAbility(Handle, ActorInfo, ActivationInfo, true);
+		return;
+	}
+
 	// AC-019.4: Deduct SP on activation (cost committed)
 	ApplySpellPointCost();
 
@@ -237,18 +246,28 @@ void UMordecaiGA_SpellBase::ActivateAbility(
 	ApplyMovementPolicyTag();
 
 	// AC-019.8: Register for damage events if interruptible
-	if (SpellData->bInterruptible)
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		if (SpellData->bInterruptible)
 		{
 			FGameplayEventMulticastDelegate& Delegate = ASC->GenericGameplayEventCallbacks.FindOrAdd(
 				MordecaiGameplayTags::Event_DamageTaken);
 			DamageEventDelegateHandle = Delegate.AddUObject(
 				this, &UMordecaiGA_SpellBase::OnDamageTakenCallback);
 		}
+
+		// Cancel cleanly if the caster dies mid-cast (Windup/Cast/Recovery)
+		DeadTagDelegateHandle = ASC->RegisterGameplayTagEvent(
+			MordecaiGameplayTags::State_Dead,
+			EGameplayTagEventType::NewOrRemoved).AddUObject(
+				this, &UMordecaiGA_SpellBase::OnCasterDeadTagChanged);
 	}
 
-	bCooldownApplied = false;
+	if (IsCasterDead())
+	{
+		CancelAbility(Handle, ActorInfo, ActivationInfo, true);
+		return;
+	}
 
 	// AC-019.6: Start Windup phase
 	TransitionToPhase(EMordecaiCastingPhase::Windup);
@@ -291,15 +310,32 @@ void UMordecaiGA_SpellBase::EndAbility(
 	// Remove movement policy tag
 	RemoveMovementPolicyTag();
 
+	UAbilitySystemComponent* ASCForCleanup =
+		(ActorInfo && ActorInfo->AbilitySystemComponent.IsValid())
+			? ActorInfo->AbilitySystemComponent.Get()
+			: GetAbilitySystemComponentFromActorInfo();
+
 	// Unregister damage event callback
 	if (DamageEventDelegateHandle.IsValid())
 	{
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		if (ASCForCleanup)
 		{
-			ASC->GenericGameplayEventCallbacks.FindOrAdd(
+			ASCForCleanup->GenericGameplayEventCallbacks.FindOrAdd(
 				MordecaiGameplayTags::Event_DamageTaken).Remove(DamageEventDelegateHandle);
 		}
 		DamageEventDelegateHandle.Reset();
+	}
+
+	// Unregister caster death tag callback
+	if (DeadTagDelegateHandle.IsValid())
+	{
+		if (ASCForCleanup)
+		{
+			ASCForCleanup->RegisterGameplayTagEvent(
+				MordecaiGameplayTags::State_Dead,
+				EGameplayTagEventType::NewOrRemoved).Remove(DeadTagDelegateHandle);
+		}
+		DeadTagDelegateHandle.Reset();
 	}
 
 	CurrentPhase = EMordecaiCastingPhase::None;
@@ -313,8 +349,26 @@ void UMordecaiGA_SpellBase::EndAbility(
 
 void UMordecaiGA_SpellBase::HandleWindupComplete()
 {
+	if (IsCasterDead())
+	{
+		if (IsActive())
+		{
+			CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true);
+		}
+		return;
+	}
+
 	// AC-019.6: Windup → Cast
 	OnSpellWindupComplete();
+
+	if (!IsActive() || IsCasterDead())
+	{
+		if (IsActive())
+		{
+			CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true);
+		}
+		return;
+	}
 
 	TransitionToPhase(EMordecaiCastingPhase::Cast);
 
@@ -338,6 +392,15 @@ void UMordecaiGA_SpellBase::HandleWindupComplete()
 
 void UMordecaiGA_SpellBase::HandleCastComplete()
 {
+	if (IsCasterDead())
+	{
+		if (IsActive())
+		{
+			CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true);
+		}
+		return;
+	}
+
 	// AC-019.6: Cast phase fires — subclass delivers spell effect
 	OnSpellCast();
 
@@ -351,6 +414,11 @@ void UMordecaiGA_SpellBase::HandleCastComplete()
 
 	// AC-019.5: Apply cooldown after successful cast (not on interrupt per AC-019.8)
 	ApplySpellCooldown();
+
+	if (!IsActive())
+	{
+		return;
+	}
 
 	// AC-019.7: Remove movement policy tag on transition to Recovery
 	RemoveMovementPolicyTag();
@@ -509,6 +577,22 @@ void UMordecaiGA_SpellBase::OnDamageTakenCallback(const FGameplayEventData* Payl
 	// SP is already consumed. Cooldown is NOT applied (bCooldownApplied remains false).
 	if (IsActive())
 	{
+		CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true);
+	}
+}
+
+bool UMordecaiGA_SpellBase::IsCasterDead() const
+{
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	return ASC && ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Dead);
+}
+
+void UMordecaiGA_SpellBase::OnCasterDeadTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0 && IsActive())
+	{
+		// SP stays consumed (already committed on activation per AC-019.4/AC-019.8);
+		// cooldown is not applied if cancelled before HandleCastComplete.
 		CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true);
 	}
 }
