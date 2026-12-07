@@ -726,3 +726,12 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **Known gap (issue #230):** Magic Missile's volley timer (missiles 2..N during
   Recovery) is not cleared on cancel; Magic Missile is not in the default loadout.
 - Source: DECIDED (coordinator for Jeff) during issue #226 / PR #229 review (2026-12-06).
+
+---
+
+## 2026-12-07 — DECIDED (coordinator for Jeff): Magic Missile normal Recovery end deferred until full volley completes (issue #230, PR #231)
+
+- Magic Missile living caster always completes the full volley; normal Recovery end is deferred until the last missile; death/cancel clear it immediately (coordinator, 2026-12-07, #230).
+- `UMordecaiGA_MagicMissile::HandleRecoveryComplete()` marks recovery complete (`bRecoveryCompleted = true`) and defers `EndAbility` when `MissilesRemaining > 0 && IsActive() && !IsCasterDead()`; the final `HandleMissileTimerTick()` then ends the ability cleanly once `MissilesRemaining` reaches 0.
+- Cooldown still starts at `HandleCastComplete` (unchanged from `main`), and moving the volley into the Cast phase (US-020 spec note drift) remains a separate follow-up.
+- Source: DECIDED (coordinator for Jeff) during issue #230 / PR #231 Round 2 review (2026-12-07).

@@ -41,16 +41,34 @@ float UMordecaiGA_MagicMissile::GetDamagePerProjectile(float TotalSpellPower) co
 }
 
 // ---------------------------------------------------------------------------
+// EndAbility
+// ---------------------------------------------------------------------------
+
+void UMordecaiGA_MagicMissile::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	ClearMissileVolley();
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+// ---------------------------------------------------------------------------
 // OnSpellCast — Channeled: fires N missiles over CastTime (AC-020.7)
 // ---------------------------------------------------------------------------
 
 void UMordecaiGA_MagicMissile::OnSpellCast()
 {
 	UWorld* World = GetWorld();
-	if (!World || !SpellData)
+	if (!World || !SpellData || !IsActive() || IsCasterDead())
 	{
 		return;
 	}
+
+	ClearMissileVolley();
 
 	// Compute total spell power
 	float AttributeScaling = ComputeAttributeScalingSumFromASC();
@@ -66,7 +84,7 @@ void UMordecaiGA_MagicMissile::OnSpellCast()
 	MissilesRemaining--;
 
 	// Fire remaining missiles at intervals over CastTime
-	if (MissilesRemaining > 0)
+	if (MissilesRemaining > 0 && IsActive() && !IsCasterDead())
 	{
 		float CastTime = GetCastDuration();
 		float Interval = (CastTime > 0.f && Count > 1)
@@ -75,25 +93,68 @@ void UMordecaiGA_MagicMissile::OnSpellCast()
 
 		World->GetTimerManager().SetTimer(
 			MissileTimerHandle,
-			[this]()
-			{
-				if (MissilesRemaining > 0)
-				{
-					FireSingleMissile(CachedDamagePerMissile);
-					MissilesRemaining--;
-
-					if (MissilesRemaining <= 0)
-					{
-						if (UWorld* W = GetWorld())
-						{
-							W->GetTimerManager().ClearTimer(MissileTimerHandle);
-						}
-					}
-				}
-			},
+			this, &UMordecaiGA_MagicMissile::HandleMissileTimerTick,
 			Interval,
 			/*bLoop=*/true);
 	}
+	else
+	{
+		ClearMissileVolley();
+	}
+}
+
+void UMordecaiGA_MagicMissile::HandleRecoveryComplete()
+{
+	if (MissilesRemaining > 0 && IsActive() && !IsCasterDead())
+	{
+		bRecoveryCompleted = true;
+		OnSpellRecoveryComplete();
+		TransitionToPhase(EMordecaiCastingPhase::None);
+		return;
+	}
+
+	Super::HandleRecoveryComplete();
+}
+
+void UMordecaiGA_MagicMissile::HandleMissileTimerTick()
+{
+	if (!IsActive() || IsCasterDead() || MissilesRemaining <= 0)
+	{
+		const bool bShouldEnd = bRecoveryCompleted && IsActive();
+		const bool bCancelled = IsCasterDead();
+		ClearMissileVolley();
+		if (bShouldEnd)
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
+		}
+		return;
+	}
+
+	FireSingleMissile(CachedDamagePerMissile);
+	MissilesRemaining--;
+
+	if (MissilesRemaining <= 0 || !IsActive() || IsCasterDead())
+	{
+		const bool bShouldEnd = bRecoveryCompleted && IsActive();
+		const bool bCancelled = IsCasterDead();
+		ClearMissileVolley();
+		if (bShouldEnd)
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
+		}
+	}
+}
+
+void UMordecaiGA_MagicMissile::ClearMissileVolley()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(MissileTimerHandle);
+	}
+	MissileTimerHandle.Invalidate();
+	MissilesRemaining = 0;
+	CachedDamagePerMissile = 0.f;
+	bRecoveryCompleted = false;
 }
 
 // ---------------------------------------------------------------------------
