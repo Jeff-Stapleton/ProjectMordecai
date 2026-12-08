@@ -514,7 +514,7 @@ bool FMordecai_UI_PauseShell_FocusAndSelection::RunTest(const FString& Parameter
 	if (TabFocusRing)
 	{
 		TestTrue("TabFocusRing uses Focus color token",
-			TabFocusRing->GetBrush().OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Focus, 0.01f));
+			TabFocusRing->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Focus, 0.01f));
 	}
 
 	// KBM mode: NO LB/RB keycaps at bar ends; NO Q/E keyboard tab cycling advertised; Footer shows Esc Back | I Close.
@@ -578,7 +578,7 @@ bool FMordecai_UI_PauseShell_FocusAndSelection::RunTest(const FString& Parameter
 	if (TabFocusRing)
 	{
 		TestTrue("TabFocusRing updates to HighContrast.Focus",
-			TabFocusRing->GetBrush().OutlineSettings.Color.GetSpecifiedColor().Equals(HighContrast.Focus, 0.01f));
+			TabFocusRing->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(HighContrast.Focus, 0.01f));
 	}
 
 	// Restore KBM mode.
