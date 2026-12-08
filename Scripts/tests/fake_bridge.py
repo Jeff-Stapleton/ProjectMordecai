@@ -747,6 +747,11 @@ class FakeWorld:
         self.stone_skin_bound_on_gamepad = False
         self.extra_unbound_decoy_on_gamepad = False
         self.frontend_action_widgets_override = None
+        self.simulate_item_card = False
+        self.selected_item_id = None
+        self.simulate_frontend_dialog = False
+        self.frontend_dialog_open = False
+        self.frontend_dialog_focus = 1
         self.cursor = None
         self.virtual_cursor = False
         self.events = []           # (due real time, fn(world))
@@ -960,6 +965,19 @@ class FakeWorld:
                 self.input_type = "Gamepad"
             else:
                 self.input_type = "MouseAndKeyboard"
+        if self.simulate_frontend_dialog and self.experience == "B_LyraFrontEnd_Experience":
+            if self.frontend_dialog_open:
+                if key in ("Left", "Gamepad_DPad_Left"):
+                    self.frontend_dialog_focus = 0
+                elif key in ("Right", "Gamepad_DPad_Right"):
+                    self.frontend_dialog_focus = 1
+                elif key in ("Escape", "Gamepad_FaceButton_Right"):
+                    self.frontend_dialog_open = False
+                return
+            if key in ("Escape", "Gamepad_FaceButton_Right"):
+                self.frontend_dialog_open = True
+                self.frontend_dialog_focus = 1
+                return
         if self.menu_open:
             # CommonUI Menu input mode: no game key reaches Enhanced Input.
             if key == "Escape" and self.escape_closes_menu:
@@ -1015,6 +1033,12 @@ class FakeWorld:
                             "center": [cx, cy + 34 * n], "size": list(self.identify_size),
                             "enabled": True, "action": ("identify", it["instance_id"]),
                             "widget": "inventory"})
+            if self.simulate_item_card:
+                for n, it in enumerate(self.sorted_items()):
+                    out.append({"id": f"itemrow_{n}", "label": self._row_text(it),
+                                "center": [300, 260 + 36 * n], "size": [220, 30],
+                                "enabled": True, "action": ("select_item", it["instance_id"]),
+                                "widget": "inventory"})
         return out
 
     def hit_test(self, x, y):
@@ -1060,6 +1084,8 @@ class FakeWorld:
                     self.inventory_filter = arg
                 elif kind == "identify":
                     self.identify(arg)
+                elif kind == "select_item":
+                    self.selected_item_id = arg
             return hit
 
     # --- gameplay helpers (tests may call these directly to set up a scene) ----------
@@ -1144,6 +1170,24 @@ class FakeWorld:
         return sorted(self.inventory, key=lambda it: (-it["priority"],
                                                       TYPE_RANK.get(it["type"], 99),
                                                       it["display_name"]))
+
+    def filtered_items(self):
+        items = self.sorted_items()
+        f = self.inventory_filter
+        if not f or f == "All":
+            return items
+        want = {
+            "Weapons": ("Weapon",),
+            "Armor": ("Armor",),
+            "Trinkets": ("Trinket", "MagicalItem"),
+            "Consumables": ("Consumable",),
+            "Materials": ("Material",),
+            "Quest": ("Quest",),
+            "Keys": ("UpgradeKey",),
+        }.get(f)
+        if not want:
+            return items
+        return [it for it in items if it.get("type") in want]
 
     def sorted_ledger(self):
         return sorted(self.ledger.values(), key=lambda e: e["display_name"])
@@ -1338,17 +1382,26 @@ class FakeWorld:
         if self.active_tab == "inventory" and self.menu_painted:
             buttons = {b["id"]: b for b in self.buttons() if b["action"][0] == "identify"}
             rows = []
-            for it in self.sorted_items():
+            row_items = self.filtered_items() if self.simulate_item_card else self.sorted_items()
+            for it in row_items:
                 b = buttons.get(it["instance_id"])
                 rows.append({"text": self._row_text(it), "instance_id": it["instance_id"],
                              "unidentified": not it["identified"],
                              "identify_button": ({"label": b["label"], "center": list(b["center"]),
                                                   "enabled": b["enabled"]} if b else None)})
             ledger_rows = [f"{e['display_name']}  x{e['count']}" for e in self.sorted_ledger()]
+            if self.simulate_item_card:
+                list_ph = (
+                    "Inventory is empty." if not self.inventory
+                    else ("No items match this filter." if not rows else None)
+                )
+                ledger_ph = "No stored resources" if not ledger_rows else None
+            else:
+                list_ph = {"visible": not rows, "text": "No items"}
+                ledger_ph = {"visible": not ledger_rows, "text": "No stored resources"}
             inv = {"visible": True, "rows": rows, "ledger_rows": ledger_rows,
-                   "list_placeholder": {"visible": not rows, "text": "No items"},
-                   "ledger_placeholder": {"visible": not ledger_rows,
-                                          "text": "No stored resources"}}
+                   "list_placeholder": list_ph,
+                   "ledger_placeholder": ledger_ph}
         return {"valid": True, "open": True, "active_tab": self.active_tab,
                 "tabs": [{"id": t, "name": n} for t, n in PAUSE_TABS], "inventory_tab": inv}
 
@@ -1412,13 +1465,69 @@ class FakeWorld:
                         "texts": ["Paused"] + [n for _, n in PAUSE_TABS],
                         "buttons": [public(b) for b in buttons if b["widget"] == "menu"]})
             if self.active_tab == "inventory":
+                vis_items = self.filtered_items() if self.simulate_item_card else self.sorted_items()
+                inv_texts = ([self._row_text(it) for it in vis_items]
+                             + ["Stored Resources"]
+                             + [f"{e['display_name']}  x{e['count']}"
+                                for e in self.sorted_ledger()])
+                if self.simulate_item_card:
+                    if not self.inventory:
+                        inv_texts.append("Inventory is empty.")
+                    elif not vis_items:
+                        inv_texts.append("No items match this filter.")
                 out.append({"class": "MordecaiInventoryWidget", "name": "MordecaiInventoryWidget_0",
                             "rect": [160, 150, 960, 520],
-                            "texts": ([self._row_text(it) for it in self.sorted_items()]
-                                      + ["Stored Resources"]
-                                      + [f"{e['display_name']}  x{e['count']}"
-                                         for e in self.sorted_ledger()]),
+                            "texts": inv_texts,
                             "buttons": [public(b) for b in buttons if b["widget"] == "inventory"]})
+                if self.simulate_item_card and vis_items:
+                    sel = next((it for it in vis_items if it["instance_id"] == self.selected_item_id),
+                               vis_items[0])
+                    rarity_word = {
+                        "Common": "COMMON", "White": "COMMON", "Green": "UNCOMMON",
+                        "Blue": "RARE", "Purple": "EPIC", "Red": "LEGENDARY",
+                    }.get(sel.get("rarity", "Common"), sel.get("rarity", "COMMON").upper())
+                    if sel["identified"]:
+                        card_texts = [
+                            rarity_word,
+                            sel["display_name"],
+                            sel.get("type", "Item"),
+                        ]
+                    else:
+                        card_texts = [
+                            rarity_word,
+                            sel["display_name"],
+                            sel.get("type", "Item"),
+                            "?",
+                            "Unidentified — the Mage Tower can read this.",
+                            "Properties ???",
+                        ]
+                    out.append({"class": "MordecaiItemCardWidget", "name": "SelectedItemCard",
+                                "rect": [740, 220, 360, 420],
+                                "texts": card_texts,
+                                "buttons": []})
+        if self.simulate_frontend_dialog and self.frontend_dialog_open:
+            dlg_buttons = [
+                {"id": "DialogBtn_0", "label": "Quit", "center": [540, 420], "enabled": True,
+                 "index": 0, "primary": False, "focused": self.frontend_dialog_focus == 0},
+                {"id": "DialogBtn_1", "label": "Cancel", "center": [740, 420], "enabled": True,
+                 "index": 1, "primary": True, "focused": self.frontend_dialog_focus == 1},
+            ]
+            out.append({
+                "class": "MordecaiConfirmationDialog",
+                "name": "MordecaiConfirmationDialog_0",
+                "rect": [360, 220, 560, 280],
+                "texts": ["Quit Game", "Are you sure you want to quit the game?", "Quit", "Cancel"],
+                "buttons": [{"id": b["id"], "label": b["label"], "center": b["center"], "enabled": True}
+                            for b in dlg_buttons],
+                "dialog": {
+                    "is_error": False,
+                    "title": "Quit Game",
+                    "body": "Are you sure you want to quit the game?",
+                    "safe_button_index": 1,
+                    "focused_index": self.frontend_dialog_focus,
+                    "buttons": dlg_buttons,
+                },
+            })
         return out
 
     def _actors(self, radius, include_all):

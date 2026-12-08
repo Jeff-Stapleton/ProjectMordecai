@@ -503,3 +503,11 @@ These were found while mapping Phase 2. They are game bugs to file, and the brid
 - **Pickup name labels were turned 90° and unreported (FIXED, issues #30 and #38).** The bridge did not report `UTextRenderComponent`s (B1), and the label's fixed rotation (45, 90, 0) made its text run up the screen under the diorama camera (yaw 0, looking along +X). The label is now a billboard that turns to the local camera every frame, and `actors[].text_labels[].facing` / `upright` expose any label that is not square and level to the camera; us079 `pickup_labels` asserts both.
 - **Spells had no cooldown tag (FIXED by #35).**
 - **The three red bars** are the health bars of three invisible `BP_MordecaiEnemy_Frontliner` enemies. They have no mesh.
+
+## 10. Dialog metadata in `widgets[]` (US-109)
+
+Visible `UMordecaiConfirmationDialog` / `UMordecaiErrorDialog` widgets reported in `state.widgets[]` carry a `dialog` object alongside `texts` and `buttons`:
+- `is_error` (bool), `title` (string), `body` (string)
+- `safe_button_index` (int), `focused_index` (int, `-1` when none has keyboard focus)
+- `buttons[]`: `{id, label, center, enabled, index, primary, focused}` for every `UMordecaiDialogButton` inside `EntryBox_Buttons`
+- `URichTextBlock` descendants also contribute plain text to `widgets[].texts` so dialog body copy is inspectable.

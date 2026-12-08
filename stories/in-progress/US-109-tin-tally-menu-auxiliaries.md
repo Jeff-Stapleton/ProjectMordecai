@@ -49,13 +49,37 @@ Native fallback widgets consume the foundation and existing gameplay data.
 - US-091 death layering, US-079 inventory, plus a new dialog focus/choice script.
 
 ## Playtest
-- **Launch path:** CombatTestMap death path, DevTestMap inventory, and front-end quit dialog when available
-- **Player steps:** die/respawn; focus item/status/spell; open dialog and choose safe/risky paths
+- **Launch path:** CombatTestMap death path (`us091_death_layering.py`), DevTestMap inventory (`us109_inventory_cards.py` — separate from fenced `us079_inventory.py`), and front-end quit dialog (`us109_dialogs.py` on `L_LyraFrontEnd`)
+- **Player steps:** die/respawn; open inventory empty and populated, focus unidentified/identified items, filter empty; open front-end quit dialog, navigate keyboard and gamepad focus, cancel with Back
 - **Visible on screen:** exact death copy, safe-focused dialog, truthful cards/tooltips with no fake action
-- **Proof:** Tier 4 checks and both-theme component comparisons
-- **Tier 4 script:** extend existing death/inventory scripts; add dialog script
-- **Steps:** generated and linted after routes are available
+- **Proof:** Tier 4 checks and both-theme component comparisons (`Scripts/capture_us109_menu_auxiliaries.py`)
+- **Tier 4 script:** `Scripts/playtests/us109_dialogs.py`, `Scripts/playtests/us109_inventory_cards.py` (plus existing `Scripts/playtests/us091_death_layering.py` and `Scripts/playtests/us079_inventory.py`)
 - **Playable alone:** YES for unblocked surfaces; blocked actions remain unclaimed
+
+<!-- Scripts/playtests/us109_dialogs.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `frontend_ready` | boot L_LyraFrontEnd -> experience==B_LyraFrontEnd_Experience, MouseAndKeyboard active | AC-109.2 |
+| 2 | `dialog_open_safe_default_kbm` | tap Escape -> MordecaiConfirmationDialog appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), and safe default focus | AC-109.2 |
+| 3 | `dialog_focus_nav_kbm` | tap Left -> focus moves to risky button (index 0); tap Right -> focus returns to safe button | AC-109.2 |
+| 4 | `dialog_back_cancels_kbm` | tap Escape -> MordecaiConfirmationDialog closes safely and front end remains running | AC-109.2 |
+| 5 | `dialog_open_gamepad` | tap Gamepad_FaceButton_Right (B) -> MordecaiConfirmationDialog opens in Gamepad mode with safe focus | AC-109.2 |
+| 6 | `dialog_focus_and_back_gamepad` | tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely | AC-109.2 |
+
+<!-- Scripts/playtests/us109_inventory_cards.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `empty_inventory_polish` | tap I -> Inventory empty state shows 'Inventory is empty.' centered (not bottom-pinned), 8 filter buttons with 8/8 padding, and no visible MordecaiItemCardWidget; tap Escape -> closes | AC-109.3 |
+| 2 | `walk_amulet` | walk_to(-400, 0) -> within 60 cm of TestPickup_MysteriousAmulet | - |
+| 3 | `pickup_amulet` | focus TestPickup_MysteriousAmulet and tap F -> inventory.count >= 1 | - |
+| 4 | `walk_sword_waypoint` | walk_to(-250, -150) -> waypoint clear of Box_02 | - |
+| 5 | `walk_sword` | walk_to(-300, -300) -> within 60 cm of TestPickup_RustySword | - |
+| 6 | `pickup_sword` | focus TestPickup_RustySword and tap F -> inventory.count >= 2 | - |
+| 7 | `item_card_unidentified` | tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders rarity word, 'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button | AC-109.3 |
+| 8 | `item_card_identified` | click amulet Identify button -> MordecaiItemCardWidget updates to 'Mysterious Amulet' without 'Properties ???' and with no Equip/Use button | AC-109.3 |
+| 9 | `item_card_filter_empty` | click Armor filter -> 'No items match this filter.' shown and ItemCard hidden; click All filter -> ItemCard reappears; tap Escape -> pause menu closes | AC-109.3 |
 
 ## Definition of Done
 - [ ] Decisions for any claimed blocked action are logged; all claimed ACs checked; red tests fail first
