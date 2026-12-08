@@ -4,6 +4,7 @@
 
 #include "Character/LyraCharacter.h"
 #include "GameplayTagContainer.h"
+#include "Mordecai/Combat/MordecaiPostureStateMachine.h"
 
 #include "MordecaiEnemyCharacter.generated.h"
 
@@ -169,9 +170,8 @@ private:
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
 
 	bool bAbilitySystemInitialized = false;
-	FTimerHandle PostureBrokenTimerHandle;
-	FTimerHandle KnockDownTimerHandle;
-	FTimerHandle ParriedTimerHandle;
+	FMordecaiPostureStateMachine PostureStateMachine;
 
+	void ConfigurePostureStateMachine();
 	void GrantDefaultAbilities();
 };

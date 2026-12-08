@@ -81,6 +81,21 @@ AMordecaiEnemyCharacter::AMordecaiEnemyCharacter(const FObjectInitializer& Objec
 	// Enable tick for posture regeneration
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	ConfigurePostureStateMachine();
+}
+
+void AMordecaiEnemyCharacter::ConfigurePostureStateMachine()
+{
+	FMordecaiPostureStateMachine::FCallbacks Callbacks;
+	Callbacks.OnEnterVulnerability = [this]() { CancelInFlightMelee(); };
+	Callbacks.OnEnterParried = [this]() { CancelInFlightMelee(); };
+	PostureStateMachine.Configure(
+		this,
+		this,
+		EnemyAbilitySystemComponent,
+		PostureSystem,
+		MoveTemp(Callbacks));
 }
 
 // ---------------------------------------------------------------------------
@@ -258,6 +273,7 @@ void AMordecaiEnemyCharacter::InitializeAbilitySystem()
 	}
 
 	// Bind attribute change delegates for death and posture break detection
+	ConfigurePostureStateMachine();
 	EnemyAbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
 		UMordecaiAttributeSet::GetHealthAttribute()).AddUObject(
 			this, &AMordecaiEnemyCharacter::OnHealthChanged);
@@ -308,19 +324,9 @@ void AMordecaiEnemyCharacter::OnHealthChanged(const FOnAttributeChangeData& Data
 	}
 
 	// Count only health actually taken from a player while the authoritative target is staggered.
-	if (HasAuthority()
-		&& Data.NewValue < Data.OldValue
-		&& FindPlayerKiller(Data)
-		&& PostureSystem
-		&& EnemyAbilitySystemComponent
-		&& EnemyAbilitySystemComponent->HasMatchingGameplayTag(
-			MordecaiGameplayTags::State_PostureBroken))
+	if (Data.NewValue < Data.OldValue && FindPlayerKiller(Data))
 	{
-		PostureSystem->AccumulateStaggerDamage(Data.OldValue - Data.NewValue);
-		if (PostureSystem->ShouldKnockDown())
-		{
-			EnterKnockDownState();
-		}
+		PostureStateMachine.HandleHostileHealthDamage(Data.OldValue - Data.NewValue);
 	}
 }
 
@@ -353,28 +359,7 @@ APlayerState* AMordecaiEnemyCharacter::FindPlayerKiller(const FOnAttributeChange
 
 void AMordecaiEnemyCharacter::OnPostureChanged(const FOnAttributeChangeData& Data)
 {
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	// Track posture damage for regen delay (AC-050.9)
-	if (Data.NewValue < Data.OldValue && PostureSystem)
-	{
-		if (const UWorld* World = GetWorld())
-		{
-			PostureSystem->NotifyPostureDamageApplied(World->GetTimeSeconds());
-		}
-	}
-
-	// AC-050.8: When Posture reaches <= 0, enter posture broken state
-	if (Data.NewValue <= 0.f && !IsDead()
-		&& EnemyAbilitySystemComponent
-		&& !EnemyAbilitySystemComponent->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken)
-		&& !EnemyAbilitySystemComponent->HasMatchingGameplayTag(MordecaiGameplayTags::State_KnockedDown))
-	{
-		EnterPostureBrokenState();
-	}
+	PostureStateMachine.HandlePostureChanged(Data.OldValue, Data.NewValue);
 }
 
 // ---------------------------------------------------------------------------
@@ -436,111 +421,37 @@ void AMordecaiEnemyCharacter::EnterDeathState(APlayerState* Killer)
 
 void AMordecaiEnemyCharacter::EnterPostureBrokenState()
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !PostureSystem)
-	{
-		return;
-	}
-
-	SetPostureRuntimeState(MordecaiGameplayTags::State_KnockedDown, false);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_PostureBroken, true);
-	PostureSystem->EnterPostureBroken();
-	CancelInFlightMelee();
-
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(PostureBrokenTimerHandle);
-		World->GetTimerManager().SetTimer(PostureBrokenTimerHandle, this,
-			&AMordecaiEnemyCharacter::ExitPostureBrokenState,
-			PostureSystem->GetPostureBrokenDurationSeconds(), false);
-	}
+	PostureStateMachine.EnterPostureBroken();
 }
 
 void AMordecaiEnemyCharacter::ExitPostureBrokenState()
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !PostureSystem || !AttributeSet)
-	{
-		return;
-	}
-
-	SetPostureRuntimeState(MordecaiGameplayTags::State_PostureBroken, false);
-
-	// Reset posture to MaxPosture (AC-050.8, matches UMordecaiPostureSystem pattern)
-	const float MaxPosture = AttributeSet->GetMaxPosture();
-	PostureSystem->ExitPostureBroken(MaxPosture);
-	EnemyAbilitySystemComponent->SetNumericAttributeBase(
-		UMordecaiAttributeSet::GetPostureAttribute(), MaxPosture);
+	PostureStateMachine.ExitPostureBroken();
 }
 
 void AMordecaiEnemyCharacter::EnterKnockDownState()
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !PostureSystem)
-	{
-		return;
-	}
-
-	GetWorldTimerManager().ClearTimer(PostureBrokenTimerHandle);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_KnockedDown, true);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_PostureBroken, false);
-	PostureSystem->EnterKnockDown();
-	CancelInFlightMelee();
-
-	GetWorldTimerManager().ClearTimer(KnockDownTimerHandle);
-	GetWorldTimerManager().SetTimer(
-		KnockDownTimerHandle,
-		this,
-		&ThisClass::ExitKnockDownState,
-		PostureSystem->GetKnockDownDurationSeconds(),
-		false);
+	PostureStateMachine.EnterKnockDown();
 }
 
 void AMordecaiEnemyCharacter::ExitKnockDownState()
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !AttributeSet || !PostureSystem)
-	{
-		return;
-	}
-
-	SetPostureRuntimeState(MordecaiGameplayTags::State_KnockedDown, false);
-	const float MaxPosture = AttributeSet->GetMaxPosture();
-	PostureSystem->ExitKnockDown(MaxPosture);
-	EnemyAbilitySystemComponent->SetNumericAttributeBase(
-		UMordecaiAttributeSet::GetPostureAttribute(), MaxPosture);
+	PostureStateMachine.ExitKnockDown();
 }
 
 void AMordecaiEnemyCharacter::EnterParriedState()
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !PostureSystem)
-	{
-		return;
-	}
-
-	SetPostureRuntimeState(MordecaiGameplayTags::State_Parried, true);
-	CancelInFlightMelee();
-	GetWorldTimerManager().ClearTimer(ParriedTimerHandle);
-	GetWorldTimerManager().SetTimer(
-		ParriedTimerHandle,
-		this,
-		&ThisClass::ExitParriedState,
-		PostureSystem->GetParriedDurationSeconds(),
-		false);
+	PostureStateMachine.EnterParried();
 }
 
 void AMordecaiEnemyCharacter::ExitParriedState()
 {
-	SetPostureRuntimeState(MordecaiGameplayTags::State_Parried, false);
+	PostureStateMachine.ExitParried();
 }
 
 void AMordecaiEnemyCharacter::SetPostureRuntimeState(const FGameplayTag StateTag, const bool bEnabled)
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !StateTag.IsValid())
-	{
-		return;
-	}
-
-	EnemyAbilitySystemComponent->SetLooseGameplayTagCount(
-		StateTag,
-		bEnabled ? 1 : 0,
-		EGameplayTagReplicationState::TagOnly);
+	PostureStateMachine.SetStateTag(StateTag, bEnabled);
 }
 
 void AMordecaiEnemyCharacter::CancelInFlightMelee()
@@ -561,54 +472,12 @@ void AMordecaiEnemyCharacter::CancelInFlightMelee()
 
 void AMordecaiEnemyCharacter::RegeneratePosture(const float DeltaTime)
 {
-	if (!HasAuthority() || !EnemyAbilitySystemComponent || !AttributeSet || !PostureSystem
-		|| IsDead()
-		|| EnemyAbilitySystemComponent->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken)
-		|| EnemyAbilitySystemComponent->HasMatchingGameplayTag(MordecaiGameplayTags::State_KnockedDown))
-	{
-		return;
-	}
-
-	const float CurrentPosture = AttributeSet->GetPosture();
-	const float MaxPosture = AttributeSet->GetMaxPosture();
-	const UWorld* World = GetWorld();
-	if (CurrentPosture >= MaxPosture || !World
-		|| !PostureSystem->IsRegenAllowed(World->GetTimeSeconds()))
-	{
-		return;
-	}
-
-	const float RecoveryMultiplier = FMath::Max(
-		0.f,
-		EnemyAbilitySystemComponent->GetNumericAttribute(
-			UMordecaiAttributeSet::GetPostureRecoveryMultiplierAttribute()));
-	const float RegenAmount = PostureSystem->ComputeRegenAmount(DeltaTime) * RecoveryMultiplier;
-	EnemyAbilitySystemComponent->SetNumericAttributeBase(
-		UMordecaiAttributeSet::GetPostureAttribute(),
-		FMath::Min(CurrentPosture + RegenAmount, MaxPosture));
+	PostureStateMachine.RegeneratePosture(DeltaTime);
 }
 
 void AMordecaiEnemyCharacter::ClearPostureRuntimeStates()
 {
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(PostureBrokenTimerHandle);
-		World->GetTimerManager().ClearTimer(KnockDownTimerHandle);
-		World->GetTimerManager().ClearTimer(ParriedTimerHandle);
-	}
-	SetPostureRuntimeState(MordecaiGameplayTags::State_PostureBroken, false);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_KnockedDown, false);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_Parried, false);
-	SetPostureRuntimeState(MordecaiGameplayTags::State_Riposte, false);
-	if (PostureSystem)
-	{
-		PostureSystem->Reset();
-	}
+	PostureStateMachine.ClearStates();
 }
 
 // ---------------------------------------------------------------------------

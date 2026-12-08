@@ -7,6 +7,7 @@
 #include "Mordecai/Combat/MordecaiHitDefense.h"
 #include "Mordecai/Combat/MordecaiPostureSystem.h"
 #include "Mordecai/Magic/MordecaiGA_Blur.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
@@ -107,6 +108,21 @@ void AMordecaiProjectile::SetProjectileInstigator(AActor* InInstigator)
 {
 	ProjectileInstigator = InInstigator;
 	SetInstigator(Cast<APawn>(InInstigator));
+	InstigatorTeamTag = FGameplayTag();
+	if (InInstigator)
+	{
+		const UAbilitySystemComponent* InstigatorASC =
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InInstigator);
+		if ((InstigatorASC && InstigatorASC->HasMatchingGameplayTag(MordecaiGameplayTags::Team_Enemy))
+			|| InInstigator->IsA<AMordecaiEnemyCharacter>())
+		{
+			InstigatorTeamTag = MordecaiGameplayTags::Team_Enemy;
+		}
+		else if (InstigatorASC && InstigatorASC->HasMatchingGameplayTag(MordecaiGameplayTags::Team_Ally))
+		{
+			InstigatorTeamTag = MordecaiGameplayTags::Team_Ally;
+		}
+	}
 	if (CollisionComp && InInstigator)
 	{
 		CollisionComp->IgnoreActorWhenMoving(InInstigator, true);
@@ -120,6 +136,21 @@ void AMordecaiProjectile::SetProjectileInstigator(AActor* InInstigator)
 void AMordecaiProjectile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!InstigatorTeamTag.IsValid() && GetInstigator())
+	{
+		const UAbilitySystemComponent* InstigatorASC =
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetInstigator());
+		if ((InstigatorASC && InstigatorASC->HasMatchingGameplayTag(MordecaiGameplayTags::Team_Enemy))
+			|| GetInstigator()->IsA<AMordecaiEnemyCharacter>())
+		{
+			InstigatorTeamTag = MordecaiGameplayTags::Team_Enemy;
+		}
+		else if (InstigatorASC && InstigatorASC->HasMatchingGameplayTag(MordecaiGameplayTags::Team_Ally))
+		{
+			InstigatorTeamTag = MordecaiGameplayTags::Team_Ally;
+		}
+	}
 
 	SpawnLocation = GetActorLocation();
 
@@ -477,6 +508,14 @@ void AMordecaiProjectile::ApplyDamageToTarget(AActor* TargetActor, float DamageM
 	if (SourceASC)
 	{
 		Context = SourceASC->MakeEffectContext();
+	}
+	else if (InstigatorTeamTag == MordecaiGameplayTags::Team_Enemy)
+	{
+		// Enemy instigator was destroyed before impact: keep attribution on this hostile
+		// projectile instead of falling back to the target's own context (issue #159).
+		Context = FGameplayEffectContextHandle(
+			UAbilitySystemGlobals::Get().AllocGameplayEffectContext());
+		Context.AddInstigator(nullptr, this);
 	}
 	else
 	{

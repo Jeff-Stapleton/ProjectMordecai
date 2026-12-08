@@ -4,6 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "GameplayEffectTypes.h"
+#include "Mordecai/Combat/MordecaiPostureStateMachine.h"
 
 #include "MordecaiPostureRuntimeComponent.generated.h"
 
@@ -37,27 +38,29 @@ private:
 	void OnPostureChanged(const FOnAttributeChangeData& Data);
 	void OnHealthChanged(const FOnAttributeChangeData& Data);
 	void OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
-	void EnterPostureBrokenState();
-	void ExitPostureBrokenState();
-	void EnterKnockDownState();
-	void ExitKnockDownState();
 	void ClearPostureRuntimeStates();
-	void SetPostureRuntimeState(FGameplayTag StateTag, bool bEnabled);
 	void CancelActiveNonPassiveAbilities();
 	void LockMovement();
 	void UnlockMovement();
 	bool IsEnemyDamage(const FOnAttributeChangeData& Data) const;
-	double GetRuntimeSeconds() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMordecaiPostureSystem> PostureSystem;
 
+	FMordecaiPostureStateMachine PostureStateMachine;
 	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
 	FDelegateHandle PostureChangedHandle;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle DeadTagChangedHandle;
-	FTimerHandle PostureBrokenTimerHandle;
-	FTimerHandle KnockDownTimerHandle;
+
+	// Persists across death while State_Dead is active so UnlockMovement() does not
+	// restore SavedMovementMode on a dead pawn; AMordecaiCharacter::HandlePlayerRespawn()
+	// reuses the same pawn and removes State_Dead, triggering OnDeadTagChanged(0) ->
+	// ClearPostureRuntimeStates() -> UnlockMovement() which clears this flag.
+	// If respawn ever spawns a new pawn instead of reusing the existing pawn, reset
+	// bMovementLocked/SavedMovementMode on State_Dead entry or on pawn replacement
+	// (e.g. APlayerState::OnPawnSet / InitAbilityActorInfo) so the dead pawn's saved
+	// movement mode is neither applied to the new pawn nor left stuck locked.
 	bool bMovementLocked = false;
 	uint8 SavedMovementMode = 0;
 	uint8 SavedCustomMovementMode = 0;
