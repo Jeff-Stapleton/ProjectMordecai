@@ -604,7 +604,8 @@ class TestBridgeCommands(FakeServerCase):
             bridge.wait_until(f'pickups.focused.label=="{label}"', timeout_s=2)
             prompt = bridge.state(["pickups"])["pickups"]["prompt"]
             self.assertTrue(prompt["visible"])
-            self.assertTrue(prompt["text"].startswith("[F] Pick up "))
+            self.assertTrue(prompt["text"].startswith("Pick up "))
+            self.assertEqual(prompt["interact_keycap"]["key"], "F")
             bridge.tap("F")
             bridge.wait_until(f'pickups.focused.label!="{label}"', timeout_s=2)
         inv = bridge.state(["inventory"])["inventory"]

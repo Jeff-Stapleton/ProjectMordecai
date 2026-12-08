@@ -70,7 +70,7 @@ struct FMordecaiAgentBridgeReadiness
 	bool bHasPawn = false;
 	bool bPaused = false;
 
-	bool IsReady() const { return bExperienceLoaded && !bLoadingScreen && bHasPawn; }
+	bool IsReady() const { return bExperienceLoaded && !bLoadingScreen && (bHasPawn || Experience.Contains(TEXT("FrontEnd"))); }
 };
 
 /** Viewport placement in Slate absolute space, for viewport-pixel conversions. */

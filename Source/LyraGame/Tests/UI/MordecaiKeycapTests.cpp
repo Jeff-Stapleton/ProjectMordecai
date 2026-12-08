@@ -8,6 +8,8 @@
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "Components/TextBlock.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
@@ -71,11 +73,22 @@ bool FMordecai_UI_Keycap_DeviceFamilyAndState::RunTest(const FString& Parameters
 
 	FRecoveryControlledTestEnv Env;
 	bool bPlayerAdded = false;
+	UGameViewportClient* ViewportClient = nullptr;
 	ON_SCOPE_EXIT
 	{
 		if (bPlayerAdded && Env.LocalPlayer)
 		{
 			Env.LocalPlayer->PlayerRemoved();
+		}
+		if (Env.World && GEngine)
+		{
+			if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(Env.World))
+			{
+				if (Context->GameViewport == ViewportClient)
+				{
+					Context->GameViewport = nullptr;
+				}
+			}
 		}
 		Env.TeardownWithController();
 	};
@@ -83,7 +96,13 @@ bool FMordecai_UI_Keycap_DeviceFamilyAndState::RunTest(const FString& Parameters
 	{
 		return true;
 	}
-	Env.LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+	ViewportClient = NewObject<UGameViewportClient>(GEngine);
+	if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(Env.World))
+	{
+		ViewportClient->Init(*Context, nullptr, false);
+		Context->GameViewport = ViewportClient;
+	}
+	Env.LocalPlayer->PlayerAdded(ViewportClient, FPlatformMisc::GetPlatformUserForUserIndex(0));
 	bPlayerAdded = true;
 
 	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(Env.LocalPlayer);
@@ -238,11 +257,22 @@ bool FMordecai_UI_Keycap_UnboundNeverAdvertised::RunTest(const FString& Paramete
 
 	FRecoveryControlledTestEnv Env;
 	bool bPlayerAdded = false;
+	UGameViewportClient* ViewportClient = nullptr;
 	ON_SCOPE_EXIT
 	{
 		if (bPlayerAdded && Env.LocalPlayer)
 		{
 			Env.LocalPlayer->PlayerRemoved();
+		}
+		if (Env.World && GEngine)
+		{
+			if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(Env.World))
+			{
+				if (Context->GameViewport == ViewportClient)
+				{
+					Context->GameViewport = nullptr;
+				}
+			}
 		}
 		Env.TeardownWithController();
 	};
@@ -250,7 +280,13 @@ bool FMordecai_UI_Keycap_UnboundNeverAdvertised::RunTest(const FString& Paramete
 	{
 		return true;
 	}
-	Env.LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+	ViewportClient = NewObject<UGameViewportClient>(GEngine);
+	if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(Env.World))
+	{
+		ViewportClient->Init(*Context, nullptr, false);
+		Context->GameViewport = ViewportClient;
+	}
+	Env.LocalPlayer->PlayerAdded(ViewportClient, FPlatformMisc::GetPlatformUserForUserIndex(0));
 	bPlayerAdded = true;
 
 	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(Env.LocalPlayer);

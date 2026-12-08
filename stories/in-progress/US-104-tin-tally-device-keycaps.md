@@ -50,6 +50,27 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 - **Tier 4 script:** `Scripts/playtests/us104_device_keycaps.py`, `Scripts/playtests/us104_frontend_keycaps.py`
 - **Playable alone:** YES
 
+### Steps (`us104_device_keycaps.py`)
+<!-- Scripts/playtests/us104_device_keycaps.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `kbm_hud_keycaps` | wait_until KBM HUD hint 'Inventory' + separate 'I' keycap and KBM spell/swap keycaps | AC-104.2, AC-104.4 |
+| 2 | `kbm_pickup_prompt` | walk_to HealthPotion (400, 0) via WASD -> 'Pick up Health Potion' label + separate 'F' keycap | AC-104.4 |
+| 3 | `switch_to_gamepad` | tap real gamepad input (Gamepad_DPad_Down) -> focus.input_type=='Gamepad', Interact cap swaps to Xbox X stock glyph, hint label swaps to 'Menu' with Start/Menu glyph, and Stone Skin (R) slot shows Unbound dashed state | AC-104.2, AC-104.3, AC-104.4, AC-104.5 |
+| 4 | `gamepad_interact_pickup` | tap Gamepad_FaceButton_Left (X) -> focused pickup collected | AC-104.2, AC-104.4 |
+| 5 | `gamepad_pause_menu` | tap Gamepad_Special_Right (Start) -> pause menu opens; tap Gamepad_FaceButton_Right (B) -> pause menu closes | AC-104.2 |
+| 6 | `switch_back_kbm` | tap keyboard I -> inventory opens & input_type returns to MouseAndKeyboard; tap Escape -> pause menu closes, HUD keycaps and 'Inventory' label restore to KBM | AC-104.2, AC-104.4, AC-104.5 |
+
+### Steps (`us104_frontend_keycaps.py`)
+<!-- Scripts/playtests/us104_frontend_keycaps.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `frontend_kbm_ready` | front end boots on MouseAndKeyboard with CommonInputPlatformSettings active | AC-104.2 |
+| 2 | `frontend_gamepad_switch` | tap Gamepad_DPad_Down -> focus.input_type=='Gamepad' with XSX controller data | AC-104.2, AC-104.5 |
+| 3 | `frontend_kbm_restore` | tap keyboard Tab -> focus.input_type returns to MouseAndKeyboard | AC-104.2, AC-104.5 |
+
 ## Definition of Done
 - [x] Blockers resolved and logged
 - [ ] All ACs checked off

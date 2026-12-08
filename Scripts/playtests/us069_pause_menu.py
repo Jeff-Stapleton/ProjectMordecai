@@ -68,7 +68,8 @@ TITLE = "US-069 pause menu playtest (Tier 4, real input)"
 RUN_SUFFIX = "us069"
 TAP_S = 0.1
 
-HUD_HINT = "[I] Inventory"
+HUD_HINT = "Inventory"
+HUD_HINT_KEY = "I"
 MENU_TITLE = "Paused"
 PLACEHOLDER_TEXT = "Coming Soon"
 # AC-069.2: id -> display name, in tab-bar order.
@@ -389,20 +390,22 @@ class Us069Run(kit.PlaytestRun):
     def step_hud(self):
         def hud(b):
             cond = (f"pickups.prompt.hint_visible==true && "
-                    f"pickups.prompt.hint_text=={lit(HUD_HINT)}")
+                    f"pickups.prompt.hint_text=={lit(HUD_HINT)} && "
+                    f"pickups.prompt.hint_keycap.key=={lit(HUD_HINT_KEY)} && "
+                    f"pickups.prompt.hint_keycap.bound==true")
             try:
                 b.wait_until(cond, timeout_s=HUD_TIMEOUT_S)
             except ab.BridgeError as e:
                 if e.code != "timeout":
                     raise
-                return ("FAIL", f"the '{HUD_HINT}' hint is not visible within {HUD_TIMEOUT_S:g}s"
+                return ("FAIL", f"the '{HUD_HINT}' hint + '{HUD_HINT_KEY}' keycap is not visible within {HUD_TIMEOUT_S:g}s"
                         f"; last values: {_dumps((e.response or {}).get('values'), 800)}", None)
             st = b.state(["widgets"])
             huds = [str(w.get("class")) for w in _widgets_of(st, "combathud")]
             if not huds:
                 return ("FAIL", f"'{HUD_HINT}' is visible, but no combat HUD widget is in "
                         f"state.widgets ({_describe_widgets(st)})", None)
-            return "PASS", f"{huds[0]} on screen with '{HUD_HINT}' visible", None
+            return "PASS", f"{huds[0]} on screen with '{HUD_HINT}' label and '{HUD_HINT_KEY}' keycap visible", None
 
         self.measure("hud_visible", hud)
 

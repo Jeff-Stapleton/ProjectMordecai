@@ -1057,18 +1057,32 @@ bool FMordecai_Playtest_AgentBridge_State_PromptReadsRenderedTextBlocks::RunTest
 	TSharedRef<FJsonObject> Section = MordecaiAgentBridge::State::GatherPromptWidget(Prompt);
 	TestTrue("valid", Section->GetBoolField(TEXT("valid")));
 	TestEqualSensitive("nothing focused -> empty prompt text", StringAt(Section, TEXT("text")), FString());
-	TestEqualSensitive("hint text from its text block", StringAt(Section, TEXT("hint_text")), FString(TEXT("[I] Inventory")));
+	TestEqualSensitive("hint text from its text block", StringAt(Section, TEXT("hint_text")), FString(TEXT("Inventory")));
+	const TSharedPtr<FJsonObject>* HintKeycapObj = nullptr;
+	TestTrue("hint_keycap object exposed", Section->TryGetObjectField(TEXT("hint_keycap"), HintKeycapObj) && HintKeycapObj && HintKeycapObj->IsValid());
+	if (HintKeycapObj && HintKeycapObj->IsValid())
+	{
+		TestEqualSensitive("hint_keycap key on KBM", StringAt((*HintKeycapObj).ToSharedRef(), TEXT("key")), FString(TEXT("I")));
+		TestEqualSensitive("hint_keycap label on KBM", StringAt((*HintKeycapObj).ToSharedRef(), TEXT("label")), FString(TEXT("I")));
+	}
 
 	Interaction->RegisterPickup(Pickup);
 	Section = MordecaiAgentBridge::State::GatherPromptWidget(Prompt);
-	TestEqualSensitive("focused -> rendered prompt", StringAt(Section, TEXT("text")), FString(TEXT("[F] Pick up Iron Ore")));
+	TestEqualSensitive("focused -> rendered prompt", StringAt(Section, TEXT("text")), FString(TEXT("Pick up Iron Ore")));
+	const TSharedPtr<FJsonObject>* InteractKeycapObj = nullptr;
+	TestTrue("interact_keycap object exposed", Section->TryGetObjectField(TEXT("interact_keycap"), InteractKeycapObj) && InteractKeycapObj && InteractKeycapObj->IsValid());
+	if (InteractKeycapObj && InteractKeycapObj->IsValid())
+	{
+		TestEqualSensitive("interact_keycap key on KBM", StringAt((*InteractKeycapObj).ToSharedRef(), TEXT("key")), FString(TEXT("F")));
+		TestEqualSensitive("interact_keycap label on KBM", StringAt((*InteractKeycapObj).ToSharedRef(), TEXT("label")), FString(TEXT("F")));
+	}
 	// Headless there is no SWindow, so nothing is on screen; the real visibility is proven at Tier 4
 	TestFalse("not on screen without a window", Section->GetBoolField(TEXT("visible")));
 	TestFalse("hint not on screen without a window", Section->GetBoolField(TEXT("hint_visible")));
 
 	// The text comes from the PromptText block, not from the widget's model
 	Prompt->WidgetTree->FindWidget<UTextBlock>(TEXT("PromptText"))->SetText(FText::FromString(TEXT("drawn text")));
-	TestEqual("the model still says the prompt", Prompt->GetPromptText().ToString(), FString(TEXT("[F] Pick up Iron Ore")));
+	TestEqual("the model still says the prompt", Prompt->GetPromptText().ToString(), FString(TEXT("Pick up Iron Ore")));
 	TestEqualSensitive("state reports what the text block draws", StringAt(MordecaiAgentBridge::State::GatherPromptWidget(Prompt), TEXT("text")), FString(TEXT("drawn text")));
 
 	TestFalse("no widget -> invalid", MordecaiAgentBridge::State::GatherPromptWidget(nullptr)->GetBoolField(TEXT("valid")));

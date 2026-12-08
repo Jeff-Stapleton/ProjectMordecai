@@ -68,31 +68,40 @@ public:
 	void ClearPreviewDeviceFamily();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	EMordecaiKeycapDeviceFamily GetActiveDeviceFamily() const;
+	EMordecaiKeycapDeviceFamily GetActiveDeviceFamily() const { return ActiveDeviceFamily; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	FKey GetActiveKey() const;
+	FKey GetActiveKey() const { return ActiveKey; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	EMordecaiKeycapShape GetActiveShape() const;
+	EMordecaiKeycapShape GetActiveShape() const { return ActiveShape; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	EMordecaiKeycapState GetEffectiveState() const;
+	EMordecaiKeycapState GetEffectiveState() const { return EffectiveState; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	bool IsBoundForActiveDevice() const;
+	bool IsBoundForActiveDevice() const { return ActiveKey.IsValid(); }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	FText GetDisplayText() const;
+	FText GetDisplayText() const { return CachedDisplayText; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	FString GetGlyphAssetPath() const;
+	FString GetGlyphAssetPath() const { return CachedGlyphAssetPath; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	bool HasStockGlyphBrush() const;
+	bool HasStockGlyphBrush() const { return bHasStockGlyphBrush; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
-	bool IsSubscribedToCommonInput() const;
+	bool IsSubscribedToCommonInput() const { return bSubscribedToCommonInput; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
+	FKey GetKeyboardMouseKey() const { return KeyboardMouseKey; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
+	FKey GetGamepadKey() const { return GamepadKey; }
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|Keycap")
+	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
 	static EMordecaiKeycapDeviceFamily ResolveDeviceFamily(ECommonInputType InputType, FName GamepadName);
@@ -129,7 +138,10 @@ protected:
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UOverlay> KeycapFrame;
+	TObjectPtr<UOverlay> KeycapSolidFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> KeycapUnboundFrame;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> KeycapGlyph;
@@ -138,6 +150,15 @@ protected:
 	TObjectPtr<UTextBlock> KeycapLabel;
 
 private:
+	void BuildDefaultLayout();
+	void BindCommonInput();
+	void UnbindCommonInput();
+	void HandleInputMethodChanged(ECommonInputType NewInputType);
+	void HandleGamepadChanged(FName NewGamepadName);
+	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+	void RefreshVisuals();
+	EMordecaiKeycapDeviceFamily ComputeCurrentDeviceFamily() const;
+
 	FKey KeyboardMouseKey;
 	FKey GamepadKey;
 	EMordecaiKeycapState RequestedState = EMordecaiKeycapState::Normal;

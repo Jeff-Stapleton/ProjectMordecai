@@ -13,6 +13,7 @@ class UAbilitySystemComponent;
 class UHorizontalBox;
 class UImage;
 class UMaterialInstanceDynamic;
+class UMordecaiKeycapWidget;
 class UOverlay;
 class UProgressBar;
 class UTextBlock;
@@ -51,6 +52,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|HUD")
 	void SetSlotKeyLabel(const FText& Label);
 
+	/** Bind KBM + Gamepad keys for device-aware keycap display (US-104). */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|HUD")
+	void SetSlotActionBindings(FKey InKeyboardMouseKey, FKey InGamepadKey);
+
+	/** Returns the device-aware keycap widget for this spell slot. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|HUD")
+	UMordecaiKeycapWidget* GetSlotKeycap() const { return SlotKeycap; }
+
 	/** Bind the shipped glyph and SP-cost rivets for one spell. */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|HUD")
 	void ConfigureFromSpellData(UMordecaiSpellDataAsset* SpellData);
@@ -83,6 +92,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UOverlay> SlotKey;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiKeycapWidget> SlotKeycap;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UHorizontalBox> CostRivets;

@@ -12,6 +12,7 @@
 #include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -100,6 +101,7 @@ void UMordecaiEquippedWeaponWidget::BuildDefaultContent()
 		WidgetTree,
 		FMordecaiUIPrimitiveBuilder::Keycap(Colors, EMordecaiKeycapShape::Pill),
 		TEXT("SwapKeycap"));
+	SwapKeycap->SetVisibility(ESlateVisibility::Hidden);
 	Place(SwapKeycap, FVector2D(268.f, 22.f), FVector2D(62.f, 40.f), 1);
 	SwapKey = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SwapKey"));
 	FSlateFontInfo KeyFont = SwapKey->GetFont();
@@ -107,7 +109,14 @@ void UMordecaiEquippedWeaponWidget::BuildDefaultContent()
 	SwapKey->SetFont(KeyFont);
 	SwapKey->SetJustification(ETextJustify::Center);
 	SwapKey->SetColorAndOpacity(FSlateColor(Colors.Ink));
+	SwapKey->SetVisibility(ESlateVisibility::Hidden);
 	Place(SwapKey, FVector2D(268.f, 29.f), FVector2D(62.f, 24.f), 2);
+
+	SwapKeycapWidget = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
+		UMordecaiKeycapWidget::StaticClass(), TEXT("SwapKeycapWidget"));
+	SwapKeycapWidget->SetAction(EMordecaiKeycapAction::WeaponSwapNext);
+	SwapKeycapWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Place(SwapKeycapWidget, FVector2D(268.f, 22.f), FVector2D(62.f, 40.f), 3);
 }
 
 void UMordecaiEquippedWeaponWidget::BindToEquipmentComponent(UMordecaiEquipmentComponent* Comp)
@@ -301,6 +310,10 @@ void UMordecaiEquippedWeaponWidget::ApplyTheme(
 			Keycap,
 			FMordecaiUIPrimitiveBuilder::Keycap(
 				Colors, EMordecaiKeycapShape::Pill));
+	}
+	if (SwapKeycapWidget)
+	{
+		SwapKeycapWidget->ApplyExplicitTheme(Theme, Colors);
 	}
 	if (WeaponIcon)
 	{

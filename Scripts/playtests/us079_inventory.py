@@ -86,8 +86,10 @@ TITLE = "US-079 inventory playtest (Tier 4, real input)"
 RUN_SUFFIX = "us079"
 MAP = kit.DEFAULT_MAP
 EXPERIENCE = kit.DEFAULT_EXPERIENCE
-HUD_HINT = "[I] Inventory"
-PROMPT_PREFIX = "[F] Pick up "
+HUD_HINT = "Inventory"
+HUD_HINT_KEY = "I"
+PROMPT_PREFIX = "Pick up "
+INTERACT_KEY = "F"
 WALK_TOL = 60.0
 WALK_TIMEOUT_S = 10.0  # individual leg; the complete six-pickup route still has a 30 s limit
 TAP_S = 0.1
@@ -340,13 +342,15 @@ class Us079Run(kit.PlaytestRun):
         def hud():
             b = self.bridge
             cond = (f"pickups.prompt.hint_visible==true && "
-                    f"pickups.prompt.hint_text=={lit(HUD_HINT)}")
+                    f"pickups.prompt.hint_text=={lit(HUD_HINT)} && "
+                    f"pickups.prompt.hint_keycap.key=={lit(HUD_HINT_KEY)} && "
+                    f"pickups.prompt.hint_keycap.bound==true")
             try:
                 b.wait_until(cond, timeout_s=HUD_TIMEOUT_S)
             except ab.BridgeError as e:
                 if e.code != "timeout":
                     raise
-                return ("FAIL", f"the '{HUD_HINT}' hint is not visible within {HUD_TIMEOUT_S:g}s"
+                return ("FAIL", f"the '{HUD_HINT}' hint + '{HUD_HINT_KEY}' keycap is not visible within {HUD_TIMEOUT_S:g}s"
                         f"; last values: {_dumps((e.response or {}).get('values'), 800)}", None)
             st = b.state(["widgets"])
             widgets = st.get("widgets")
@@ -356,7 +360,7 @@ class Us079Run(kit.PlaytestRun):
             if not hud_classes:
                 return ("FAIL", f"'{HUD_HINT}' is visible, but no combat HUD widget is in "
                         f"state.widgets (visible Mordecai widgets: {classes})", None)
-            return ("PASS", f"{hud_classes[0]} on screen with '{HUD_HINT}' visible "
+            return ("PASS", f"{hud_classes[0]} on screen with '{HUD_HINT}' label + '{HUD_HINT_KEY}' keycap visible "
                     f"(visible Mordecai widgets: {', '.join(classes)})", None)
 
         self.attempt("hud_visible", hud)
@@ -499,18 +503,20 @@ class Us079Run(kit.PlaytestRun):
             expected = PROMPT_PREFIX + display
             try:
                 self.bridge.wait_until(f"pickups.prompt.visible==true && "
-                                       f"pickups.prompt.text=={lit(expected)}",
+                                       f"pickups.prompt.text=={lit(expected)} && "
+                                       f"pickups.prompt.interact_keycap.key=={lit(INTERACT_KEY)} && "
+                                       f"pickups.prompt.interact_keycap.bound==true",
                                        timeout_s=PROMPT_TIMEOUT_S)
             except ab.BridgeError as e:
                 if e.code != "timeout":
                     raise
                 v = (e.response or {}).get("values") or {}
-                return ("FAIL", f"expected the visible prompt '{expected}'; rendered "
+                return ("FAIL", f"expected the visible prompt '{expected}' + '{INTERACT_KEY}' keycap; rendered "
                         f"text={v.get('pickups.prompt.text')!r}, visible="
-                        f"{v.get('pickups.prompt.visible')}", None)
+                        f"{v.get('pickups.prompt.visible')}, key={v.get('pickups.prompt.interact_keycap.key')!r}", None)
             note = ("" if display == stop["display_name"] else
                     f" (note: the item asset's expected name is '{stop['display_name']}')")
-            return "PASS", f"'{expected}' rendered and visible{note}", expected
+            return "PASS", f"'{expected}' + '{INTERACT_KEY}' keycap rendered and visible{note}", expected
 
         _, rec["prompt"] = self.attempt(f"prompt_{name}", prompt, needs=focused_ok,
                                         needs_why=why)

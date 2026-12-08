@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -179,11 +180,13 @@ void UMordecaiSpellCooldownWidget::BuildDefaultContent()
 		WidgetTree,
 		FMordecaiUIPrimitiveBuilder::Keycap(Colors, EMordecaiKeycapShape::Square),
 		TEXT("SlotKey"));
+	SlotKey->SetVisibility(ESlateVisibility::Hidden);
 	Place(SlotKey, FVector2D(-6.f, 56.f), FVector2D(32.f), 5);
 	SlotKeyText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SlotKeyText"));
 	SlotKeyText->SetText(SlotKeyLabel);
 	SlotKeyText->SetColorAndOpacity(FSlateColor(Colors.Ink));
 	SlotKeyText->SetJustification(ETextJustify::Center);
+	SlotKeyText->SetVisibility(ESlateVisibility::Hidden);
 	FontInfo.OutlineSettings.OutlineSize = 0;
 	FontInfo.Size = 15;
 	SlotKeyText->SetFont(FontInfo);
@@ -192,6 +195,11 @@ void UMordecaiSpellCooldownWidget::BuildDefaultContent()
 	KeyFont.TypefaceFontName = TEXT("ExtraBold");
 	SlotKeyText->SetFont(KeyFont);
 	Place(SlotKeyText, FVector2D(-6.f, 60.f), FVector2D(32.f, 24.f), 6);
+
+	SlotKeycap = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
+		UMordecaiKeycapWidget::StaticClass(), TEXT("SlotKeycap"));
+	SlotKeycap->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Place(SlotKeycap, FVector2D(-6.f, 56.f), FVector2D(36.f, 32.f), 7);
 
 	CostRivets = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("CostRivets"));
@@ -242,6 +250,49 @@ void UMordecaiSpellCooldownWidget::SetSlotKeyLabel(const FText& Label)
 	if (SlotKeyText)
 	{
 		SlotKeyText->SetText(SlotKeyLabel);
+	}
+	if (SlotKeycap && !SlotKeycap->GetKeyboardMouseKey().IsValid() && !Label.IsEmpty())
+	{
+		const FString Text = Label.ToString();
+		FKey InferredKBM;
+		FKey InferredPad;
+		if (Text.Equals(TEXT("Q"), ESearchCase::IgnoreCase))
+		{
+			UMordecaiKeycapWidget::GetHeroActionKeys(EMordecaiKeycapAction::Spell1, InferredKBM, InferredPad);
+		}
+		else if (Text.Equals(TEXT("E"), ESearchCase::IgnoreCase))
+		{
+			UMordecaiKeycapWidget::GetHeroActionKeys(EMordecaiKeycapAction::Spell2, InferredKBM, InferredPad);
+		}
+		else if (Text.Equals(TEXT("R"), ESearchCase::IgnoreCase))
+		{
+			UMordecaiKeycapWidget::GetHeroActionKeys(EMordecaiKeycapAction::Spell3, InferredKBM, InferredPad);
+		}
+		else if (Text.Equals(TEXT("1"), ESearchCase::IgnoreCase))
+		{
+			UMordecaiKeycapWidget::GetHeroActionKeys(EMordecaiKeycapAction::Spell4, InferredKBM, InferredPad);
+		}
+		if (InferredKBM.IsValid())
+		{
+			SlotKeycap->SetKeyBindings(InferredKBM, InferredPad);
+		}
+	}
+}
+
+void UMordecaiSpellCooldownWidget::SetSlotActionBindings(FKey InKeyboardMouseKey, FKey InGamepadKey)
+{
+	if (InKeyboardMouseKey.IsValid())
+	{
+		SlotKeyLabel = UMordecaiKeycapWidget::ResolveDisplayTextForKey(
+			InKeyboardMouseKey, EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		if (SlotKeyText)
+		{
+			SlotKeyText->SetText(SlotKeyLabel);
+		}
+	}
+	if (SlotKeycap)
+	{
+		SlotKeycap->SetKeyBindings(InKeyboardMouseKey, InGamepadKey);
 	}
 }
 
@@ -519,6 +570,10 @@ void UMordecaiSpellCooldownWidget::ApplyTheme(
 		FMordecaiUIPrimitiveBuilder::Apply(
 			SlotKey,
 			FMordecaiUIPrimitiveBuilder::Keycap(Colors, EMordecaiKeycapShape::Square));
+	}
+	if (SlotKeycap)
+	{
+		SlotKeycap->ApplyExplicitTheme(Theme, Colors);
 	}
 	if (LockChip)
 	{

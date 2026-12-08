@@ -8,6 +8,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Camera/PlayerCameraManager.h"
+#include "CommonActionWidget.h"
 #include "CommonActivatableWidget.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
@@ -79,6 +80,7 @@
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
@@ -334,6 +336,31 @@ namespace MordecaiAgentBridge::State
 			Focus->SetField(TEXT("game_input_allowed"), Router ? BoolValue(Router->CanProcessNormalGameInput()) : NullValue());
 			const UCommonInputSubsystem* CommonInput = LocalPlayer ? UCommonInputSubsystem::Get(LocalPlayer) : nullptr;
 			Focus->SetField(TEXT("input_type"), CommonInput ? StringValue(EnumName(CommonInput->GetCurrentInputType())) : NullValue());
+			Focus->SetField(TEXT("gamepad_name"), CommonInput ? StringValue(CommonInput->GetCurrentGamepadName().ToString()) : NullValue());
+
+			TArray<TSharedPtr<FJsonValue>> ActionWidgets;
+			if (Context.World)
+			{
+				for (TObjectIterator<UCommonActionWidget> It; It; ++It)
+				{
+					const UCommonActionWidget* ActionWidget = *It;
+					if (!IsValid(ActionWidget) || ActionWidget->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)
+						|| ActionWidget->GetWorld() != Context.World || !IsWidgetOnScreen(ActionWidget))
+					{
+						continue;
+					}
+					const FSlateBrush IconBrush = ActionWidget->GetIcon();
+					const UObject* IconObj = IconBrush.GetResourceObject();
+					const TSharedRef<FJsonObject> ActionEntry = MakeShared<FJsonObject>();
+					ActionEntry->SetStringField(TEXT("name"), ActionWidget->GetName());
+					ActionEntry->SetStringField(TEXT("class"), ActionWidget->GetClass()->GetName());
+					ActionEntry->SetStringField(TEXT("display_text"), ActionWidget->GetDisplayText().ToString());
+					ActionEntry->SetStringField(TEXT("icon_asset"), IconObj ? IconObj->GetPathName() : FString());
+					ActionEntry->SetBoolField(TEXT("has_icon"), IconObj != nullptr && IconBrush.DrawAs != ESlateBrushDrawType::NoDrawType);
+					ActionWidgets.Add(MakeShared<FJsonValueObject>(ActionEntry));
+				}
+			}
+			Focus->SetArrayField(TEXT("action_widgets"), ActionWidgets);
 
 			Focus->SetBoolField(TEXT("virtual_cursor"), Context.bVirtualCursor);
 			const FMordecaiAgentBridgeViewportTransform Transform = FMordecaiAgentBridgeViewportTransform::FromViewportClient(Context.ViewportClient);
@@ -744,6 +771,54 @@ namespace MordecaiAgentBridge::State
 				}
 				Entry->SetArrayField(TEXT("texts"), Texts);
 				Entry->SetArrayField(TEXT("buttons"), Buttons);
+				if (const UMordecaiKeycapWidget* KeycapWidget = Cast<UMordecaiKeycapWidget>(Widget))
+				{
+					auto DeviceFamilyName = [](EMordecaiKeycapDeviceFamily Family) -> FString
+					{
+						switch (Family)
+						{
+						case EMordecaiKeycapDeviceFamily::Xbox: return TEXT("xbox");
+						case EMordecaiKeycapDeviceFamily::PlayStation: return TEXT("playstation");
+						case EMordecaiKeycapDeviceFamily::KeyboardMouse:
+						default: return TEXT("kbm");
+						}
+					};
+					auto StateName = [](EMordecaiKeycapState KeyState) -> FString
+					{
+						switch (KeyState)
+						{
+						case EMordecaiKeycapState::Pressed: return TEXT("pressed");
+						case EMordecaiKeycapState::Disabled: return TEXT("disabled");
+						case EMordecaiKeycapState::Unbound: return TEXT("unbound");
+						case EMordecaiKeycapState::Normal:
+						default: return TEXT("normal");
+						}
+					};
+					auto ShapeName = [](EMordecaiKeycapShape Shape) -> FString
+					{
+						switch (Shape)
+						{
+						case EMordecaiKeycapShape::Round: return TEXT("round");
+						case EMordecaiKeycapShape::Pill: return TEXT("pill");
+						case EMordecaiKeycapShape::Mouse: return TEXT("mouse");
+						case EMordecaiKeycapShape::DPad: return TEXT("dpad");
+						case EMordecaiKeycapShape::Square:
+						default: return TEXT("square");
+						}
+					};
+					const TSharedRef<FJsonObject> KeycapJson = MakeShared<FJsonObject>();
+					KeycapJson->SetBoolField(TEXT("valid"), true);
+					KeycapJson->SetBoolField(TEXT("visible"), IsWidgetOnScreen(KeycapWidget));
+					KeycapJson->SetStringField(TEXT("device_family"), DeviceFamilyName(KeycapWidget->GetActiveDeviceFamily()));
+					KeycapJson->SetStringField(TEXT("key"), KeycapWidget->GetActiveKey().IsValid() ? KeycapWidget->GetActiveKey().GetFName().ToString() : FString());
+					KeycapJson->SetStringField(TEXT("state"), StateName(KeycapWidget->GetEffectiveState()));
+					KeycapJson->SetBoolField(TEXT("bound"), KeycapWidget->IsBoundForActiveDevice());
+					KeycapJson->SetStringField(TEXT("shape"), ShapeName(KeycapWidget->GetActiveShape()));
+					KeycapJson->SetStringField(TEXT("label"), KeycapWidget->GetDisplayText().ToString());
+					KeycapJson->SetStringField(TEXT("glyph_asset"), KeycapWidget->GetGlyphAssetPath());
+					KeycapJson->SetBoolField(TEXT("has_glyph"), KeycapWidget->HasStockGlyphBrush());
+					Entry->SetObjectField(TEXT("keycap"), KeycapJson);
+				}
 				if (const UMordecaiCharacterSheetWidget* CharacterSheet =
 					Cast<UMordecaiCharacterSheetWidget>(Widget))
 				{
@@ -1354,6 +1429,62 @@ namespace MordecaiAgentBridge::State
 		Entry->SetStringField(TEXT("text"), PromptText->GetText().ToString());
 		Entry->SetField(TEXT("hint_text"), HintText ? StringValue(HintText->GetText().ToString()) : NullValue());
 		Entry->SetField(TEXT("hint_visible"), HintText ? BoolValue(IsWidgetOnScreen(HintText)) : NullValue());
+
+		auto BuildKeycapField = [](const UMordecaiKeycapWidget* KeycapWidget) -> TSharedRef<FJsonValue>
+		{
+			if (!KeycapWidget)
+			{
+				return NullValue();
+			}
+			const auto DeviceFamilyName = [](EMordecaiKeycapDeviceFamily Family) -> FString
+			{
+				switch (Family)
+				{
+				case EMordecaiKeycapDeviceFamily::Xbox: return TEXT("xbox");
+				case EMordecaiKeycapDeviceFamily::PlayStation: return TEXT("playstation");
+				case EMordecaiKeycapDeviceFamily::KeyboardMouse:
+				default: return TEXT("kbm");
+				}
+			};
+			const auto StateName = [](EMordecaiKeycapState KeyState) -> FString
+			{
+				switch (KeyState)
+				{
+				case EMordecaiKeycapState::Pressed: return TEXT("pressed");
+				case EMordecaiKeycapState::Disabled: return TEXT("disabled");
+				case EMordecaiKeycapState::Unbound: return TEXT("unbound");
+				case EMordecaiKeycapState::Normal:
+				default: return TEXT("normal");
+				}
+			};
+			const auto ShapeName = [](EMordecaiKeycapShape Shape) -> FString
+			{
+				switch (Shape)
+				{
+				case EMordecaiKeycapShape::Round: return TEXT("round");
+				case EMordecaiKeycapShape::Pill: return TEXT("pill");
+				case EMordecaiKeycapShape::Mouse: return TEXT("mouse");
+				case EMordecaiKeycapShape::DPad: return TEXT("dpad");
+				case EMordecaiKeycapShape::Square:
+				default: return TEXT("square");
+				}
+			};
+			const TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetBoolField(TEXT("valid"), true);
+			Obj->SetBoolField(TEXT("visible"), IsWidgetOnScreen(KeycapWidget));
+			Obj->SetStringField(TEXT("device_family"), DeviceFamilyName(KeycapWidget->GetActiveDeviceFamily()));
+			Obj->SetStringField(TEXT("key"), KeycapWidget->GetActiveKey().IsValid() ? KeycapWidget->GetActiveKey().GetFName().ToString() : FString());
+			Obj->SetStringField(TEXT("state"), StateName(KeycapWidget->GetEffectiveState()));
+			Obj->SetBoolField(TEXT("bound"), KeycapWidget->IsBoundForActiveDevice());
+			Obj->SetStringField(TEXT("shape"), ShapeName(KeycapWidget->GetActiveShape()));
+			Obj->SetStringField(TEXT("label"), KeycapWidget->GetDisplayText().ToString());
+			Obj->SetStringField(TEXT("glyph_asset"), KeycapWidget->GetGlyphAssetPath());
+			Obj->SetBoolField(TEXT("has_glyph"), KeycapWidget->HasStockGlyphBrush());
+			return MakeShared<FJsonValueObject>(Obj);
+		};
+
+		Entry->SetField(TEXT("interact_keycap"), BuildKeycapField(Prompt->GetInteractKeycap()));
+		Entry->SetField(TEXT("hint_keycap"), BuildKeycapField(Prompt->GetHintKeycap()));
 		return Entry;
 	}
 

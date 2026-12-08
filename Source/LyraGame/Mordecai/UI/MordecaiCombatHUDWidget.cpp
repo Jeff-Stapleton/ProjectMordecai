@@ -29,6 +29,7 @@
 #include "Input/UIActionBindingHandle.h"
 #include "Kismet/GameplayStatics.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -229,6 +230,12 @@ void UMordecaiCombatHUDWidget::BuildDefaultLayout()
 		&SpellCooldownD,
 	};
 	const TCHAR* SlotKeyLabels[] = { TEXT("Q"), TEXT("E"), TEXT("R"), TEXT("1") };
+	const EMordecaiKeycapAction SlotActions[] = {
+		EMordecaiKeycapAction::Spell1,
+		EMordecaiKeycapAction::Spell2,
+		EMordecaiKeycapAction::Spell3,
+		EMordecaiKeycapAction::Spell4,
+	};
 	for (int32 SlotIndex = 0; SlotIndex < UE_ARRAY_COUNT(CooldownWidgets); ++SlotIndex)
 	{
 		TObjectPtr<UMordecaiSpellCooldownWidget>& CooldownWidget = *CooldownWidgets[SlotIndex];
@@ -240,6 +247,10 @@ void UMordecaiCombatHUDWidget::BuildDefaultLayout()
 				FName(*FString::Printf(TEXT("SpellCooldown%c"), TCHAR('A' + SlotIndex))));
 		}
 		CooldownWidget->SetSlotKeyLabel(FText::FromString(SlotKeyLabels[SlotIndex]));
+		FKey KBMKey;
+		FKey PadKey;
+		UMordecaiKeycapWidget::GetHeroActionKeys(SlotActions[SlotIndex], KBMKey, PadKey);
+		CooldownWidget->SetSlotActionBindings(KBMKey, PadKey);
 		AddChild(
 			CooldownWidget,
 			TopLeft,
