@@ -68,4 +68,9 @@ Native fallback trees use foundation assets; no new WBP is required.
 - [ ] Pushed; story moves to `stories/done/` only after all checks pass
 
 ## Completion Notes
-<Filled in by the implementing agent.>
+### PM Calls (2026-12-08)
+- Q/E (or any keyboard) tab cycling and a real Settings tab stay deferred (`TODO(DECISION)`); Settings shows exact `"Coming Soon"` styled as `.tt-empty`. No new input mappings added.
+- The pause shell hint bar/footer uses the US-104 keycap path (`UMordecaiKeycapWidget`, stock CommonInput glyphs, device-aware); no new art.
+- The pause spike/queue rail shell may be present but empty; ticket history and behavior belong to US-114.
+
+*(Implementation and verification evidence in progress.)*

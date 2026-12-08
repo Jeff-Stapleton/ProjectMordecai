@@ -3154,3 +3154,9 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 3. **Pad symbols (follows from 1, 2026-12-07):** whatever the stock CommonInput art shows (Xbox letters, PlayStation shapes).
 4. **Spell model (PM call, 2026-12-07):** NO change to spell bindings or the spell model. Keycaps draw exactly what `MordecaiHeroComponent` binds today: four direct slots Q/E/R/1; on gamepad LB = Q slot, RB = E slot, D-pad Up = 1 slot, and the R slot (Stone Skin) has no gamepad button, so it shows the dashed UNBOUND cap on gamepad and is never presented as usable. The Skill A/B radial question stays open with US-097; do not touch it.
 5. **Gamepad Inventory hint (PM call, 2026-12-07):** Inventory has no gamepad binding (`control_bindings`: "use Start/Menu"). On gamepad, the Inventory hint shows the stock Start/Menu glyph with the label "Menu" (it opens the pause menu, which holds the Inventory tab). On keyboard it stays the I cap with the label "Inventory". Never draw a pad cap labelled "Inventory".
+
+## 2026-12-08 — US-108 / GitHub #107: Tin Tally Pause Shell and Tabs PM Calls Logged
+
+1. **Keyboard tab cycling & Settings tab (PM call, 2026-12-08):** Q/E (or any keyboard) tab cycling and a real Settings tab stay deferred (`TODO(DECISION)`). Settings displays exact `"Coming Soon"` styled as `.tt-empty`. Do not add new input mappings.
+2. **Hint bar / footer keycaps (PM call, 2026-12-08):** The pause shell hint bar/footer uses the US-104 keycap path (`UMordecaiKeycapWidget`, stock CommonInput glyphs, device-aware); no new art.
+3. **Pause spike / queue rail shell (PM call, 2026-12-08):** The pause spike/queue rail shell may be present but empty; ticket history and behavior belong to US-114.
