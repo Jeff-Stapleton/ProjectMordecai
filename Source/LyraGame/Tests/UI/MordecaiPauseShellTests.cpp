@@ -17,6 +17,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Overlay.h"
 #include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
@@ -26,6 +27,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/UserInterfaceSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformMisc.h"
 #include "Input/CommonUIInputTypes.h"
 #include "Input/HittestGrid.h"
@@ -358,8 +360,18 @@ bool FMordecai_UI_PauseShell_FinalGeometryAndBindings::RunTest(const FString& Pa
 	}
 
 	// AC-108.1: 56 px TabBar row (x 460-1460, y 220-276) and 1000x584 TabContentBorder (x 460-1460, y 276-860).
+	UPanelWidget* MenuColumn = Find<UPanelWidget>(PauseMenu, TEXT("MenuColumn"));
+	UWidget* ContentPlateOverlay = Find<UWidget>(PauseMenu, TEXT("ContentPlateOverlay"));
 	UWidget* TabBarRow = Find<UWidget>(PauseMenu, TEXT("TabBarRow"));
+	TestNotNull("MenuColumn exists", MenuColumn);
+	TestNotNull("ContentPlateOverlay exists", ContentPlateOverlay);
 	TestNotNull("TabBarRow exists", TabBarRow);
+	if (MenuColumn && ContentPlateOverlay && TabBarRow)
+	{
+		// Selected tab must draw above the content plate's top outline (folder look).
+		TestTrue("TabBarRow paints after ContentPlateOverlay in MenuColumn",
+			MenuColumn->GetChildIndex(TabBarRow) > MenuColumn->GetChildIndex(ContentPlateOverlay));
+	}
 	if (TabBarRow)
 	{
 		const FSlateRect TabRowRect = CachedRect(TabBarRow);
@@ -374,6 +386,40 @@ bool FMordecai_UI_PauseShell_FinalGeometryAndBindings::RunTest(const FString& Pa
 		const FSlateRect ShellRect = CachedRect(TabContentBorder);
 		TestTrue(FString::Printf(TEXT("TabContentBorder box matches x 460-1460, y 276-860 (got %s)"), *RectString(ShellRect)),
 			RectMatchesBox(ShellRect, 460.f, 276.f, 1460.f, 860.f));
+	}
+
+	// Selected tab covers the plate's top outline via an enamel join bridge.
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	UBorder* JoinBridge = Find<UBorder>(PauseMenu, TEXT("SelectedTabJoinBridge"));
+	TestNotNull("SelectedTabJoinBridge exists", JoinBridge);
+	UHorizontalBox* TabBarForBridge = Find<UHorizontalBox>(PauseMenu, TEXT("TabBar"));
+	if (JoinBridge && TabBarForBridge)
+	{
+		UMordecaiTabButton* ActiveBtn = nullptr;
+		for (UWidget* Child : TabBarForBridge->GetAllChildren())
+		{
+			if (UMordecaiTabButton* Candidate = Cast<UMordecaiTabButton>(Child);
+				Candidate && Candidate->GetButtonId() == FName(TEXT("character")))
+			{
+				ActiveBtn = Candidate;
+				break;
+			}
+		}
+		TestNotNull("Active character tab button found", ActiveBtn);
+		if (ActiveBtn)
+		{
+			const FSlateRect ActiveRect = CachedRect(ActiveBtn);
+			const FSlateRect BridgeRect = CachedRect(JoinBridge);
+			TestEqual("SelectedTabJoinBridge is visible", JoinBridge->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestTrue("SelectedTabJoinBridge uses Diorama.Enamel fill",
+				JoinBridge->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Enamel, 0.01f));
+			TestTrue(FString::Printf(TEXT("JoinBridge spans plate top outline y=276..279 (got %s, tab %s)"),
+				*RectString(BridgeRect), *RectString(ActiveRect)),
+				BridgeRect.Left >= ActiveRect.Left - 1.f
+				&& BridgeRect.Right <= ActiveRect.Right + 1.f
+				&& BridgeRect.Top < 276.f
+				&& BridgeRect.Bottom >= 278.5f);
+		}
 	}
 
 	// AC-108.1: 948x540 content box at (486, 298).
@@ -501,12 +547,33 @@ bool FMordecai_UI_PauseShell_FocusAndSelection::RunTest(const FString& Parameter
 	TSharedRef<SWidget> PauseSlate = PauseMenu->TakeWidget();
 	TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(PauseMenu, PauseSlate, Viewport1080);
 
+	FSlateApplication& Slate = FSlateApplication::Get();
+	Slate.RegisterVirtualWindow(Window);
+	ON_SCOPE_EXIT
+	{
+		Slate.ClearUserFocus(0);
+		Slate.UnregisterVirtualWindow(Window);
+	};
+
 	UHorizontalBox* TabBar = Find<UHorizontalBox>(PauseMenu, TEXT("TabBar"));
 	TestNotNull("TabBar exists", TabBar);
 	if (!TabBar)
 	{
 		return true;
 	}
+
+	auto FindTabButton = [TabBar](FName TabId) -> UMordecaiTabButton*
+	{
+		for (UWidget* Child : TabBar->GetAllChildren())
+		{
+			if (UMordecaiTabButton* Button = Cast<UMordecaiTabButton>(Child);
+				Button && Button->GetButtonId() == TabId)
+			{
+				return Button;
+			}
+		}
+		return nullptr;
+	};
 
 	auto VerifyActiveTabColors = [this, TabBar](
 		FName ExpectedActiveId,
@@ -550,13 +617,88 @@ bool FMordecai_UI_PauseShell_FocusAndSelection::RunTest(const FString& Parameter
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	VerifyActiveTabColors(FName(TEXT("skills")), Diorama, TEXT("Diorama/Skills"));
 
-	// Focus ring widget exists on the shell for the active/focused tab.
-	UBorder* TabFocusRing = Find<UBorder>(PauseMenu, TEXT("TabFocusRing"));
-	TestNotNull("Open-bottom TabFocusRing exists", TabFocusRing);
-	if (TabFocusRing)
+	// Open-bottom .tt-focus--own focus ring container + stroke + ink keyline.
+	UOverlay* TabFocusRing = Find<UOverlay>(PauseMenu, TEXT("TabFocusRing"));
+	UBorder* TabFocusRingStroke = Find<UBorder>(PauseMenu, TEXT("TabFocusRingStroke"));
+	UBorder* TabFocusRingKeyline = Find<UBorder>(PauseMenu, TEXT("TabFocusRingKeyline"));
+	TestNotNull("Open-bottom TabFocusRing container exists (UOverlay, not stray UBorder)", TabFocusRing);
+	TestNotNull("TabFocusRingStroke exists", TabFocusRingStroke);
+	TestNotNull("TabFocusRingKeyline exists", TabFocusRingKeyline);
+
+	if (TabFocusRing && TabFocusRingStroke && TabFocusRingKeyline)
 	{
-		TestTrue("TabFocusRing uses Focus color token",
-			TabFocusRing->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Focus, 0.01f));
+		TestEqual("TabFocusRing clips bottom edge to stay open (.tt-focus--own)",
+			TabFocusRing->GetClipping(), EWidgetClipping::ClipToBounds);
+		TestTrue("TabFocusRingStroke uses Diorama.Focus token",
+			TabFocusRingStroke->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Focus, 0.01f));
+		TestTrue("TabFocusRingKeyline uses Diorama.Ink token",
+			TabFocusRingKeyline->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Ink, 0.01f));
+
+		// With no tab focused on KBM, the ring must stay collapsed (no stray speck).
+		Slate.ClearUserFocus(0);
+		PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+		TestEqual("TabFocusRing is Collapsed when no tab is focused on KBM",
+			TabFocusRing->GetVisibility(), ESlateVisibility::Collapsed);
+
+		// Focus ring geometry must wrap each focused tab (+5 px left/top/right for 3 px focus + 2 px ink keyline,
+		// 0 px bottom so the open bottom meets the fused folder seam) within +/-2.5 px after a Slate layout pass.
+		constexpr float FocusRingOutset = 5.f;
+		auto VerifyRingWrapsTab = [&](FName TabId, const TCHAR* Context)
+		{
+			UMordecaiTabButton* Btn = FindTabButton(TabId);
+			TestNotNull(FString::Printf(TEXT("%s button %s exists"), Context, *TabId.ToString()), Btn);
+			if (!Btn)
+			{
+				return;
+			}
+			const FSlateRect TabRect = CachedRect(Btn);
+			const FSlateRect RingRect = CachedRect(TabFocusRing);
+			TestEqual(FString::Printf(TEXT("%s TabFocusRing is visible (HitTestInvisible)"), Context),
+				TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestTrue(
+				FString::Printf(TEXT("%s TabFocusRing %s matches focused tab %s %s (+%.0f px L/T/R, 0 px B, tol 2.5)"),
+					Context, *RectString(RingRect), *TabId.ToString(), *RectString(TabRect), FocusRingOutset),
+				RectMatchesBox(
+					RingRect,
+					TabRect.Left - FocusRingOutset,
+					TabRect.Top - FocusRingOutset,
+					TabRect.Right + FocusRingOutset,
+					TabRect.Bottom,
+					2.5f));
+		};
+
+		// Keyboard focus moves across both unselected and selected tabs.
+		for (const TCHAR* TabName : { TEXT("character"), TEXT("skills"), TEXT("feats"), TEXT("inventory"), TEXT("settings") })
+		{
+			const FName TabId(TabName);
+			UMordecaiTabButton* Btn = FindTabButton(TabId);
+			TestNotNull(FString::Printf(TEXT("Tab button %s exists"), TabName), Btn);
+			if (Btn && Btn->GetCachedWidget().IsValid())
+			{
+				Slate.SetUserFocus(0, Btn->GetCachedWidget(), EFocusCause::Navigation);
+				PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+				VerifyRingWrapsTab(TabId, TEXT("KBM focus"));
+			}
+		}
+
+		// Moving focus away from settings to character moves the ring off settings.
+		UMordecaiTabButton* SettingsBtn = FindTabButton(FName(TEXT("settings")));
+		UMordecaiTabButton* CharBtn = FindTabButton(FName(TEXT("character")));
+		if (SettingsBtn && CharBtn && CharBtn->GetCachedWidget().IsValid())
+		{
+			const FSlateRect SettingsRect = CachedRect(SettingsBtn);
+			Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::Navigation);
+			PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+			VerifyRingWrapsTab(FName(TEXT("character")), TEXT("KBM focus moved back to character"));
+			TestFalse("TabFocusRing moved away from settings tab",
+				RectMatchesBox(
+					CachedRect(TabFocusRing),
+					SettingsRect.Left - FocusRingOutset,
+					SettingsRect.Top - FocusRingOutset,
+					SettingsRect.Right + FocusRingOutset,
+					SettingsRect.Bottom,
+					2.5f));
+		}
 	}
 
 	// KBM mode: NO LB/RB keycaps at bar ends; NO Q/E keyboard tab cycling advertised; Footer shows Esc Back | I Close.
@@ -612,19 +754,252 @@ bool FMordecai_UI_PauseShell_FocusAndSelection::RunTest(const FString& Parameter
 			FooterTabsNextKey->GetActiveKey(), EKeys::Gamepad_RightShoulder);
 	}
 
+	// On Gamepad, cycling tabs with SelectNextTab / SelectPreviousTab moves the focus ring to follow selection.
+	if (TabFocusRing)
+	{
+		constexpr float FocusRingOutset = 5.f;
+		PauseMenu->SelectNextTab(); // skills -> feats
+		PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+		PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+		if (UMordecaiTabButton* FeatsBtn = FindTabButton(FName(TEXT("feats"))))
+		{
+			const FSlateRect FeatsRect = CachedRect(FeatsBtn);
+			const FSlateRect RingRect = CachedRect(TabFocusRing);
+			TestEqual("Gamepad RB tab focus ring visible", TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestTrue(
+				FString::Printf(TEXT("Gamepad RB ring %s wraps feats tab %s"), *RectString(RingRect), *RectString(FeatsRect)),
+				RectMatchesBox(RingRect, FeatsRect.Left - FocusRingOutset, FeatsRect.Top - FocusRingOutset,
+					FeatsRect.Right + FocusRingOutset, FeatsRect.Bottom, 2.5f));
+		}
+
+		PauseMenu->SelectPreviousTab(); // feats -> skills
+		PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+		PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+		if (UMordecaiTabButton* SkillsBtn = FindTabButton(FName(TEXT("skills"))))
+		{
+			const FSlateRect SkillsRect = CachedRect(SkillsBtn);
+			const FSlateRect RingRect = CachedRect(TabFocusRing);
+			TestEqual("Gamepad LB tab focus ring visible", TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+			TestTrue(
+				FString::Printf(TEXT("Gamepad LB ring %s wraps skills tab %s"), *RectString(RingRect), *RectString(SkillsRect)),
+				RectMatchesBox(RingRect, SkillsRect.Left - FocusRingOutset, SkillsRect.Top - FocusRingOutset,
+					SkillsRect.Right + FocusRingOutset, SkillsRect.Bottom, 2.5f));
+		}
+	}
+
 	// High Contrast theme updates tab selection & focus colors live.
 	ThemeSub->SetActiveTheme(EMordecaiUITheme::HighContrast);
 	const FMordecaiUIThemeColors HighContrast = ThemeSub->GetActiveColors();
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	VerifyActiveTabColors(FName(TEXT("skills")), HighContrast, TEXT("HighContrast/Skills"));
-	if (TabFocusRing)
+	if (TabFocusRingStroke && TabFocusRingKeyline)
 	{
-		TestTrue("TabFocusRing updates to HighContrast.Focus",
-			TabFocusRing->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(HighContrast.Focus, 0.01f));
+		TestTrue("TabFocusRingStroke updates to HighContrast.Focus",
+			TabFocusRingStroke->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(HighContrast.Focus, 0.01f));
+		TestTrue("TabFocusRingKeyline updates to HighContrast.Ink",
+			TabFocusRingKeyline->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(HighContrast.Ink, 0.01f));
 	}
 
 	// Restore KBM mode.
 	CommonInput->SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
+	return true;
+}
+
+// ===========================================================================
+// 2b. Mordecai.UI.PauseShell.FocusSurvivesTabSelectionAndThemeSwitch (AC-108.3)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PauseShell_FocusSurvivesTabSelectionAndThemeSwitch,
+	"Mordecai.UI.PauseShell.FocusSurvivesTabSelectionAndThemeSwitch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PauseShell_FocusSurvivesTabSelectionAndThemeSwitch::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPauseShellTestHelpers;
+
+	FThemedPauseEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownThemed(); };
+	if (!TestTrue("themed controlled player world", Env.SetupThemed()))
+	{
+		return true;
+	}
+
+	UMordecaiUIThemeSubsystem* ThemeSub = Env.LocalPlayer->GetSubsystem<UMordecaiUIThemeSubsystem>();
+	UCommonInputSubsystem* CommonInput = Env.LocalPlayer->GetSubsystem<UCommonInputSubsystem>();
+	ThemeSub->SetActiveTheme(EMordecaiUITheme::Diorama);
+	CommonInput->SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
+
+	ICommonInputModule::GetSettings().LoadData();
+	UMordecaiPauseMenuWidget* PauseMenu = Env.MakeWidget<UMordecaiPauseMenuWidget>();
+	TestNotNull("PauseMenu constructed", PauseMenu);
+	if (!PauseMenu)
+	{
+		return true;
+	}
+
+	const FVector2D Viewport1080(1920.f, 1080.f);
+	TSharedRef<SWidget> PauseSlate = PauseMenu->TakeWidget();
+	TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(PauseMenu, PauseSlate, Viewport1080);
+
+	FSlateApplication& Slate = FSlateApplication::Get();
+	Slate.RegisterVirtualWindow(Window);
+	ON_SCOPE_EXIT
+	{
+		Slate.ClearUserFocus(0);
+		Slate.UnregisterVirtualWindow(Window);
+	};
+
+	UHorizontalBox* TabBar = Find<UHorizontalBox>(PauseMenu, TEXT("TabBar"));
+	TestNotNull("TabBar exists", TabBar);
+	if (!TabBar)
+	{
+		return true;
+	}
+
+	auto FindTabButton = [TabBar](FName TabId) -> UMordecaiTabButton*
+	{
+		for (UWidget* Child : TabBar->GetAllChildren())
+		{
+			if (UMordecaiTabButton* Button = Cast<UMordecaiTabButton>(Child);
+				Button && Button->GetButtonId() == TabId)
+			{
+				return Button;
+			}
+		}
+		return nullptr;
+	};
+
+	UMordecaiTabButton* SkillsBtnBefore = FindTabButton(FName(TEXT("skills")));
+	TestNotNull("Skills tab button exists", SkillsBtnBefore);
+	if (!SkillsBtnBefore)
+	{
+		return true;
+	}
+
+	const TSharedPtr<SWidget> SkillsSlateBefore = SkillsBtnBefore->GetCachedWidget();
+	TestTrue("Skills tab button has live Slate widget", SkillsSlateBefore.IsValid());
+	if (!SkillsSlateBefore.IsValid())
+	{
+		return true;
+	}
+
+	// Focus the Skills header button (as with keyboard navigation), then select it (Enter / OnClicked).
+	Slate.SetUserFocus(0, SkillsSlateBefore, EFocusCause::Navigation);
+	TestEqual("Skills button holds Slate user-0 focus before selection",
+		Slate.GetUserFocusedWidget(0), SkillsSlateBefore);
+
+	SkillsBtnBefore->OnClicked.Broadcast();
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+
+	TestEqual("Active tab switched to skills", PauseMenu->GetActiveTabId(), FName(TEXT("skills")));
+	UMordecaiTabButton* SkillsBtnAfterSelect = FindTabButton(FName(TEXT("skills")));
+	TestEqual("Selecting a tab restyles existing button in place (same UWidget pointer)",
+		SkillsBtnAfterSelect, SkillsBtnBefore);
+	TestEqual("Same Slate widget survives tab selection",
+		SkillsBtnAfterSelect ? SkillsBtnAfterSelect->GetCachedWidget() : nullptr, SkillsSlateBefore);
+	TestEqual("Keyboard focus stays on the exact same widget after selecting the tab",
+		Slate.GetUserFocusedWidget(0), SkillsSlateBefore);
+
+	// Live theme switch (Diorama -> HighContrast -> Diorama) must also preserve the button & focus.
+	ThemeSub->SetActiveTheme(EMordecaiUITheme::HighContrast);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	UMordecaiTabButton* SkillsBtnAfterHC = FindTabButton(FName(TEXT("skills")));
+	TestEqual("HighContrast theme switch preserves existing tab button",
+		SkillsBtnAfterHC, SkillsBtnBefore);
+	TestEqual("Keyboard focus survives HighContrast live theme switch",
+		Slate.GetUserFocusedWidget(0), SkillsSlateBefore);
+
+	ThemeSub->SetActiveTheme(EMordecaiUITheme::Diorama);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("Keyboard focus survives return to Diorama theme",
+		Slate.GetUserFocusedWidget(0), SkillsSlateBefore);
+
+	return true;
+}
+
+// ===========================================================================
+// 2c. Mordecai.UI.PauseShell.SkillPointsFitsInsidePlate (AC-108.4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PauseShell_SkillPointsFitsInsidePlate,
+	"Mordecai.UI.PauseShell.SkillPointsFitsInsidePlate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PauseShell_SkillPointsFitsInsidePlate::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPauseShellTestHelpers;
+
+	FThemedPauseEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownThemed(); };
+	if (!TestTrue("themed controlled player world", Env.SetupThemed()))
+	{
+		return true;
+	}
+
+	UMordecaiUIThemeSubsystem* ThemeSub = Env.LocalPlayer->GetSubsystem<UMordecaiUIThemeSubsystem>();
+	ICommonInputModule::GetSettings().LoadData();
+	UMordecaiPauseMenuWidget* PauseMenu = Env.MakeWidget<UMordecaiPauseMenuWidget>();
+	TestNotNull("PauseMenu constructed", PauseMenu);
+	if (!PauseMenu)
+	{
+		return true;
+	}
+
+	PauseMenu->SetActiveTab(UMordecaiSkillTreeWidget::GetSkillsTabId());
+	UMordecaiSkillTreeWidget* SkillTree = Cast<UMordecaiSkillTreeWidget>(PauseMenu->GetCurrentContentWidget());
+	TestNotNull("Skills tab renders UMordecaiSkillTreeWidget", SkillTree);
+	UBorder* TabContentBorder = Find<UBorder>(PauseMenu, TEXT("TabContentBorder"));
+	TestNotNull("TabContentBorder exists", TabContentBorder);
+	if (!SkillTree || !TabContentBorder)
+	{
+		return true;
+	}
+
+	UTextBlock* SkillPointsText = Find<UTextBlock>(SkillTree, TEXT("SkillPointsText"));
+	UBorder* SkillContentPlate = Find<UBorder>(SkillTree, TEXT("SkillContentPlate"));
+	TestNotNull("SkillPointsText exists", SkillPointsText);
+	TestNotNull("SkillContentPlate exists", SkillContentPlate);
+	if (!SkillPointsText || !SkillContentPlate)
+	{
+		return true;
+	}
+
+	TSharedRef<SWidget> PauseSlate = PauseMenu->TakeWidget();
+	const EMordecaiUITheme Themes[] = { EMordecaiUITheme::Diorama, EMordecaiUITheme::HighContrast };
+	const FVector2D Viewports[] = { FVector2D(1920.f, 1080.f), FVector2D(1280.f, 720.f) };
+
+	for (const EMordecaiUITheme Theme : Themes)
+	{
+		ThemeSub->SetActiveTheme(Theme);
+		const TCHAR* ThemeName = Theme == EMordecaiUITheme::HighContrast ? TEXT("HighContrast") : TEXT("Diorama");
+		for (const FVector2D& VP : Viewports)
+		{
+			TSharedRef<SVirtualWindow> Window = PaintForCachedGeometry(PauseMenu, PauseSlate, VP);
+			const FSlateRect OuterPlateRect = CachedRect(TabContentBorder);
+			const FSlateRect InnerPlateRect = CachedRect(SkillContentPlate);
+			const FSlateRect TextRect = CachedRect(SkillPointsText);
+			const FGeometry& TextGeo = SkillPointsText->GetCachedGeometry();
+			const float DesiredW = SkillPointsText->GetDesiredSize().X;
+			const float LocalW = TextGeo.GetLocalSize().X;
+			const float RenderedRight = TextRect.Left + DesiredW * TextGeo.Scale;
+
+			TestTrue(
+				FString::Printf(TEXT("%s %.0fx%.0f SkillPointsText box %s sits inside SkillContentPlate %s"),
+					ThemeName, VP.X, VP.Y, *RectString(TextRect), *RectString(InnerPlateRect)),
+				ContainsRect(InnerPlateRect, TextRect));
+			TestTrue(
+				FString::Printf(TEXT("%s %.0fx%.0f SkillPointsText box %s sits inside TabContentBorder %s"),
+					ThemeName, VP.X, VP.Y, *RectString(TextRect), *RectString(OuterPlateRect)),
+				ContainsRect(OuterPlateRect, TextRect));
+			TestTrue(
+				FString::Printf(TEXT("%s %.0fx%.0f SkillPointsText desired width (%.1f) fits allocated width (%.1f) with no overflow"),
+					ThemeName, VP.X, VP.Y, DesiredW, LocalW),
+				DesiredW <= LocalW + 0.5f);
+			TestTrue(
+				FString::Printf(TEXT("%s %.0fx%.0f SkillPointsText rendered right (%.1f) stays inside plate right (%.1f)"),
+					ThemeName, VP.X, VP.Y, RenderedRight, InnerPlateRect.Right),
+				RenderedRight <= InnerPlateRect.Right + 0.5f);
+		}
+	}
+
 	return true;
 }
 

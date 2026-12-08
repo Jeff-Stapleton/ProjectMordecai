@@ -20,6 +20,7 @@ class UTextBlock;
 class UUserWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiPauseMenuSubsystem;
+class UMordecaiTabButton;
 class UMordecaiUIThemeSubsystem;
 struct FBindUIActionArgs;
 
@@ -122,6 +123,16 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(
+		const FPaintArgs& Args,
+		const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override;
+	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 	// --- Programmatic fallback layout bindings (US-079 / US-108) ---
 
@@ -179,7 +190,9 @@ private:
 
 	void InitDefaultTabs();
 	void EnsureDefaultLayout();
+	bool DoesTabBarMatchModel() const;
 	void RebuildTabBar();
+	void RefreshTabBarStyles();
 	void RebuildContentArea();
 
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
@@ -188,6 +201,13 @@ private:
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void RefreshDevicePromptVisibility(ECommonInputType InputType);
 	void ApplyTabFocusRingStyle();
+	void HandleTabButtonFocusReceived(FName TabId);
+	void HandleTabButtonFocusLost(FName TabId);
+	UMordecaiTabButton* FindTabButton(FName TabId) const;
+	UMordecaiTabButton* ResolveFocusedTabButton() const;
+	UMordecaiTabButton* ResolveFocusRingTargetButton() const;
+	void MoveFocusToTab(FName TabId);
+	bool SyncTabChromeGeometry() const;
 
 	/** Wire known content widget types to the owning player's data sources. */
 	void BindTabContent(UUserWidget* ContentWidget);
@@ -236,7 +256,19 @@ private:
 	TObjectPtr<UOverlay> ContentPlateChrome;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBorder> TabFocusRing;
+	TObjectPtr<UCanvasPanel> TabChromeLayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SelectedTabJoinBridge;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> TabFocusRing;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TabFocusRingKeyline;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TabFocusRingStroke;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UOverlay> FooterPlateChrome;
@@ -294,6 +326,7 @@ private:
 	FDelegateHandle InputMethodChangedHandle;
 	TWeakObjectPtr<UCommonInputSubsystem> BoundCommonInputSubsystem;
 	ECommonInputType CurrentInputType = ECommonInputType::MouseAndKeyboard;
+	FName FocusedTabId = NAME_None;
 
 	/** An I press reached this open menu; its release closes it. Reset on every activation and deactivation. */
 	bool bInventoryCloseArmed = false;
