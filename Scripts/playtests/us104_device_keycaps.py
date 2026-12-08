@@ -38,6 +38,7 @@ PICKUP_TARGET = (400.0, 0.0)
 PICKUP_PROMPT = "Pick up Health Potion"
 KBM_HINT = "Inventory"
 PAD_HINT = "Menu"
+STONE_SKIN_WIDGET_NAME = "SpellCooldownC.SlotKeycap"
 
 WALK_TOL = 60.0
 WALK_TIMEOUT_S = 10.0
@@ -56,16 +57,18 @@ SCREENSHOTS = {
 
 PLAN = (
     Step("kbm_hud_keycaps",
-         "wait_until KBM HUD hint 'Inventory' + separate 'I' keycap and KBM spell/swap keycaps",
+         "wait_until KBM HUD hint 'Inventory' + separate 'I' keycap; assert every visible keycap "
+         "matches kbm and Stone Skin (SpellCooldownC.SlotKeycap) is bound to R",
          proves=("AC-104.2", "AC-104.4")),
     Step("kbm_pickup_prompt",
          "walk_to HealthPotion (400, 0) via WASD -> 'Pick up Health Potion' label + separate 'F' "
-         "keycap",
+         "keycap and all visible keycaps match kbm",
          proves=("AC-104.4",)),
     Step("switch_to_gamepad",
-         "tap real gamepad input (Gamepad_DPad_Down) -> focus.input_type=='Gamepad', Interact "
-         "cap swaps to Xbox X stock glyph, hint label swaps to 'Menu' with Start/Menu glyph, "
-         "and Stone Skin (R) slot shows Unbound dashed state",
+         "tap real gamepad input (Gamepad_DPad_Down) -> focus.input_type=='Gamepad', every visible "
+         "keycap matches focused gamepad family, Interact cap swaps to Xbox X stock glyph, hint "
+         "label swaps to 'Menu' with Start/Menu glyph, and Stone Skin (SpellCooldownC.SlotKeycap) "
+         "is Unbound with no usable content",
          proves=("AC-104.2", "AC-104.3", "AC-104.4", "AC-104.5")),
     Step("gamepad_interact_pickup",
          "tap Gamepad_FaceButton_Left (X) -> focused pickup collected",
@@ -76,7 +79,8 @@ PLAN = (
          proves=("AC-104.2",)),
     Step("switch_back_kbm",
          "tap keyboard I -> inventory opens & input_type returns to MouseAndKeyboard; tap Escape "
-         "-> pause menu closes, HUD keycaps and 'Inventory' label restore to KBM",
+         "-> pause menu closes, every visible keycap returns to kbm, Stone Skin "
+         "(SpellCooldownC.SlotKeycap) restores R, and 'Inventory' label restores",
          proves=("AC-104.2", "AC-104.4", "AC-104.5")),
 )
 
@@ -88,8 +92,56 @@ def _keycap_widgets(state):
     out = []
     for w in widgets:
         if isinstance(w, dict) and isinstance(w.get("keycap"), dict):
-            out.append((str(w.get("name") or ""), w["keycap"]))
+            name = str(w.get("name") or "")
+            owner = str(w.get("owner") or "")
+            qual = f"{owner}.{name}" if owner else name
+            out.append((qual, w["keycap"]))
     return out
+
+
+def _expected_device_family(focus):
+    if str(focus.get("input_type") or "") != "Gamepad":
+        return "kbm"
+    pad_name = str(focus.get("gamepad_name") or "").upper()
+    if any(tok in pad_name for tok in ("PS5", "PS4", "PLAYSTATION", "DUALSENSE", "DUALSHOCK")):
+        return "playstation"
+    return "xbox"
+
+
+def _visible_keycaps(state):
+    out = []
+    for name, kc in _keycap_widgets(state):
+        if kc.get("visible", True):
+            out.append((name, kc))
+    prompt = kit.section(state, "pickups").get("prompt")
+    if isinstance(prompt, dict):
+        for field in ("interact_keycap", "hint_keycap"):
+            kc = prompt.get(field)
+            if isinstance(kc, dict) and kc.get("visible", False):
+                out.append((f"pickups.prompt.{field}", kc))
+    return out
+
+
+def _check_all_visible_keycaps_family(state, expected_family):
+    visible = _visible_keycaps(state)
+    if not visible:
+        return f"no visible keycaps found to verify device_family={expected_family!r}"
+    mismatches = [
+        f"{name}={kc.get('device_family')!r}"
+        for name, kc in visible
+        if kc.get("device_family") != expected_family
+    ]
+    if mismatches:
+        return (f"mixed keycap device_family on screen (expected {expected_family!r}): "
+                f"{', '.join(mismatches)}")
+    return None
+
+
+def _find_keycap_by_name(caps, widget_name):
+    for name, kc in caps:
+        if name == widget_name:
+            return kc
+    return None
 
 
 class Us104DeviceKeycapsRun(kit.PlaytestRun):
@@ -134,13 +186,25 @@ class Us104DeviceKeycapsRun(kit.PlaytestRun):
                 "prompt": kit.section(st, "pickups").get("prompt"),
                 "keycaps": [{"name": n, **kc} for n, kc in caps],
             }
-            required_keys = {"Q", "E", "R", "One", "Tab"}
-            missing = sorted(required_keys - keys)
             if focus.get("input_type") != "MouseAndKeyboard":
                 return "FAIL", f"expected MouseAndKeyboard, got {focus.get('input_type')!r}", None
+            expected_family = _expected_device_family(focus)
+            fam_err = _check_all_visible_keycaps_family(st, expected_family)
+            if fam_err:
+                return "FAIL", fam_err, None
+            stone_cap = _find_keycap_by_name(caps, STONE_SKIN_WIDGET_NAME)
+            if stone_cap is None:
+                return "FAIL", f"Stone Skin widget {STONE_SKIN_WIDGET_NAME!r} not found on KBM: {[n for n, _ in caps]}", None
+            if stone_cap.get("bound") is not True or stone_cap.get("key") != "R":
+                return "FAIL", f"Stone Skin ({STONE_SKIN_WIDGET_NAME}) expected bound 'R' on KBM: {stone_cap}", None
+            required_keys = {"Q", "E", "R", "One", "Tab"}
+            missing = sorted(required_keys - keys)
             if missing:
                 return "FAIL", f"missing KBM HUD keycaps {missing} (saw {sorted(keys)})", None
-            return "PASS", f"KBM HUD verified: hint='{KBM_HINT}' + 'I' cap, HUD keys={sorted(keys)}", None
+            return ("PASS",
+                    f"KBM HUD verified: hint='{KBM_HINT}' + 'I' cap, all visible caps={expected_family}, "
+                    f"HUD keys={sorted(keys)}",
+                    None)
 
         self.measure("kbm_hud_keycaps", check)
 
@@ -159,13 +223,17 @@ class Us104DeviceKeycapsRun(kit.PlaytestRun):
                 f"pickups.prompt.interact_keycap.bound==true",
                 timeout_s=TIMEOUT_S,
             )
-            st = b.state(["pickups"])
+            st = b.state(["focus", "pickups", "widgets"])
+            focus = kit.section(st, "focus")
             prompt = kit.section(st, "pickups").get("prompt") or {}
             text = str(prompt.get("text") or "")
             if "[F]" in text:
                 return "FAIL", f"prompt text still embeds inline keycap: {text!r}", None
+            fam_err = _check_all_visible_keycaps_family(st, _expected_device_family(focus))
+            if fam_err:
+                return "FAIL", fam_err, None
             self.keycap_snapshots["kbm_prompt"] = prompt
-            return "PASS", f"label={text!r} with separate 'F' keycap (device_family=kbm)", None
+            return "PASS", f"label={text!r} with separate 'F' keycap (all visible caps device_family=kbm)", None
 
         self.measure("kbm_pickup_prompt", check)
         self.shot("kbm_prompt")
@@ -173,14 +241,7 @@ class Us104DeviceKeycapsRun(kit.PlaytestRun):
     def step_switch_gamepad(self):
         def check(b):
             b.tap("Gamepad_DPad_Down", hold_s=TAP_S)
-            b.wait_until(
-                f"focus.input_type==\"Gamepad\" && "
-                f"pickups.prompt.hint_text=={kit.lit(PAD_HINT)} && "
-                f"pickups.prompt.hint_keycap.key==\"Gamepad_Special_Right\" && "
-                f"pickups.prompt.interact_keycap.key==\"Gamepad_FaceButton_Left\" && "
-                f"pickups.prompt.interact_keycap.device_family==\"xbox\"",
-                timeout_s=TIMEOUT_S,
-            )
+            b.wait_until('focus.input_type=="Gamepad"', timeout_s=TIMEOUT_S)
             st = b.state(["focus", "pickups", "widgets"])
             focus = kit.section(st, "focus")
             prompt = kit.section(st, "pickups").get("prompt") or {}
@@ -191,31 +252,53 @@ class Us104DeviceKeycapsRun(kit.PlaytestRun):
                 "prompt": prompt,
                 "keycaps": [{"name": n, **kc} for n, kc in caps],
             }
-            interact_cap = prompt.get("interact_keycap") or {}
-            hint_cap = prompt.get("hint_keycap") or {}
-            if "T_XB1_X" not in str(interact_cap.get("glyph_asset") or ""):
-                return "FAIL", f"Interact keycap missing Xbox X stock glyph: {interact_cap}", None
-            if "T_XB1_Menu" not in str(hint_cap.get("glyph_asset") or ""):
-                return "FAIL", f"Hint keycap missing Xbox Menu stock glyph: {hint_cap}", None
+            expected_family = _expected_device_family(focus)
+            if expected_family == "kbm":
+                return "FAIL", f"expected gamepad device family, got {expected_family!r} from {focus}", None
             if str(prompt.get("hint_text")) != PAD_HINT:
                 return "FAIL", f"expected gamepad hint {PAD_HINT!r}, got {prompt.get('hint_text')!r}", None
+            fam_err = _check_all_visible_keycaps_family(st, expected_family)
+            if fam_err:
+                return "FAIL", fam_err, None
 
-            unbound_caps = [kc for _, kc in caps if kc.get("state") == "unbound"]
-            if not unbound_caps:
-                return "FAIL", f"no Unbound spell keycap found on gamepad (Stone Skin must be unbound): {caps}", None
-            for u in unbound_caps:
-                if u.get("bound") is not False or u.get("label") or u.get("glyph_asset"):
-                    return "FAIL", f"Unbound keycap advertised usable content: {u}", None
+            interact_cap = prompt.get("interact_keycap") or {}
+            hint_cap = prompt.get("hint_keycap") or {}
+            if interact_cap.get("key") != "Gamepad_FaceButton_Left" or interact_cap.get("bound") is not True:
+                return "FAIL", f"Interact keycap not bound to Gamepad_FaceButton_Left: {interact_cap}", None
+            if hint_cap.get("key") != "Gamepad_Special_Right" or hint_cap.get("bound") is not True:
+                return "FAIL", f"Hint keycap not bound to Gamepad_Special_Right: {hint_cap}", None
+            expected_interact_glyph = "T_PS4_Square" if expected_family == "playstation" else "T_XB1_X"
+            expected_hint_glyph = "T_PS4_Options" if expected_family == "playstation" else "T_XB1_Menu"
+            if expected_interact_glyph not in str(interact_cap.get("glyph_asset") or ""):
+                return "FAIL", f"Interact keycap missing {expected_interact_glyph} stock glyph: {interact_cap}", None
+            if expected_hint_glyph not in str(hint_cap.get("glyph_asset") or ""):
+                return "FAIL", f"Hint keycap missing {expected_hint_glyph} stock glyph: {hint_cap}", None
+
+            stone_cap = _find_keycap_by_name(caps, STONE_SKIN_WIDGET_NAME)
+            if stone_cap is None:
+                return ("FAIL",
+                        f"Stone Skin keycap widget {STONE_SKIN_WIDGET_NAME!r} not found on gamepad: "
+                        f"{[n for n, _ in caps]}",
+                        None)
+            if (stone_cap.get("state") != "unbound"
+                    or stone_cap.get("bound") is not False
+                    or stone_cap.get("label")
+                    or stone_cap.get("glyph_asset")):
+                return ("FAIL",
+                        f"Stone Skin ({STONE_SKIN_WIDGET_NAME}) must be Unbound with no usable content on "
+                        f"gamepad: {stone_cap}",
+                        None)
+
             pad_keys = {kc.get("key") for _, kc in caps if kc.get("bound")}
             expected_pad_keys = {"Gamepad_LeftShoulder", "Gamepad_RightShoulder", "Gamepad_DPad_Up",
                                  "Gamepad_FaceButton_Top"}
             missing_pad = sorted(expected_pad_keys - pad_keys)
             if missing_pad:
-                return "FAIL", f"missing Xbox HUD keycaps {missing_pad} (saw {sorted(pad_keys)})", None
+                return "FAIL", f"missing {expected_family} HUD keycaps {missing_pad} (saw {sorted(pad_keys)})", None
             return ("PASS",
-                    f"Gamepad ({focus.get('gamepad_name')}): Interact={interact_cap.get('glyph_asset')}, "
-                    f"Hint={PAD_HINT!r} ({hint_cap.get('glyph_asset')}), unbound_count={len(unbound_caps)}, "
-                    f"bound_pad_keys={sorted(pad_keys)}",
+                    f"Gamepad ({focus.get('gamepad_name')}, all visible caps={expected_family}): "
+                    f"Interact={interact_cap.get('glyph_asset')}, Hint={PAD_HINT!r} ({hint_cap.get('glyph_asset')}), "
+                    f"{STONE_SKIN_WIDGET_NAME}=unbound, bound_pad_keys={sorted(pad_keys)}",
                     None)
 
         self.measure("switch_to_gamepad", check)
@@ -265,16 +348,23 @@ class Us104DeviceKeycapsRun(kit.PlaytestRun):
                 timeout_s=TIMEOUT_S,
             )
             st = b.state(["focus", "pickups", "widgets"])
+            focus = kit.section(st, "focus")
             caps = _keycap_widgets(st)
-            keys = {kc.get("key") for _, kc in caps if kc.get("bound")}
             self.keycap_snapshots["kbm_restored"] = {
-                "input_type": kit.section(st, "focus").get("input_type"),
+                "input_type": focus.get("input_type"),
                 "prompt": kit.section(st, "pickups").get("prompt"),
                 "keycaps": [{"name": n, **kc} for n, kc in caps],
             }
-            if "R" not in keys:
-                return "FAIL", f"Stone Skin R keycap did not restore on KBM (saw {sorted(keys)})", None
-            return "PASS", f"KBM restored: hint={KBM_HINT!r} + 'I' cap, Stone Skin 'R' bound again", None
+            fam_err = _check_all_visible_keycaps_family(st, _expected_device_family(focus))
+            if fam_err:
+                return "FAIL", fam_err, None
+            stone_cap = _find_keycap_by_name(caps, STONE_SKIN_WIDGET_NAME)
+            if stone_cap is None or stone_cap.get("bound") is not True or stone_cap.get("key") != "R":
+                return "FAIL", f"Stone Skin ({STONE_SKIN_WIDGET_NAME}) did not restore 'R' on KBM: {stone_cap}", None
+            return ("PASS",
+                    f"KBM restored: all visible caps=kbm, hint={KBM_HINT!r} + 'I' cap, "
+                    f"{STONE_SKIN_WIDGET_NAME}='R' bound again",
+                    None)
 
         self.measure("switch_back_kbm", check)
         self.shot("kbm_restored")

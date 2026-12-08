@@ -20,7 +20,7 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 
 ## Acceptance Criteria
 - [x] AC-104.1: TODO(DECISION) entries for CommonUI integration, pad symbols, direct spells versus Skill A/B, and gamepad Inventory hint are answered and logged before implementation.
-- [x] AC-104.2: keyboard/mouse, Xbox, and PlayStation controller data render one coherent device family per screen; last-input switching updates all visible prompts.
+- [ ] AC-104.2: keyboard/mouse, Xbox, and PlayStation controller data render one coherent device family per screen; last-input switching updates all visible prompts. Keyboard/mouse and Xbox legs pass Tiers 1–4; PlayStation leg is `PENDING TIER 4 (bridge cannot drive: gamepad identity, #239)` (Tiers 1–3 pass; left unchecked and not claimed at Tier 4).
 - [x] AC-104.3: square, round, pill, mouse, and D-pad caps match the component states in both themes; unbound is dashed and never presented as usable.
 - [x] AC-104.4: before keycaps, strings remain `"[F] Pick up {item}"` and `"[I] Inventory"`; after keycaps, labels are `"Pick up {item}"` and `"Inventory"`. The same commit updates Tier 4 constants to validate the separate keycap and label.
 - [x] AC-104.5: assets are saved/committed/cooked and the content guard passes.
@@ -55,12 +55,12 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
-| 1 | `kbm_hud_keycaps` | wait_until KBM HUD hint 'Inventory' + separate 'I' keycap and KBM spell/swap keycaps | AC-104.2, AC-104.4 |
-| 2 | `kbm_pickup_prompt` | walk_to HealthPotion (400, 0) via WASD -> 'Pick up Health Potion' label + separate 'F' keycap | AC-104.4 |
-| 3 | `switch_to_gamepad` | tap real gamepad input (Gamepad_DPad_Down) -> focus.input_type=='Gamepad', Interact cap swaps to Xbox X stock glyph, hint label swaps to 'Menu' with Start/Menu glyph, and Stone Skin (R) slot shows Unbound dashed state | AC-104.2, AC-104.3, AC-104.4, AC-104.5 |
+| 1 | `kbm_hud_keycaps` | wait_until KBM HUD hint 'Inventory' + separate 'I' keycap; assert every visible keycap matches kbm and Stone Skin (SpellCooldownC.SlotKeycap) is bound to R | AC-104.2, AC-104.4 |
+| 2 | `kbm_pickup_prompt` | walk_to HealthPotion (400, 0) via WASD -> 'Pick up Health Potion' label + separate 'F' keycap and all visible keycaps match kbm | AC-104.4 |
+| 3 | `switch_to_gamepad` | tap real gamepad input (Gamepad_DPad_Down) -> focus.input_type=='Gamepad', every visible keycap matches focused gamepad family, Interact cap swaps to Xbox X stock glyph, hint label swaps to 'Menu' with Start/Menu glyph, and Stone Skin (SpellCooldownC.SlotKeycap) is Unbound with no usable content | AC-104.2, AC-104.3, AC-104.4, AC-104.5 |
 | 4 | `gamepad_interact_pickup` | tap Gamepad_FaceButton_Left (X) -> focused pickup collected | AC-104.2, AC-104.4 |
 | 5 | `gamepad_pause_menu` | tap Gamepad_Special_Right (Start) -> pause menu opens; tap Gamepad_FaceButton_Right (B) -> pause menu closes | AC-104.2 |
-| 6 | `switch_back_kbm` | tap keyboard I -> inventory opens & input_type returns to MouseAndKeyboard; tap Escape -> pause menu closes, HUD keycaps and 'Inventory' label restore to KBM | AC-104.2, AC-104.4, AC-104.5 |
+| 6 | `switch_back_kbm` | tap keyboard I -> inventory opens & input_type returns to MouseAndKeyboard; tap Escape -> pause menu closes, every visible keycap returns to kbm, Stone Skin (SpellCooldownC.SlotKeycap) restores R, and 'Inventory' label restores | AC-104.2, AC-104.4, AC-104.5 |
 
 ### Steps (`us104_frontend_keycaps.py`)
 <!-- Scripts/playtests/us104_frontend_keycaps.py -->
@@ -68,8 +68,8 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
 | 1 | `frontend_kbm_ready` | front end boots on MouseAndKeyboard with CommonInputPlatformSettings active | AC-104.2 |
-| 2 | `frontend_gamepad_switch` | tap Gamepad_DPad_Down -> focus.input_type=='Gamepad' with XSX controller data | AC-104.2, AC-104.5 |
-| 3 | `frontend_kbm_restore` | tap keyboard Tab -> focus.input_type returns to MouseAndKeyboard | AC-104.2, AC-104.5 |
+| 2 | `frontend_gamepad_switch` | tap Gamepad_DPad_Down -> focus.input_type=='Gamepad' and visible focus.action_widgets resolve to stock gamepad brushes | AC-104.2, AC-104.5 |
+| 3 | `frontend_kbm_restore` | tap keyboard Tab -> focus.input_type returns to MouseAndKeyboard with no gamepad action_widget brushes remaining | AC-104.2, AC-104.5 |
 
 ## Definition of Done
 - [x] Blockers resolved and logged
