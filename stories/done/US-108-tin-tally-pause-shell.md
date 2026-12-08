@@ -25,7 +25,7 @@ Native fallback trees use foundation assets; no new WBP is required.
 - [x] AC-108.3: selected tabs use enamel plus focus; keyboard/mouse and gamepad navigation preserve CommonUI focus/back/close behavior without advertising undecided keyboard tab cycling.
 - [x] AC-108.4: Character, Skills, and Feats content from US-093 is visible and styled; Inventory's `FilterBar` is panel-compatible/WrapBox; labels are exactly `"All"`, `"Weapons"`, `"Armor"`, `"Trinkets"`, `"Consumables"`, `"Materials"`, `"Quest"`, and `"Magical"` and avoid the `"Stored Resources"` header.
 - [x] AC-108.5: empty states use the single enamel-tag style with exact copy `"Inventory is empty."`, `"No items match this filter."`, and `"No resources stored."`; Settings remains exact `"Coming Soon"` pending US-113.
-- [ ] AC-108.6: the real HUD remains under the veil, no hint floats above the menu, and both themes pass preview comparisons *(both themes pass preview comparisons — pending coordinator visual review)*
+- [x] AC-108.6: the real HUD remains under the veil, no hint floats above the menu, and both themes pass preview comparisons *(coordinator visual review 2026-12-08: package 751330ad captures vs rendered PauseShell/CharacterTab/InventoryTab previews in Diorama and HighContrast. The shell matches: Paused sign, tab row and selected-tab join, plate, hint bar, spike rail, HUD visible under the veil. Differences are out of scope: tab glyphs (follow-up), the richer tab contents (later tab stories), and an empty spike rail (US-114). The focus ring also shows after a mouse click; accepted by PM call below)*
 
 ## Technical Notes
 - Keep `UMordecaiPauseMenuWidget` on `UI.Layer.Menu`; do not redraw or hide the HUD.
@@ -58,7 +58,7 @@ Native fallback trees use foundation assets; no new WBP is required.
 - **Playable alone:** YES
 
 ## Definition of Done
-- [ ] All ACs checked; red tests fail for intended reasons first *(AC-108.1 through AC-108.5 checked; AC-108.6 preview comparisons unticked pending coordinator visual review)*
+- [x] All ACs checked; red tests fail for intended reasons first *(AC-108.6 ticked after coordinator visual review, 2026-12-08)*
 - [x] Tier 1: project compiles; ALL `Mordecai.*` automation and affected Python tests pass
 - [x] Tier 2: `py Scripts/run_pie_verify.py` passes; direct-call checks are labeled LOGIC
 - [x] Content guard: `py Scripts/check_content_committed.py` exits 0
