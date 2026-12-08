@@ -25,7 +25,7 @@ Native fallback trees use foundation assets; no new WBP is required.
 - [x] AC-108.3: selected tabs use enamel plus focus; keyboard/mouse and gamepad navigation preserve CommonUI focus/back/close behavior without advertising undecided keyboard tab cycling.
 - [x] AC-108.4: Character, Skills, and Feats content from US-093 is visible and styled; Inventory's `FilterBar` is panel-compatible/WrapBox; labels are exactly `"All"`, `"Weapons"`, `"Armor"`, `"Trinkets"`, `"Consumables"`, `"Materials"`, `"Quest"`, and `"Magical"` and avoid the `"Stored Resources"` header.
 - [x] AC-108.5: empty states use the single enamel-tag style with exact copy `"Inventory is empty."`, `"No items match this filter."`, and `"No resources stored."`; Settings remains exact `"Coming Soon"` pending US-113.
-- [x] AC-108.6: the real HUD remains under the veil, no hint floats above the menu, and both themes pass preview comparisons.
+- [ ] AC-108.6: the real HUD remains under the veil, no hint floats above the menu, and both themes pass preview comparisons *(both themes pass preview comparisons — pending coordinator visual review)*
 
 ## Technical Notes
 - Keep `UMordecaiPauseMenuWidget` on `UI.Layer.Menu`; do not redraw or hide the HUD.
@@ -38,6 +38,8 @@ Native fallback trees use foundation assets; no new WBP is required.
 ### Tier 1 — Automation (headless)
 - `Mordecai.UI.PauseShell.FinalGeometryAndBindings`
 - `Mordecai.UI.PauseShell.FocusAndSelection`
+- `Mordecai.UI.PauseShell.FocusSurvivesTabSelectionAndThemeSwitch`
+- `Mordecai.UI.PauseShell.SkillPointsFitsInsidePlate`
 - `Mordecai.UI.Inventory.FilterWrapNoLedgerOverlap`
 ### Tier 2 — PIE smoke (editor integration)
 - Extend `Scripts/verify_pie_pause_menu.py` for shell geometry, focus, and each content class.
@@ -56,7 +58,7 @@ Native fallback trees use foundation assets; no new WBP is required.
 - **Playable alone:** YES
 
 ## Definition of Done
-- [x] All ACs checked; red tests fail for intended reasons first
+- [ ] All ACs checked; red tests fail for intended reasons first *(AC-108.1 through AC-108.5 checked; AC-108.6 preview comparisons unticked pending coordinator visual review)*
 - [x] Tier 1: project compiles; ALL `Mordecai.*` automation and affected Python tests pass
 - [x] Tier 2: `py Scripts/run_pie_verify.py` passes; direct-call checks are labeled LOGIC
 - [x] Content guard: `py Scripts/check_content_committed.py` exits 0
@@ -72,6 +74,7 @@ Native fallback trees use foundation assets; no new WBP is required.
 - Q/E (or any keyboard) tab cycling and a real Settings tab stay deferred (`TODO(DECISION)`); Settings shows exact `"Coming Soon"` styled as `.tt-empty`. No new input mappings added.
 - The pause shell hint bar/footer uses the US-104 keycap path (`UMordecaiKeycapWidget`, stock CommonInput glyphs, device-aware); no new art.
 - The pause spike/queue rail shell may be present but empty; ticket history and behavior belong to US-114.
+- "Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story."
 
 ### RED Evidence (Commit `afa636e7468b6b3d16bfd5a2728ed75f5e7d5760`)
 - `Mordecai.UI.PauseShell` (`FinalGeometryAndBindings`, `FocusAndSelection`): 2 matched / 2 run, 0 passed, 2 failed (expected missing Tin Tally geometry/bindings/focus ring/keycaps).
@@ -98,6 +101,26 @@ Native fallback trees use foundation assets; no new WBP is required.
   - `US-104` frontend: PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-084628-us104_frontend` (3/3 non-blank `bridge_*.png`).
 - **Full Sweep (`py Scripts/playtest_story.py --all`):** PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-084721-sweep` (**7/7 Tier 3 PASS, 27/27 Tier 4 PASS, 0 retries**). Compared against baseline `Saved\Playtests\20261208-050209-sweep` (`5f12ecf7`): `pass_to_fail = []`, `fail_to_pass = ['tier4:Scripts/playtests/us079_inventory.py']`.
 - **Marketing Capture:** PASS — `CombatTestMap` (`-MordecaiMarketingCapture`, 1080p DPI preflight PASS), `us108-pause-shell-tour.mp4` (1920x1080, 30 fps, 14.90 s, 447 frames, `mpdecimate = 417/447 = 93.3%`, `blackdetect = 0`, 3 stills 1920x1080 verified numerically; stored in agent-store bundle only).
+
+### Round 2 Fixes & Verification Ladder (Code & Package Commit `751330ad6a796bf1b044cf3a8b432851ff9c3de6`)
+- **Round 2 RED Evidence (before Round 2 implementation):** `Mordecai.UI.PauseShell` (`FinalGeometryAndBindings`, `FocusAndSelection`, `FocusSurvivesTabSelectionAndThemeSwitch`, `SkillPointsFitsInsidePlate`) — 4 matched / 4 run, **0 passed / 4 failed** (`Saved\TestLogs\tests-20261208-094207.log`).
+- **Round 2 Commits:**
+  - `354d5148` — `.tt-focus--own` open-bottom tab focus ring (`TabChromeLayer` + `TabFocusRingKeyline` / `TabFocusRingStroke`, stray unsized `UBorder` removed, `±2.5 px` Slate geometry test); in-place tab restyling (`RebuildTabBar` / `RefreshTabBarStyles`, focus preserved across selection and live theme switch); Skills `"Skill Points: 0"` right-aligned inside plate (`SetMinDesiredWidth` + geometry test); selected tab drawn over plate top outline (`MenuColumn` `UCanvasPanel` paint order + `SelectedTabJoinBridge`); anonymous namespace for `MordecaiPauseShellHelpers`.
+  - `e5f93b8f` — hardened `Scripts/verify_pie_pause_menu.py` (real HUD visibility under veil + rendered widget color readback for `HighContrast` + `AC-108.6` comment); committed `Scripts/capture_us108_pause_shell.py`; documented `-MordecaiUITheme=` in `Specs/agent_bridge_v1.md`; logged verbatim FilterBar PM call in `Specs/design_decisions_log.md`.
+  - `751330ad` — switched `Scripts/capture_us108_pause_shell.py` from `1920x1080f` to windowed `1920x1080w` so Slate virtual-cursor clicks align cleanly at 150% desktop DPI.
+- **Tier 1 C++ Builds:** `LyraEditor Win64 Development` exit 0; `LyraGame Win64 Shipping` exit 0.
+- **Tier 1 Automation (`py Scripts/run_tests.py`):** exit 0 — **1057 matched / 1057 run / 1057 passed / 0 failed** (`Saved\TestLogs\tests-20261208-100743.log`; targeted `Mordecai.UI.PauseShell` green run `Saved\TestLogs\tests-20261208-095812.log` 4/4 PASS).
+- **Tier 2 PIE Smoke (`py Scripts/run_pie_verify.py`):** Run 1 exit 0, Run 2 exit 0 back-to-back (including hardened `Scripts/verify_pie_pause_menu.py`).
+- **Python Gate (`py Scripts/run_python_tests.py -v`):** exit 0 — **901 run / 0 failed / 0 errors / 0 skipped**.
+- **Lint & Content Guard:** `playtest_story.py <story> --lint` 0 failures across all 18 registered stories; `py Scripts/check_content_committed.py` exit 0.
+- **Clean Package (`py Scripts/package_playtest.py`):** exit 0 (`commit=751330ad6a796bf1b044cf3a8b432851ff9c3de6`, `dirty=false`, `source_changed_during_build=false`, UAT log `Saved\Playtests\package-20261208-110258.log`).
+- **Tier 3 Boots on `751330ad` (never `--allow-stale`):**
+  - `MovementTestMap`: PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-110716-boot` (4/4 non-blank `engine_*.png`, 0 log errors)
+  - `DevTestMap`: PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-110758-boot` (4/4 non-blank `engine_*.png`, 0 log errors)
+  - Front end (`--frontend`): PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-110836-boot` (4/4 non-blank `engine_*.png`, 0 log errors)
+- **Full Sweep (`py Scripts/playtest_story.py --all`) on `751330ad`:** PASS — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-111008-sweep` (**7/7 Tier 3 PASS, 27/27 Tier 4 PASS, 0 retries**; `us079_inventory.py` passed on the first try). Compared against baseline `Saved\Playtests\20261208-050209-sweep` (`5f12ecf7`): `pass_to_fail = []`, `fail_to_pass = ['tier4:Scripts/playtests/us079_inventory.py']`, `added = []`, `removed = []`.
+- **Both-Theme Pause Captures (`py Scripts/capture_us108_pause_shell.py`, `-MordecaiMarketingCapture`, `-NOSCREENMESSAGES`, 1920x1080 windowed) on `751330ad`:** PASS — **82/82 assertions PASS**, `marketing_presentation_clean=True` in both themes, cross-theme diffs 99.792%–99.915% (PSNR 16.065–16.561 dB), `.tt-focus--own` ring pixels detected above focused tab in both themes (`Diorama` white 170/1836 px, `HighContrast` yellow 138/1836 px). Stored at:
+  `C:\Users\jeffd\AppData\Local\Cursor\AgentStores\cursor_agent_stores\bc-43ab25ad-9fc8-54a5-9892-6159152fd60e\files\us108-r2-751330ad\pause_captures\` (report: `pause_captures_report.md` / `pause_captures_report.json`).
 
 ### Limitations & Notes
 - `Design/TinTally/ds/project/components/InventoryTab/README.md:8-11` depicts a full-width 948 px 2-row (`5+3`) filter bar with a search field, whereas existing `main` regression tests (`Source/LyraGame/Tests/UI/MordecaiInventoryWidgetTests.cpp:1042-1059, 1185-1226`, issues #37/#176) explicitly require `FilterBar` to stay inside `ListColumn` (left column only) with 3-row (`4+3+1`) wrapping and fixed directional navigation (`All->Down->Consumables`, `Trinkets->Down->Quest`, `Trinkets->Right->null`, `Consumables->Down->Magical`). `FilterBar` was kept inside `ListColumn` as a `UWrapBox` (`UPanelWidget*`) with no search field so AC-108.2, AC-108.4, and all #37/#176 tests pass.
