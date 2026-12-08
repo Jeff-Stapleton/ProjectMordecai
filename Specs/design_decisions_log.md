@@ -746,3 +746,10 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 4. **Spell model (PM call, 2026-12-07):** NO change to spell bindings or the spell model. Keycaps draw exactly what `MordecaiHeroComponent` binds today: four direct slots Q/E/R/1; on gamepad LB = Q slot, RB = E slot, D-pad Up = 1 slot, and the R slot (Stone Skin) has no gamepad button, so it shows the dashed UNBOUND cap on gamepad and is never presented as usable. The Skill A/B radial question stays open with US-097; do not touch it.
 5. **Gamepad Inventory hint (PM call, 2026-12-07):** Inventory has no gamepad binding (`control_bindings`: "use Start/Menu"). On gamepad, the Inventory hint shows the stock Start/Menu glyph with the label "Menu" (it opens the pause menu, which holds the Inventory tab). On keyboard it stays the I cap with the label "Inventory". Never draw a pad cap labelled "Inventory".
 - Source: Jeff (#103 comment) + coordinator/PM calls for Jeff (US-104, 2026-12-07).
+
+---
+
+## 2026-12-08 — DECIDED (coordinator for Jeff): US-108 Tin Tally Pause Shell and Inventory FilterBar (issue #107, PR #241)
+
+- Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story.
+- Source: PM call (2026-12-08, decided by the coordinator for Jeff for US-108 / issue #107).
