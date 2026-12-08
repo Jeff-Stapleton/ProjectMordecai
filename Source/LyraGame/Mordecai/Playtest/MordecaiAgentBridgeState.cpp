@@ -767,6 +767,17 @@ namespace MordecaiAgentBridge::State
 								Buttons.Add(MakeShared<FJsonValueObject>(MakeButtonEntry(Button, Transform)));
 							}
 						}
+						else if (const UMordecaiKeycapWidget* ChildCap = Cast<UMordecaiKeycapWidget>(Child))
+						{
+							if (IsWidgetOnScreen(ChildCap) && ChildCap->IsBoundForActiveDevice() && !ChildCap->HasStockGlyphBrush())
+							{
+								const FString CapLabel = ChildCap->GetDisplayText().ToString();
+								if (!CapLabel.IsEmpty())
+								{
+									Texts.Add(StringValue(CapLabel));
+								}
+							}
+						}
 					});
 				}
 				Entry->SetArrayField(TEXT("texts"), Texts);
