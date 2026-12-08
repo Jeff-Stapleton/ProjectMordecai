@@ -70,11 +70,21 @@ bool FMordecai_UI_Keycap_DeviceFamilyAndState::RunTest(const FString& Parameters
 	using namespace MordecaiKeycapTestHelpers;
 
 	FRecoveryControlledTestEnv Env;
-	ON_SCOPE_EXIT { Env.TeardownWithController(); };
+	bool bPlayerAdded = false;
+	ON_SCOPE_EXIT
+	{
+		if (bPlayerAdded && Env.LocalPlayer)
+		{
+			Env.LocalPlayer->PlayerRemoved();
+		}
+		Env.TeardownWithController();
+	};
 	if (!TestTrue("controlled player world", Env.SetupWithController()))
 	{
 		return true;
 	}
+	Env.LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+	bPlayerAdded = true;
 
 	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(Env.LocalPlayer);
 	if (!TestNotNull("CommonInputSubsystem exists for LocalPlayer", CommonInput))
@@ -227,11 +237,21 @@ bool FMordecai_UI_Keycap_UnboundNeverAdvertised::RunTest(const FString& Paramete
 	using namespace MordecaiKeycapTestHelpers;
 
 	FRecoveryControlledTestEnv Env;
-	ON_SCOPE_EXIT { Env.TeardownWithController(); };
+	bool bPlayerAdded = false;
+	ON_SCOPE_EXIT
+	{
+		if (bPlayerAdded && Env.LocalPlayer)
+		{
+			Env.LocalPlayer->PlayerRemoved();
+		}
+		Env.TeardownWithController();
+	};
 	if (!TestTrue("controlled player world", Env.SetupWithController()))
 	{
 		return true;
 	}
+	Env.LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+	bPlayerAdded = true;
 
 	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(Env.LocalPlayer);
 	if (!TestNotNull("CommonInputSubsystem exists for LocalPlayer", CommonInput))
