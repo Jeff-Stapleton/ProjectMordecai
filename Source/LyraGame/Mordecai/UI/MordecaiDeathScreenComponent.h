@@ -50,6 +50,10 @@ public:
 	/** Tests: take the respawn delay and kill count from this game mode (a headless world has no auth game mode). */
 	void SetGameModeOverride(const AMordecaiGameMode* GameMode);
 
+	/** Optional Blueprint/native subclass of UMordecaiDeathScreenWidget pushed on UI.Layer.Game. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|HUD")
+	TSubclassOf<UMordecaiDeathScreenWidget> DeathScreenClass;
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

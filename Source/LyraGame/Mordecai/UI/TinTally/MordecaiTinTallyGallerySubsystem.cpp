@@ -43,6 +43,13 @@
 #include "Mordecai/UI/MordecaiStaminaBarWidget.h"
 #include "Mordecai/UI/MordecaiStatusEffectBarWidget.h"
 #include "Mordecai/UI/MordecaiStatusEffectIndicatorWidget.h"
+#include "Mordecai/UI/MordecaiDeathScreenWidget.h"
+#include "Mordecai/UI/MordecaiConfirmationDialog.h"
+#include "Mordecai/UI/MordecaiControllerDisconnectedScreen.h"
+#include "Mordecai/UI/MordecaiItemCardWidget.h"
+#include "Mordecai/UI/MordecaiSpellCardWidget.h"
+#include "Mordecai/UI/MordecaiStatusTooltipWidget.h"
+#include "Messaging/CommonGameDialog.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
 #include "Serialization/JsonSerializer.h"
@@ -1959,6 +1966,235 @@ namespace
 			TEXT("kicker"), Colors.TextMuted, 220.f, 570.f, 520.f, 28.f,
 			ETextJustify::Center);
 	}
+
+	void BuildDeathScreenFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 1920.f, 1080.f);
+		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine,
+			0.f, 0.f, 1920.f, 1080.f);
+		UMordecaiDeathScreenWidget* Death = EmbedShippedWidget<UMordecaiDeathScreenWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealDeathScreen"),
+			FVector2D::ZeroVector, FVector2D(1920.f, 1080.f));
+		Death->ApplyExplicitTheme(Theme, Colors);
+		Death->InitializeDeathScreen(5.f, 7);
+		Death->TickCountdown(1.8f);
+	}
+
+	void BuildDialogFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 1920.f, 1080.f);
+		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine,
+			0.f, 0.f, 1920.f, 1080.f);
+
+		AddText(Tree, Canvas, TEXT("CONFIRMATION · RISKY LEFT · SAFE RIGHT (DEFAULT FOCUS)"),
+			TEXT("kicker"), Colors.Text, 80.f, 44.f, 840.f, 28.f);
+		UMordecaiConfirmationDialog* Confirm = EmbedShippedWidget<UMordecaiConfirmationDialog>(
+			Owner, Tree, Canvas, TEXT("GalleryRealConfirmDialog"),
+			FVector2D(80.f, 82.f), FVector2D(840.f, 460.f));
+		Confirm->ApplyExplicitTheme(Theme, Colors);
+		Confirm->SetupDialog(
+			UCommonGameDialogDescriptor::CreateConfirmationYesNo(
+				FText::FromString(TEXT("Leave the Arena?")),
+				FText::FromString(TEXT("Unsaved arena progress will end and you will return to the front end."))),
+			FCommonMessagingResultDelegate());
+
+		AddText(Tree, Canvas, TEXT("ERROR · DANGER BAND · SINGLE DISMISS ACTION"),
+			TEXT("kicker"), Colors.Text, 1000.f, 44.f, 840.f, 28.f);
+		UMordecaiErrorDialog* Error = EmbedShippedWidget<UMordecaiErrorDialog>(
+			Owner, Tree, Canvas, TEXT("GalleryRealErrorDialog"),
+			FVector2D(1000.f, 82.f), FVector2D(840.f, 460.f));
+		Error->ApplyExplicitTheme(Theme, Colors);
+		Error->SetupDialog(
+			UCommonGameDialogDescriptor::CreateConfirmationOk(
+				FText::FromString(TEXT("Connection Lost")),
+				FText::GetEmpty()),
+			FCommonMessagingResultDelegate());
+
+		AddText(Tree, Canvas, TEXT("CONTROLLER DISCONNECTED · PLAIN VOICE · NO CONTINUE BUTTON"),
+			TEXT("kicker"), Colors.Text, 540.f, 570.f, 840.f, 28.f);
+		UMordecaiControllerDisconnectedScreen* Disconn = EmbedShippedWidget<UMordecaiControllerDisconnectedScreen>(
+			Owner, Tree, Canvas, TEXT("GalleryRealControllerDisconnected"),
+			FVector2D(540.f, 608.f), FVector2D(840.f, 420.f));
+		Disconn->ApplyExplicitTheme(Theme, Colors);
+	}
+
+	void BuildItemCardFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddText(Tree, Canvas, TEXT("ITEM CARDS · IDENTIFIED COMPARE · UNIDENTIFIED · LEGENDARY (NO EQUIP/USE)"),
+			TEXT("kicker"), Colors.Text, 80.f, 44.f, 1760.f, 28.f);
+
+		// 1. Rare identified weapon with equipped pill + comparison deltas
+		UMordecaiItemCardWidget* RareCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Rare"),
+			FVector2D(120.f, 120.f), FVector2D(384.f, 520.f));
+		FMordecaiItemCardData RareData;
+		RareData.Rarity = EMordecaiItemRarity::Blue;
+		RareData.ItemType = EMordecaiItemType::Weapon;
+		RareData.DisplayName = FText::FromString(TEXT("Alder Knight's Blade"));
+		RareData.SubtypeLabel = FText::FromString(TEXT("Longsword"));
+		RareData.bIsEquipped = true;
+		RareData.Description = FText::FromString(TEXT("Balanced steel tempered in the Alder forge."));
+		{
+			FMordecaiItemCardStatRow Dmg;
+			Dmg.Label = FText::FromString(TEXT("Base Damage"));
+			Dmg.ValueText = FText::FromString(TEXT("38"));
+			Dmg.DeltaText = FText::FromString(TEXT("+6"));
+			Dmg.DeltaDirection = EMordecaiStatDeltaDirection::Better;
+			RareData.Stats.Add(Dmg);
+
+			FMordecaiItemCardStatRow Spd;
+			Spd.Label = FText::FromString(TEXT("Attack Speed"));
+			Spd.ValueText = FText::FromString(TEXT("0.95x"));
+			Spd.DeltaText = FText::FromString(TEXT("-0.10x"));
+			Spd.DeltaDirection = EMordecaiStatDeltaDirection::Worse;
+			RareData.Stats.Add(Spd);
+
+			FMordecaiItemCardStatRow Reach;
+			Reach.Label = FText::FromString(TEXT("Reach"));
+			Reach.ValueText = FText::FromString(TEXT("2.1 m"));
+			RareData.Stats.Add(Reach);
+		}
+		RareData.Effects.Add(FText::FromString(TEXT("Keen Edge (+10% Slash)")));
+		RareCard->ApplyExplicitTheme(Theme, Colors);
+		RareCard->SetItemData(RareData);
+
+		// 2. Unidentified Epic amulet
+		UMordecaiItemCardWidget* UnidCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Unid"),
+			FVector2D(768.f, 120.f), FVector2D(384.f, 440.f));
+		FMordecaiItemCardData UnidData;
+		UnidData.Rarity = EMordecaiItemRarity::Purple;
+		UnidData.ItemType = EMordecaiItemType::MagicalItem;
+		UnidData.DisplayName = FText::FromString(TEXT("Unidentified Purple Amulet"));
+		UnidData.SubtypeLabel = FText::FromString(TEXT("Amulet"));
+		UnidData.bIsUnidentified = true;
+		UnidData.bShowPartialInfoBeforeIdentify = true;
+		UnidData.Description = FText::FromString(TEXT("A humming charm sealed with arcane wax."));
+		UnidCard->ApplyExplicitTheme(Theme, Colors);
+		UnidCard->SetItemData(UnidData);
+
+		// 3. Legendary Gold weapon (5 strokes)
+		UMordecaiItemCardWidget* GoldCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Gold"),
+			FVector2D(1416.f, 120.f), FVector2D(384.f, 520.f));
+		FMordecaiItemCardData GoldData;
+		GoldData.Rarity = EMordecaiItemRarity::Gold;
+		GoldData.ItemType = EMordecaiItemType::Weapon;
+		GoldData.DisplayName = FText::FromString(TEXT("Sunforged Greatsword"));
+		GoldData.SubtypeLabel = FText::FromString(TEXT("Greatsword"));
+		GoldData.Description = FText::FromString(TEXT("Cast in the first kiln before the ash fell."));
+		{
+			FMordecaiItemCardStatRow Dmg;
+			Dmg.Label = FText::FromString(TEXT("Base Damage"));
+			Dmg.ValueText = FText::FromString(TEXT("64"));
+			Dmg.DeltaText = FText::FromString(TEXT("+26"));
+			Dmg.DeltaDirection = EMordecaiStatDeltaDirection::Better;
+			GoldData.Stats.Add(Dmg);
+		}
+		GoldData.Effects.Add(FText::FromString(TEXT("Radiant Cleave")));
+		GoldCard->ApplyExplicitTheme(Theme, Colors);
+		GoldCard->SetItemData(GoldData);
+	}
+
+	void BuildSpellCardFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddText(Tree, Canvas, TEXT("SPELL CARDS · STATIC SPELL DATA ONLY · NO LIVE COOLDOWN"),
+			TEXT("kicker"), Colors.TextMuted, 24.f, 22.f, 912.f, 28.f);
+
+		UMordecaiSpellDataAsset* Fireball = NewObject<UMordecaiSpellDataAsset>(Owner);
+		Fireball->SpellId = FName(TEXT("Fireball"));
+		Fireball->DisplayName = FText::FromString(TEXT("Fireball"));
+		Fireball->SpellPointCost = 3;
+		Fireball->CooldownDuration = 4.0f;
+		Fireball->WindupTime = 0.35f;
+		Fireball->CastTime = 0.15f;
+		Fireball->TargetingType = EMordecaiSpellTargetingType::Projectile;
+		Fireball->Range = 1800.f;
+		Fireball->MovementPolicy = EMordecaiMovementPolicy::SlowWhileCasting;
+		Fireball->BasePower = 45.f;
+		Fireball->bInterruptible = true;
+
+		UMordecaiSpellCardWidget* CardA = EmbedShippedWidget<UMordecaiSpellCardWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealSpellCard_Fireball"),
+			FVector2D(48.f, 80.f), FVector2D(384.f, 480.f));
+		CardA->ApplyExplicitTheme(Theme, Colors);
+		CardA->SetSpellData(Fireball);
+
+		UMordecaiSpellDataAsset* StoneSkin = NewObject<UMordecaiSpellDataAsset>(Owner);
+		StoneSkin->SpellId = FName(TEXT("StoneSkin"));
+		StoneSkin->DisplayName = FText::FromString(TEXT("Stone Skin"));
+		StoneSkin->SpellPointCost = 4;
+		StoneSkin->CooldownDuration = 12.0f;
+		StoneSkin->WindupTime = 0.f;
+		StoneSkin->CastTime = 0.f;
+		StoneSkin->TargetingType = EMordecaiSpellTargetingType::Self;
+		StoneSkin->Range = 0.f;
+		StoneSkin->MovementPolicy = EMordecaiMovementPolicy::FreeMove;
+		StoneSkin->BasePower = 0.f;
+		StoneSkin->BuffDuration = 10.f;
+		StoneSkin->bInterruptible = false;
+
+		UMordecaiSpellCardWidget* CardB = EmbedShippedWidget<UMordecaiSpellCardWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealSpellCard_StoneSkin"),
+			FVector2D(504.f, 80.f), FVector2D(384.f, 480.f));
+		CardB->ApplyExplicitTheme(Theme, Colors);
+		CardB->SetSpellData(StoneSkin);
+	}
+
+	void BuildStatusTooltipFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddText(Tree, Canvas, TEXT("STATUS TOOLTIPS · SHARED DISPLAY DATA · BUFF VS DEBUFF · NO CODEX/COUNTERPLAY"),
+			TEXT("kicker"), Colors.TextMuted, 24.f, 22.f, 912.f, 28.f);
+
+		struct FTipFixture
+		{
+			FGameplayTag Tag;
+			float Remaining;
+			int32 Stacks;
+			float X;
+			float Y;
+		};
+		const FTipFixture Fixtures[] = {
+			{ MordecaiGameplayTags::Status_StoneSkin,   10.0f, 1,  72.f,  96.f },
+			{ MordecaiGameplayTags::Status_Focused,      0.0f, 3, 512.f,  96.f },
+			{ MordecaiGameplayTags::Status_Burning,      4.5f, 1,  72.f, 380.f },
+			{ MordecaiGameplayTags::Status_Frostbitten,  6.0f, 3, 512.f, 380.f },
+		};
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Fixtures); ++i)
+		{
+			UMordecaiStatusTooltipWidget* Tip = EmbedShippedWidget<UMordecaiStatusTooltipWidget>(
+				Owner, Tree, Canvas,
+				FName(*FString::Printf(TEXT("GalleryRealStatusTooltip_%d"), i)),
+				FVector2D(Fixtures[i].X, Fixtures[i].Y), FVector2D(340.f, 220.f));
+			Tip->ApplyExplicitTheme(Theme, Colors);
+			Tip->SetStatus(Fixtures[i].Tag, Fixtures[i].Remaining, Fixtures[i].Stacks);
+		}
+	}
 }
 
 bool UMordecaiTinTallyGalleryWidget::Initialize()
@@ -2003,7 +2239,12 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	}
 
 	UCanvasPanel* Fixture = nullptr;
-	if (Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase))
+	const bool bFullScreenComponent =
+		Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase);
+	if (bFullScreenComponent)
 	{
 		Fixture = Canvas;
 	}
@@ -2059,6 +2300,26 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	else if (Component.Equals(TEXT("CombatCallout"), ESearchCase::IgnoreCase))
 	{
 		BuildCombatCalloutFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase))
+	{
+		BuildDeathScreenFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase))
+	{
+		BuildDialogFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase))
+	{
+		BuildItemCardFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("SpellCard"), ESearchCase::IgnoreCase))
+	{
+		BuildSpellCardFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("StatusTooltip"), ESearchCase::IgnoreCase))
+	{
+		BuildStatusTooltipFixture(this, WidgetTree, Fixture, Colors, Theme);
 	}
 	else if (Component.Equals(TEXT("Tag"), ESearchCase::IgnoreCase))
 	{
@@ -2149,7 +2410,12 @@ bool UMordecaiTinTallyGallerySubsystem::IsValidSelection(
 		|| Component.Equals(TEXT("InteractPrompt"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("LoadoutPlate"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("StatusChip"), ESearchCase::IgnoreCase)
-		|| Component.Equals(TEXT("CombatCallout"), ESearchCase::IgnoreCase);
+		|| Component.Equals(TEXT("CombatCallout"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("SpellCard"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("StatusTooltip"), ESearchCase::IgnoreCase);
 	const bool bKnownTheme =
 		Theme.Equals(TEXT("diorama"), ESearchCase::IgnoreCase)
 		|| Theme.Equals(TEXT("high-contrast"), ESearchCase::IgnoreCase);
@@ -2286,7 +2552,10 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 	Metadata->SetArrayField(TEXT("resolution"), {
 		MakeShared<FJsonValueNumber>(ViewportSize.X),
 		MakeShared<FJsonValueNumber>(ViewportSize.Y) });
-	if (Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase))
+	if (Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase))
 	{
 		Metadata->SetArrayField(TEXT("crop_rect"), {
 			MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(0),

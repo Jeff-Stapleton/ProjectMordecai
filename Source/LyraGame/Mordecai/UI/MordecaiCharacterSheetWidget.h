@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "GameplayEffectTypes.h"
+#include "GameplayTagContainer.h"
 #include "Mordecai/UI/MordecaiCharacterSheetTypes.h"
 
 #include "MordecaiCharacterSheetWidget.generated.h"
@@ -12,7 +13,10 @@
 class UAbilitySystemComponent;
 class UBorder;
 class UTextBlock;
+class UVerticalBox;
+class UWrapBox;
 class UMordecaiPauseMenuWidget;
+class UMordecaiStatusTooltipWidget;
 class UMordecaiUIThemeSubsystem;
 enum class EMordecaiUITheme : uint8;
 struct FMordecaiUIThemeColors;
@@ -69,6 +73,13 @@ public:
 	/** Read access for tests and BP. */
 	const FMordecaiCharacterSheetData& GetData() const { return Data; }
 
+	/** Select an active status tag to reveal its StatusTooltip (AC-109.5). */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|CharacterSheet")
+	void SelectStatusForTooltip(FGameplayTag StatusTag);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|CharacterSheet")
+	UMordecaiStatusTooltipWidget* GetStatusTooltipWidget() const { return ActiveStatusTooltip; }
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
@@ -90,15 +101,31 @@ private:
 	void OnResourceChanged(const FOnAttributeChangeData& ChangeData, int32 ResourceIndex, bool bMax);
 
 	void RegisterAttributeDelegate(const FGameplayAttribute& Attribute, TFunction<void(const FOnAttributeChangeData&)> Callback);
+	void OnStatusTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void RefreshActiveStatuses();
+
+	UFUNCTION()
+	void HandleStatusChipClicked(FName StatusTagName);
 
 	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
 	TArray<TPair<FGameplayAttribute, FDelegateHandle>> DelegateHandles;
+	TArray<FGameplayTag> ActiveStatusTags;
+	FGameplayTag SelectedStatusTag;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> ContentPlate;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> CharacterTitle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ActiveStatusSection;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWrapBox> ActiveStatusChipBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiStatusTooltipWidget> ActiveStatusTooltip;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextBlock>> PrimaryValueTexts;
