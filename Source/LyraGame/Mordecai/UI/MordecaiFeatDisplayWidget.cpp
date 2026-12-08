@@ -186,6 +186,8 @@ void UMordecaiFeatDisplayWidget::RefreshContent()
 	DynamicMainTextWidgets.Reset();
 	DynamicMutedTextWidgets.Reset();
 	DynamicRowPanels.Reset();
+	DynamicEmptyTags.Reset();
+	DynamicEmptyTagTexts.Reset();
 	CommonTierTexts.Reset();
 	RareTierTexts.Reset();
 	LegendaryTierTexts.Reset();
@@ -330,16 +332,21 @@ void UMordecaiFeatDisplayWidget::RefreshContent()
 			FText::AsNumber(UnlockedRows.Num())));
 	if (UnlockedRows.IsEmpty())
 	{
-		UTextBlock* Empty = MakeDynamicText(
-			TEXT("UnlockedEmptyText"),
-			LOCTEXT(
-				"UnlockedEmpty",
-				"No feats unlocked yet.\nFeats are earned, not picked."),
-			TEXT("ui_body"),
-			true);
+		UBorder* EmptyTag = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("UnlockedEmptyTag"));
+		EmptyTag->SetPadding(FMargin(20.f, 10.f, 20.f, 10.f));
+		DynamicEmptyTags.Add(EmptyTag);
+		UTextBlock* Empty = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("UnlockedEmptyText"));
+		Empty->SetText(LOCTEXT(
+			"UnlockedEmpty",
+			"No feats unlocked yet.\nFeats are earned, not picked."));
+		Empty->SetJustification(ETextJustify::Center);
+		MordecaiUITypography::Apply(Empty, TEXT("ui_body"));
+		DynamicEmptyTagTexts.Add(Empty);
+		EmptyTag->SetContent(Empty);
 		if (UVerticalBoxSlot* EmptyUnlockedSlot =
-			FeatList->AddChildToVerticalBox(Empty))
+			FeatList->AddChildToVerticalBox(EmptyTag))
 		{
+			EmptyUnlockedSlot->SetHorizontalAlignment(HAlign_Center);
 			EmptyUnlockedSlot->SetPadding(FMargin(12.f, 8.f, 12.f, SectionGap));
 		}
 	}
@@ -359,14 +366,19 @@ void UMordecaiFeatDisplayWidget::RefreshContent()
 			FText::AsNumber(LockedRows.Num())));
 	if (LockedRows.IsEmpty())
 	{
-		UTextBlock* Empty = MakeDynamicText(
-			TEXT("LockedEmptyText"),
-			LOCTEXT("LockedEmpty", "No feats registered."),
-			TEXT("ui_body"),
-			true);
+		UBorder* EmptyTag = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LockedEmptyTag"));
+		EmptyTag->SetPadding(FMargin(20.f, 10.f, 20.f, 10.f));
+		DynamicEmptyTags.Add(EmptyTag);
+		UTextBlock* Empty = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LockedEmptyText"));
+		Empty->SetText(LOCTEXT("LockedEmpty", "No feats registered."));
+		Empty->SetJustification(ETextJustify::Center);
+		MordecaiUITypography::Apply(Empty, TEXT("ui_body"));
+		DynamicEmptyTagTexts.Add(Empty);
+		EmptyTag->SetContent(Empty);
 		if (UVerticalBoxSlot* EmptyLockedSlot =
-			FeatList->AddChildToVerticalBox(Empty))
+			FeatList->AddChildToVerticalBox(EmptyTag))
 		{
+			EmptyLockedSlot->SetHorizontalAlignment(HAlign_Center);
 			EmptyLockedSlot->SetPadding(FMargin(12.f, 8.f));
 		}
 	}
@@ -463,6 +475,26 @@ void UMordecaiFeatDisplayWidget::ApplyTheme(
 		if (Text)
 		{
 			Text->SetColorAndOpacity(FSlateColor(Colors.FeatLegendary));
+		}
+	}
+	const float EmptyOutlineW = Theme == EMordecaiUITheme::HighContrast ? 4.f : 3.f;
+	for (UBorder* Tag : DynamicEmptyTags)
+	{
+		if (Tag)
+		{
+			FSlateBrush TagBrush;
+			TagBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			TagBrush.TintColor = FSlateColor(FLinearColor::White);
+			TagBrush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(10.f), FSlateColor(Colors.Ink), EmptyOutlineW);
+			Tag->SetBrush(TagBrush);
+			Tag->SetBrushColor(Colors.Enamel);
+		}
+	}
+	for (UTextBlock* Text : DynamicEmptyTagTexts)
+	{
+		if (Text)
+		{
+			Text->SetColorAndOpacity(FSlateColor(Colors.Ink));
 		}
 	}
 }

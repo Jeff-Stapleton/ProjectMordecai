@@ -22,6 +22,9 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "HAL/PlatformMisc.h"
 #include "Input/CommonUIInputTypes.h"
@@ -53,20 +56,59 @@ namespace MordecaiPauseShellTestHelpers
 
 	struct FThemedPauseEnv : FRecoveryControlledTestEnv
 	{
+		UGameInstance* GameInstance = nullptr;
+		UGameViewportClient* ViewportClient = nullptr;
+		bool bPlayerAdded = false;
+
 		bool SetupThemed()
 		{
 			if (!SetupWithController())
 			{
 				return false;
 			}
-			LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+			GameInstance = NewObject<UGameInstance>(GEngine);
+			World->SetGameInstance(GameInstance);
+			ViewportClient = NewObject<UGameViewportClient>(GEngine);
+			if (FWorldContext* Context = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr)
+			{
+				Context->OwningGameInstance = GameInstance;
+				ViewportClient->Init(*Context, GameInstance, false);
+				Context->GameViewport = ViewportClient;
+			}
+			GameInstance->AddLocalPlayer(LocalPlayer, FPlatformMisc::GetPlatformUserForUserIndex(0));
+			LocalPlayer->ViewportClient = ViewportClient;
+			bPlayerAdded = true;
 			return LocalPlayer->GetSubsystem<UMordecaiUIThemeSubsystem>() != nullptr
 				&& LocalPlayer->GetSubsystem<UCommonInputSubsystem>() != nullptr;
 		}
 
 		void TeardownThemed()
 		{
-			LocalPlayer->PlayerRemoved();
+			if (bPlayerAdded && LocalPlayer)
+			{
+				LocalPlayer->PlayerRemoved();
+			}
+			bPlayerAdded = false;
+			if (World)
+			{
+				if (GEngine)
+				{
+					if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
+					{
+						if (Context->GameViewport == ViewportClient)
+						{
+							Context->GameViewport = nullptr;
+						}
+						if (Context->OwningGameInstance == GameInstance)
+						{
+							Context->OwningGameInstance = nullptr;
+						}
+					}
+				}
+				World->SetGameInstance(nullptr);
+			}
+			ViewportClient = nullptr;
+			GameInstance = nullptr;
 			TeardownWithController();
 		}
 	};
