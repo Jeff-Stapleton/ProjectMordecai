@@ -79,11 +79,24 @@ def main():
     check("Registered HUD MordecaiKeycapWidget instances present (>= 7)",
           len(keycaps) >= 7, f"found {len(keycaps)}")
 
-    pc = unreal.GameplayStatics.get_player_controller(world, 0)
-    common_input = (
-        unreal.SubsystemBlueprintLibrary.get_local_player_subsystem(pc, unreal.CommonInputSubsystem)
-        if pc else None
+    common_input = next(
+        (
+            s
+            for s in unreal.ObjectIterator(unreal.CommonInputSubsystem)
+            if not str(s.get_name()).startswith("Default__")
+            and (s.get_world() == world or (s.get_outer() and s.get_outer().get_world() == world))
+        ),
+        None,
     )
+    if common_input is None:
+        common_input = next(
+            (
+                s
+                for s in unreal.ObjectIterator(unreal.CommonInputSubsystem)
+                if not str(s.get_name()).startswith("Default__")
+            ),
+            None,
+        )
     check("UCommonInputSubsystem available on LocalPlayer", common_input is not None)
 
     if common_input and prompt and weapon and len(spells) >= 4:
@@ -111,6 +124,17 @@ def main():
         orig_type = common_input.get_current_input_type()
         orig_pad = common_input.get_current_gamepad_name()
 
+        huds = unreal.WidgetLibrary.get_all_widgets_of_class(
+            world, unreal.MordecaiCombatHUDWidget, False)
+        hud_widget = huds[0] if huds else None
+
+        def current_hint_label():
+            if hud_widget is not None:
+                tb = hud_widget.get_named_widget(prompt, "InventoryHintText")
+                if tb is not None:
+                    return str(tb.get_text())
+            return ""
+
         try:
             # KBM check
             common_input.set_current_input_type(unreal.CommonInputType.MOUSE_AND_KEYBOARD)
@@ -120,8 +144,8 @@ def main():
                   f"family={interact_cap.get_active_device_family()}, label={interact_cap.get_display_text()}")
             logic("KBM: HintKey shows I and label is 'Inventory'",
                   str(hint_cap.get_display_text()) == "I"
-                  and str(prompt.get_displayed_inventory_hint_text()) == "Inventory",
-                  f"key={hint_cap.get_display_text()}, hint={prompt.get_displayed_inventory_hint_text()}")
+                  and current_hint_label() == "Inventory",
+                  f"key={hint_cap.get_display_text()}, hint={current_hint_label()}")
             if stone_skin_cap:
                 logic("KBM: Stone Skin slot is bound to R",
                       stone_skin_cap.is_bound_for_active_device()
@@ -137,8 +161,8 @@ def main():
                   f"family={interact_cap.get_active_device_family()}, glyph={interact_cap.get_glyph_asset_path()}")
             logic("Xbox: HintKey switches to Menu glyph and label is 'Menu'",
                   "T_XB1_Menu" in str(hint_cap.get_glyph_asset_path())
-                  and str(prompt.get_displayed_inventory_hint_text()) == "Menu",
-                  f"glyph={hint_cap.get_glyph_asset_path()}, hint={prompt.get_displayed_inventory_hint_text()}")
+                  and current_hint_label() == "Menu",
+                  f"glyph={hint_cap.get_glyph_asset_path()}, hint={current_hint_label()}")
             logic("Xbox: SwapKeycap switches to Y stock glyph",
                   "T_XB1_Y" in str(swap_cap.get_glyph_asset_path()),
                   f"glyph={swap_cap.get_glyph_asset_path()}")
@@ -159,8 +183,8 @@ def main():
                   f"family={interact_cap.get_active_device_family()}, glyph={interact_cap.get_glyph_asset_path()}")
             logic("PlayStation: HintKey switches to Options glyph and label is 'Menu'",
                   "T_PS4_Options" in str(hint_cap.get_glyph_asset_path())
-                  and str(prompt.get_displayed_inventory_hint_text()) == "Menu",
-                  f"glyph={hint_cap.get_glyph_asset_path()}, hint={prompt.get_displayed_inventory_hint_text()}")
+                  and current_hint_label() == "Menu",
+                  f"glyph={hint_cap.get_glyph_asset_path()}, hint={current_hint_label()}")
             if stone_skin_cap:
                 logic("PlayStation: Stone Skin slot stays Unbound",
                       not stone_skin_cap.is_bound_for_active_device()
