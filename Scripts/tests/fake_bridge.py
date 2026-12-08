@@ -739,6 +739,7 @@ class FakeWorld:
         self.spell_points = 10.0
         self.weapon_index = 0
         self.kills = 0
+        self.device_switching = False
         self.input_type = "MouseAndKeyboard"
         self.gamepad_name = "XSX"
         self.cursor = None
@@ -925,7 +926,7 @@ class FakeWorld:
                 keys.pop(key, None)
             else:
                 keys[key] = float(value)
-                if key.startswith("Gamepad_"):
+                if self.device_switching and key.startswith("Gamepad_"):
                     self.input_type = "Gamepad"
 
     def release_conn(self, conn_id):
@@ -949,24 +950,27 @@ class FakeWorld:
     def _on_key_pressed(self, key):
         if not self.ready:
             return  # the loading screen eats every input event
-        if key.startswith("Gamepad_"):
-            self.input_type = "Gamepad"
-        else:
-            self.input_type = "MouseAndKeyboard"
+        if self.device_switching:
+            if key.startswith("Gamepad_"):
+                self.input_type = "Gamepad"
+            else:
+                self.input_type = "MouseAndKeyboard"
         if self.menu_open:
             # CommonUI Menu input mode: no game key reaches Enhanced Input.
-            if key in ("Escape", "Gamepad_FaceButton_Right", "Gamepad_Special_Right") and self.escape_closes_menu:
+            if key == "Escape" and self.escape_closes_menu:
+                self.close_menu()
+            elif self.device_switching and key in ("Gamepad_FaceButton_Right", "Gamepad_Special_Right") and self.escape_closes_menu:
                 self.close_menu()
             elif key == "I" and self.i_closes_menu:
                 self.close_menu()
             return
         if key == "I":
             self.open_menu("inventory")
-        elif key in ("Escape", "Gamepad_Special_Right"):
+        elif key == "Escape" or (self.device_switching and key == "Gamepad_Special_Right"):
             self.open_menu(self.last_tab or "character")
         elif self.is_dead:
             return
-        elif key in ("F", "Gamepad_FaceButton_Left"):
+        elif key == "F" or (self.device_switching and key == "Gamepad_FaceButton_Left"):
             if self.lose_pawn_on_f:
                 self.pawn_lost = True  # fault: the pawn is gone the frame F goes down
                 self.vel = [0.0, 0.0]

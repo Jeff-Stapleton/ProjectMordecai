@@ -33,12 +33,14 @@ class TestUs104Playtests(unittest.TestCase):
 
     def test_arena_device_keycaps_passes_on_fake_bridge(self):
         world = fb.FakeWorld(map=kit.DEFAULT_MAP, experience=kit.DEFAULT_EXPERIENCE)
+        world.device_switching = True
         code = self._run_script(us104.Us104DeviceKeycapsRun, world)
         self.assertEqual(code, kit.EXIT_PASS)
 
     def test_frontend_device_keycaps_passes_on_fake_bridge(self):
         world = fb.FakeWorld(map="/Game/System/FrontEnd/Maps/L_LyraFrontEnd",
                              experience=kit.FRONTEND_EXPERIENCE)
+        world.device_switching = True
         code = self._run_script(us104_fe.Us104FrontendKeycapsRun, world)
         self.assertEqual(code, kit.EXIT_PASS)
 
