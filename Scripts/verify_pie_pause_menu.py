@@ -176,8 +176,8 @@ def _run():
                     "TabFocusRing",
                     "PrevTabKey",
                     "NextTabKey",
+                    "ContentPlateOverlay",
                     "TabContentBorder",
-                    "TabContentHost",
                     "FooterBar",
                     "FooterBackKey",
                     "FooterCloseKey",
@@ -279,16 +279,34 @@ def _run():
                         "inventory: LedgerEmptyTag exists",
                         named_widget(inventory, "LedgerEmptyTag") is not None,
                     )
-                    logic(
-                        "inventory: empty list placeholder",
-                        named_text(inventory, "ListPlaceholder") == "Inventory is empty.",
-                        f"Got '{named_text(inventory, 'ListPlaceholder')}'",
-                    )
-                    logic(
-                        "inventory: empty ledger placeholder",
-                        named_text(inventory, "LedgerPlaceholder") == "No resources stored.",
-                        f"Got '{named_text(inventory, 'LedgerPlaceholder')}'",
-                    )
+                    # Earlier PIE smoke tests in the same session may already have picked up items.
+                    if inventory.get_visible_row_count() == 0:
+                        logic(
+                            "inventory: empty list placeholder",
+                            named_text(inventory, "ListPlaceholder") == "Inventory is empty.",
+                            f"Got '{named_text(inventory, 'ListPlaceholder')}'",
+                        )
+                    else:
+                        prev_filter = inventory.get_filter()
+                        inventory.set_filter(unreal.MordecaiInventoryFilter.ARMOR)
+                        filtered_text = named_text(inventory, "ListPlaceholder")
+                        logic(
+                            "inventory: filtered-empty placeholder reads 'No items match this filter.'",
+                            filtered_text == "No items match this filter.",
+                            f"Got '{filtered_text}'",
+                        )
+                        inventory.set_filter(prev_filter)
+                    if len(inventory.get_ledger_rows()) == 0:
+                        logic(
+                            "inventory: empty ledger placeholder",
+                            named_text(inventory, "LedgerPlaceholder") == "No resources stored.",
+                            f"Got '{named_text(inventory, 'LedgerPlaceholder')}'",
+                        )
+                    else:
+                        logic(
+                            "inventory: LedgerPlaceholder widget exists (ledger populated)",
+                            named_widget(inventory, "LedgerPlaceholder") is not None,
+                        )
 
                 settings = tab_content("settings", "MordecaiPauseMenuPlaceholderWidget")
                 if settings:
