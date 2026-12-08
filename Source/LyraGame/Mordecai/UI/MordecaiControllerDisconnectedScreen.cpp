@@ -3,6 +3,7 @@
 #include "Mordecai/UI/MordecaiControllerDisconnectedScreen.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonInputSubsystem.h"
+#include "CommonLocalPlayer.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -460,7 +461,11 @@ UPrimaryGameLayout* UMordecaiControllerDisconnectSubsystem::ResolveLayout() cons
 	{
 		return Override;
 	}
-	return UPrimaryGameLayout::GetPrimaryGameLayout(GetLocalPlayer());
+	if (UCommonLocalPlayer* CommonLP = Cast<UCommonLocalPlayer>(GetLocalPlayer()))
+	{
+		return UPrimaryGameLayout::GetPrimaryGameLayout(CommonLP);
+	}
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE
