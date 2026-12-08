@@ -138,7 +138,7 @@ def _run():
                     world, unreal.MordecaiCombatHUDWidget, False)
                 hud_accessor = huds[0] if huds else None
 
-                def named_text(content, widget_name):
+                def named_widget(content, widget_name):
                     widget = None
                     errors = []
                     if hud_accessor:
@@ -158,7 +158,49 @@ def _run():
                             False,
                             "; ".join(errors),
                         )
+                    return widget
+
+                def named_text(content, widget_name):
+                    widget = named_widget(content, widget_name)
                     return str(widget.get_text()) if widget else None
+
+                # --- US-108: Tin Tally pause shell geometry/bindings & theme service ---
+                for shell_widget in (
+                    "BackgroundDim",
+                    "TitlePlate",
+                    "TitleText",
+                    "NameplateStringLeft",
+                    "NameplateStringRight",
+                    "TabBarRow",
+                    "TabBar",
+                    "TabFocusRing",
+                    "PrevTabKey",
+                    "NextTabKey",
+                    "TabContentBorder",
+                    "TabContentHost",
+                    "FooterBar",
+                    "FooterBackKey",
+                    "FooterCloseKey",
+                    "FooterTabsPrevKey",
+                    "FooterTabsNextKey",
+                    "SpikePanel",
+                    "SpikeList",
+                ):
+                    logic(
+                        f"pause shell: {shell_widget} exists",
+                        named_widget(menu, shell_widget) is not None,
+                    )
+                logic(
+                    "pause shell: TitleText reads 'Paused'",
+                    named_text(menu, "TitleText") == "Paused",
+                    f"Got '{named_text(menu, 'TitleText')}'",
+                )
+
+                # Combat HUD remains underneath the pause veil (US-108 AC-108.1 / D13)
+                logic(
+                    "pause shell: combat HUD remains alive under the veil",
+                    hud_accessor is not None,
+                )
 
                 def tab_content(tab_id, class_name):
                     menu.set_active_tab(tab_id)
@@ -218,6 +260,68 @@ def _run():
                           named_text(feats, "FeatSummaryText")
                           == "Feats: 0 unlocked — 0 Common, 0 Rare, 0 Legendary",
                           f"Got '{named_text(feats, 'FeatSummaryText')}'")
+
+                inventory = tab_content("inventory", "MordecaiInventoryWidget")
+                if inventory:
+                    filter_bar = named_widget(inventory, "FilterBar")
+                    logic("inventory: FilterBar exists", filter_bar is not None)
+                    if filter_bar is not None:
+                        logic(
+                            "inventory: FilterBar holds all 8 category filters",
+                            filter_bar.get_children_count() == 8,
+                            f"Got {filter_bar.get_children_count()}",
+                        )
+                    logic(
+                        "inventory: ListEmptyTag exists",
+                        named_widget(inventory, "ListEmptyTag") is not None,
+                    )
+                    logic(
+                        "inventory: LedgerEmptyTag exists",
+                        named_widget(inventory, "LedgerEmptyTag") is not None,
+                    )
+                    logic(
+                        "inventory: empty list placeholder",
+                        named_text(inventory, "ListPlaceholder") == "Inventory is empty.",
+                        f"Got '{named_text(inventory, 'ListPlaceholder')}'",
+                    )
+                    logic(
+                        "inventory: empty ledger placeholder",
+                        named_text(inventory, "LedgerPlaceholder") == "No resources stored.",
+                        f"Got '{named_text(inventory, 'LedgerPlaceholder')}'",
+                    )
+
+                settings = tab_content("settings", "MordecaiPauseMenuPlaceholderWidget")
+                if settings:
+                    logic(
+                        "settings: EmptyStateTag exists",
+                        named_widget(settings, "EmptyStateTag") is not None,
+                    )
+                    logic(
+                        "settings: placeholder reads 'Coming Soon'",
+                        named_text(settings, "PlaceholderText") == "Coming Soon",
+                        f"Got '{named_text(settings, 'PlaceholderText')}'",
+                    )
+
+                # Live theme switch while the pause shell is open (US-108 AC-108.5)
+                theme_sub = (
+                    unreal.MordecaiUIThemeSubsystem.resolve_for_widget(menu)
+                    if hasattr(unreal, "MordecaiUIThemeSubsystem")
+                    else None
+                )
+                logic("pause shell: local theme subsystem resolves", theme_sub is not None)
+                if theme_sub is not None:
+                    prev_theme = theme_sub.get_active_theme()
+                    theme_sub.set_active_theme(unreal.MordecaiUITheme.HIGH_CONTRAST)
+                    logic(
+                        "pause shell: switches live to HighContrast",
+                        str(theme_sub.get_active_theme_id()) == "HighContrast",
+                        f"Got '{theme_sub.get_active_theme_id()}'",
+                    )
+                    theme_sub.set_active_theme(prev_theme)
+                    logic(
+                        "pause shell: restores previous theme",
+                        theme_sub.get_active_theme() == prev_theme,
+                    )
 
                 start = str(menu.get_active_tab_id()).lower()
                 if start in TAB_ORDER:
