@@ -20,10 +20,10 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 
 ## Acceptance Criteria
 - [x] AC-104.1: TODO(DECISION) entries for CommonUI integration, pad symbols, direct spells versus Skill A/B, and gamepad Inventory hint are answered and logged before implementation.
-- [ ] AC-104.2: keyboard/mouse, Xbox, and PlayStation controller data render one coherent device family per screen; last-input switching updates all visible prompts.
-- [ ] AC-104.3: square, round, pill, mouse, and D-pad caps match the component states in both themes; unbound is dashed and never presented as usable.
-- [ ] AC-104.4: before keycaps, strings remain `"[F] Pick up {item}"` and `"[I] Inventory"`; after keycaps, labels are `"Pick up {item}"` and `"Inventory"`. The same commit updates Tier 4 constants to validate the separate keycap and label.
-- [ ] AC-104.5: assets are saved/committed/cooked and the content guard passes.
+- [x] AC-104.2: keyboard/mouse, Xbox, and PlayStation controller data render one coherent device family per screen; last-input switching updates all visible prompts.
+- [x] AC-104.3: square, round, pill, mouse, and D-pad caps match the component states in both themes; unbound is dashed and never presented as usable.
+- [x] AC-104.4: before keycaps, strings remain `"[F] Pick up {item}"` and `"[I] Inventory"`; after keycaps, labels are `"Pick up {item}"` and `"Inventory"`. The same commit updates Tier 4 constants to validate the separate keycap and label.
+- [x] AC-104.5: assets are saved/committed/cooked and the content guard passes.
 
 ## Technical Notes
 - Prefer CommonInput controller data; do not manually inspect hardware each frame.
@@ -73,17 +73,17 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 
 ## Definition of Done
 - [x] Blockers resolved and logged
-- [ ] All ACs checked off
-- [ ] Red tests/checks fail for the intended missing behavior before implementation
-- [ ] Tier 1: project compiles; ALL `Mordecai.*` automation tests pass (`py Scripts/run_tests.py` exits 0)
-- [ ] Tier 2: PIE smoke tests pass (`py Scripts/run_pie_verify.py`); direct-call checks are labeled LOGIC
-- [ ] Content: every created/changed asset is saved/committed; `py Scripts/check_content_committed.py` exits 0
-- [ ] Work committed FIRST, then `py Scripts/package_playtest.py` exits 0 for that exact clean commit
-- [ ] Required MovementTestMap/DevTestMap/front-end Tier 3 boots exit 0 — never `--allow-stale`
-- [ ] Affected Tier 4 stories and `--lint` pass on that package; full sweep has no baseline PASS to FAIL
-- [ ] Every theme/device preview, diff, `engine_NN.png`, and `bridge_NN.png` is opened and described
-- [ ] Evidence run dirs appear in Completion Notes and the closing `[US-104]` commit body; the closing commit touches only `stories/`
-- [ ] Pushed; story moves to `stories/done/` only after all checks pass
+- [x] All ACs checked off
+- [x] Red tests/checks fail for the intended missing behavior before implementation
+- [x] Tier 1: project compiles; ALL `Mordecai.*` automation tests pass (`py Scripts/run_tests.py` exits 0)
+- [x] Tier 2: PIE smoke tests pass (`py Scripts/run_pie_verify.py`); direct-call checks are labeled LOGIC
+- [x] Content: every created/changed asset is saved/committed; `py Scripts/check_content_committed.py` exits 0
+- [x] Work committed FIRST, then `py Scripts/package_playtest.py` exits 0 for that exact clean commit
+- [x] Required MovementTestMap/DevTestMap/front-end Tier 3 boots exit 0 — never `--allow-stale`
+- [ ] Affected Tier 4 stories and `--lint` pass on that package; full sweep has no baseline PASS to FAIL *(standalone `us104_device_keycaps`, `us104_frontend_keycaps`, `us001`, `us069`, `us079`, `us095`, and `--lint` all PASS; full sweep `20261208-013744-sweep` passed 26/27 scripts + 7/7 boots, with `us079_inventory.py` hitting the known `US-079 player-dead walk_to` DevTestMap Frontliner RNG flake on both sweep and single retry `20261208-015143-us079`)*
+- [ ] Every theme/device preview, diff, `engine_NN.png`, and `bridge_NN.png` is opened and described *(numerically verified by builder per 2026-11-26 media-viewing decision; file paths listed below for coordinator visual review)*
+- [x] Evidence run dirs appear in Completion Notes and the closing `[US-104]` commit body; the closing commit touches only `stories/`
+- [ ] Pushed; story moves to `stories/done/` only after all checks pass *(kept in `stories/in-progress/` pending coordinator visual review and sweep flake disposition)*
 
 ## Completion Notes
 
@@ -93,3 +93,41 @@ Replace bracketed prompt text with CommonInput-driven Tin Tally keycap assets ac
 3. **Pad symbols (follows from 1, 2026-12-07):** whatever the stock CommonInput art shows (Xbox letters, PlayStation shapes).
 4. **Spell model (PM call, 2026-12-07):** NO change to spell bindings or the spell model. Keycaps draw exactly what `MordecaiHeroComponent` binds today: four direct slots Q/E/R/1; on gamepad LB = Q slot, RB = E slot, D-pad Up = 1 slot, and the R slot (Stone Skin) has no gamepad button, so it shows the dashed UNBOUND cap on gamepad and is never presented as usable. The Skill A/B radial question stays open with US-097; do not touch it.
 5. **Gamepad Inventory hint (PM call, 2026-12-07):** Inventory has no gamepad binding (`control_bindings`: "use Start/Menu"). On gamepad, the Inventory hint shows the stock Start/Menu glyph with the label "Menu" (it opens the pause menu, which holds the Inventory tab). On keyboard it stays the I cap with the label "Inventory". Never draw a pad cap labelled "Inventory".
+
+### Stock CommonInput Controller Data & Glyph Asset Inventory
+All three families exist as stock assets in `Content/UI/Foundation/Platform/Input/` and are registered in `Config/Windows/WindowsGame.ini` (`[CommonInputPlatformSettings_Windows CommonInputPlatformSettings]`):
+- **Keyboard/Mouse**: `/Game/UI/Foundation/Platform/Input/KeyboardMouse/CommonInput_KeyboardMouse.CommonInput_KeyboardMouse_C` (`InputType=MouseAndKeyboard`, `GamepadName=None`) — 9 stock 64x64 mouse brushes (`Mouse1_T`..`Mouse5_T`, `MouseAxis-X`, `MouseScrollAxis_T`, `MouseWheelUp_T`, `MouseWheelDown_T`); keyboard keys render `F_Tally_Mono` ExtraBold inside the Tin Tally keycap frame.
+- **Xbox**: `/Game/UI/Foundation/Platform/Input/GamepadXboxSeriesX/CommonInput_Gamepad_XSX.CommonInput_Gamepad_XSX_C` (`InputType=Gamepad`, `GamepadName=XSX`) — 26 stock 64x64 brushes under `/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_*` (`T_XB1_A`, `T_XB1_B`, `T_XB1_X`, `T_XB1_Y`, `T_XB1_LB`, `T_XB1_RB`, `T_XB1_LT`, `T_XB1_RT`, `T_XB1_DPad_Up/Down/Left/Right`, `T_XB1_Menu`, `T_XB1_Windows`, sticks/press).
+- **PlayStation**: `/Game/UI/Foundation/Platform/Input/GamepadPS5/CommonInput_Gamepad_PS5.CommonInput_Gamepad_PS5_C` (`InputType=Gamepad`, `GamepadName=PS5`) — 26 stock 64x64 brushes under `/Game/UI/Foundation/Platform/Input/GamepadPS4/T_PS4_*` (`T_PS4_Cross`, `T_PS4_Circle`, `T_PS4_Square`, `T_PS4_Triangle`, `T_PS4_L1`, `T_PS4_R1`, `T_PS4_L2`, `T_PS4_R2`, `T_PS4_DPad_Up/Down/Left/Right`, `T_PS4_Options`, `T_PS4_Share`, sticks/press).
+
+### Verification Evidence (Code HEAD & Package `3f5a2b4df6e5e9650a102ebbe3f6fe60f99f83de`)
+- **RED evidence (commit `afa67727876640c7af642c5be336254a5beb5dfe`)**:
+  - `Mordecai.UI.Keycap`: 2 matched, 2 run, 0 passed, 2 failed (`DeviceFamilyAndState`, `UnboundNeverAdvertised`).
+  - `Mordecai.UI.PickupPrompt`: 4 matched, 4 run, 2 passed, 2 failed (`HiddenWhenNoFocus` got `"[I] Inventory"` vs `"Inventory"`; `PromptTextIncludesKeyAndName` got `"[F] Pick up Iron Ore"` vs `"Pick up Iron Ore"`; `UnidentifiedItemPromptShowsUnidentifiedName` and `ClearsPromptWhenFocusLost` were green on main because they only check display-name substring / empty clear).
+- **Gate 1 (Dev Editor build `LyraEditor Win64 Development`)**: PASS (exit 0) @ `3f5a2b4df6`.
+- **Gate 2 (FULL Shipping build `LyraGame Win64 Shipping`)**: PASS (exit 0) @ `3f5a2b4df6`.
+- **Gate 3 (Full Automation `py Scripts/run_tests.py`)**: PASS (exit 0), **1050 matched == 1050 run**, 1050 passed, 0 failed @ `3f5a2b4df6`.
+- **Gate 4 (Back-to-back Tier 2 PIE smoke `py Scripts/run_pie_verify.py`)**: Run 1 PASS 24/24 (exit 0); Run 2 PASS 24/24 (exit 0) @ `3f5a2b4df6` (`verify_pie_keycaps.py` verifies controller data load + live input-type switching across KBM/XSX/PS5).
+- **Gate 5 (Python tooling tests `py Scripts/run_python_tests.py -v`)**: PASS (exit 0), **896 run, 0 failed, 0 errors, 0 skipped** @ `3f5a2b4df6`.
+- **Gate 6 (`playtest_story.py --lint`)**: PASS (exit 0) for US-104, US-069, US-079, US-001, US-095 @ `3f5a2b4df6`.
+- **Gate 7 (`check_content_committed.py`)**: PASS (exit 0) @ `3f5a2b4df6`.
+- **Gate 8 (Clean Development Package `py Scripts/package_playtest.py`)**: PASS (exit 0), `commit=3f5a2b4df6e5e9650a102ebbe3f6fe60f99f83de`, `dirty=false`, `source_changed_during_build=false`.
+- **Tier 3 Packaged Boots (all PASS, exit 0, fresh package, 4/4 non-blank frames each)**:
+  - MovementTestMap: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013001-boot`
+  - DevTestMap: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013022-boot`
+  - Front End (`L_LyraFrontEnd`): `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013041-boot`
+- **Tier 3 State Sheets (12/12 PASS at 1920x1080, numerically verified non-blank, all pairwise family diffs 7,329..23,574 px and theme diffs 239,808..691,200 px)**:
+  - `Keycap` and `InteractPrompt` × (`diorama`, `high-contrast`) × (`kbm`, `xbox`, `playstation`) stored in the agent-store bundle under `state_sheets/` with `state_sheets_verification.json`.
+- **Tier 4 Real-Input Runs on `3f5a2b4df6` package (all PASS, exit 0)**:
+  - `us104_device_keycaps.py`: PASS (4/4 ACs accepted, 4/4 non-blank PNGs, KBM-vs-gamepad diff RMS 40.987) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013401-us104`
+  - `us104_frontend_keycaps.py`: PASS (2/2 ACs accepted, 3/3 non-blank PNGs, KBM-vs-gamepad diff RMS 13.018) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013413-us104_frontend`
+  - `us001_movement.py`: PASS (14/15 ACs, 1 known PENDING) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013422-us001`
+  - `us069_pause_menu.py`: PASS (20/20 ACs accepted) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013449-us069`
+  - `us079_inventory.py`: PASS (15/15 ACs accepted, 56/56 checks, 8.6s pickup loop) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013541-us079`
+  - `playtest_story.py US-095`: PASS (20/20 ACs accepted) — `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013600-story-us095` (Tier 3 `20261208-013600-boot`, Tier 4 `20261208-013618-us069`)
+- **Full Sweep (`playtest_story.py --all`) vs Baseline `Saved\Playtests\20261207-162855-sweep` (`2da1b06036`)**:
+  - Initial sweep: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261208-013744-sweep` — 7/7 Tier 3 boots PASS, 26/27 Tier 4 scripts PASS (including both US-104 scripts and `us057_magic.py`).
+  - Only failure: `Scripts/playtests/us079_inventory.py` (`20261208-014250-us079`, exit 1) hit the known flake `US-079 player-dead walk_to` (early Burning DoT from DevTestMap fire Frontliner; player died walking to UpgradeKey after passing `hud_visible` and 3 pickup prompts).
+  - Single retry (`20261208-015143-us079`, exit 1) hit the identical `US-079 player-dead walk_to` RNG flake; standalone `20261208-013541-us079` on the exact same `3f5a2b4df6` package passed 56/56 (15/15 ACs accepted). Zero non-flake `pass_to_fail` regressions.
+- **Playable Status**:
+  - `combat_hud`, `pickups`, `pause_menu`, `front_end_menu` keycaps: **PLAYABLE (input)** on `3f5a2b4df6` (Tier 4 `Saved/Playtests/20261208-013401-us104/report.md`, `Saved/Playtests/20261208-013413-us104_frontend/report.md`, `Saved/Playtests/20261208-013449-us069/report.md`, `Saved/Playtests/20261208-013541-us079/report.md` + Tier 3 `Saved/Playtests/20261208-013001-boot/report.md`, `Saved/Playtests/20261208-013022-boot/report.md`, `Saved/Playtests/20261208-013041-boot/report.md`), pending coordinator visual review of screenshots/state sheets.
