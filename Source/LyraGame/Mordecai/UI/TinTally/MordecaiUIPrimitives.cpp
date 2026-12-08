@@ -234,6 +234,17 @@ FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Keycap(
 	return Spec;
 }
 
+FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Keycap(
+	const FMordecaiUIThemeColors& Colors,
+	EMordecaiKeycapShape Shape,
+	EMordecaiKeycapState State,
+	EMordecaiUITheme Theme)
+{
+	(void)State;
+	(void)Theme;
+	return Keycap(Colors, Shape);
+}
+
 FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Focus(
 	const FMordecaiUIThemeColors& Colors,
 	float PieceRadius,
