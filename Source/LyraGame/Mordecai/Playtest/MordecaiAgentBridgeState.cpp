@@ -84,6 +84,7 @@
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
+#include "UI/Frontend/LyraFrontendStateComponent.h"
 
 // ---------------------------------------------------------------------------
 // Context and viewport transform
@@ -745,6 +746,11 @@ namespace MordecaiAgentBridge::State
 				const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
 				Entry->SetStringField(TEXT("class"), Widget->GetClass()->GetName());
 				Entry->SetStringField(TEXT("name"), Widget->GetName());
+				const FString OwnerName = GetWidgetOwnerName(Widget);
+				if (!OwnerName.IsEmpty())
+				{
+					Entry->SetStringField(TEXT("owner"), OwnerName);
+				}
 				Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));
 				TArray<TSharedPtr<FJsonValue>> Texts;
 				TArray<TSharedPtr<FJsonValue>> Buttons;
@@ -1025,6 +1031,7 @@ namespace MordecaiAgentBridge::State
 			Ready.Map = UWorld::RemovePIEPrefix(Context.World->GetOutermost()->GetName());
 			Ready.bPaused = Context.World->IsPaused();
 			const AGameStateBase* GameState = Context.World->GetGameState();
+			Ready.bIsFrontEnd = GameState && GameState->FindComponentByClass<ULyraFrontendStateComponent>() != nullptr;
 			const ULyraExperienceManagerComponent* Experience = GameState ? GameState->FindComponentByClass<ULyraExperienceManagerComponent>() : nullptr;
 			if (Experience && Experience->IsExperienceLoaded())
 			{
@@ -1409,6 +1416,22 @@ namespace MordecaiAgentBridge::State
 			Slate = Slate->GetParentWidget();
 		}
 		return false;
+	}
+
+	FString GetWidgetOwnerName(const UWidget* Widget)
+	{
+		if (!Widget)
+		{
+			return FString();
+		}
+		if (const UWidgetTree* OwnerTree = Cast<UWidgetTree>(Widget->GetOuter()))
+		{
+			if (const UUserWidget* OwnerWidget = Cast<UUserWidget>(OwnerTree->GetOuter()))
+			{
+				return OwnerWidget->GetName();
+			}
+		}
+		return FString();
 	}
 
 	TSharedRef<FJsonObject> MakeHeldInputEntry(const FMordecaiAgentBridgeHeldInput& Held)
