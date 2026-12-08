@@ -974,10 +974,11 @@ class FakeWorld:
                 elif key in ("Escape", "Gamepad_FaceButton_Right"):
                     self.frontend_dialog_open = False
                 return
-            if key in ("Escape", "Gamepad_FaceButton_Right"):
+            if key == "Gamepad_FaceButton_Bottom":
                 self.frontend_dialog_open = True
                 self.frontend_dialog_focus = 1
                 return
+            return
         if self.menu_open:
             # CommonUI Menu input mode: no game key reaches Enhanced Input.
             if key == "Escape" and self.escape_closes_menu:

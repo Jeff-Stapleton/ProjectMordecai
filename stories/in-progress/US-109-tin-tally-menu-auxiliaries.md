@@ -61,10 +61,10 @@ Native fallback widgets consume the foundation and existing gameplay data.
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
 | 1 | `frontend_ready` | boot L_LyraFrontEnd -> experience==B_LyraFrontEnd_Experience, MouseAndKeyboard active | AC-109.2 |
-| 2 | `dialog_open_safe_default_kbm` | tap Escape -> MordecaiConfirmationDialog appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), and safe default focus | AC-109.2 |
-| 3 | `dialog_focus_nav_kbm` | tap Left -> focus moves to risky button (index 0); tap Right -> focus returns to safe button | AC-109.2 |
+| 2 | `dialog_open_safe_default` | navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> MordecaiConfirmationDialog ('Exit Game') appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), and safe default focus | AC-109.2 |
+| 3 | `dialog_focus_nav_kbm` | tap keyboard Left -> input_type switches to MouseAndKeyboard and focus moves to risky button (index 0); tap keyboard Right -> focus returns to safe button | AC-109.2 |
 | 4 | `dialog_back_cancels_kbm` | tap Escape -> MordecaiConfirmationDialog closes safely and front end remains running | AC-109.2 |
-| 5 | `dialog_open_gamepad` | tap Gamepad_FaceButton_Right (B) -> MordecaiConfirmationDialog opens in Gamepad mode with safe focus | AC-109.2 |
+| 5 | `dialog_open_gamepad` | reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> MordecaiConfirmationDialog opens in Gamepad mode with safe default focus | AC-109.2 |
 | 6 | `dialog_focus_and_back_gamepad` | tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely | AC-109.2 |
 
 <!-- Scripts/playtests/us109_inventory_cards.py -->

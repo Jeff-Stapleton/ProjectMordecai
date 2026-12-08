@@ -49,14 +49,16 @@ PLAN = (
         proves=("AC-109.2",),
     ),
     Step(
-        "dialog_open_safe_default_kbm",
-        "tap Escape -> MordecaiConfirmationDialog appears on UI.Layer.Modal with risky LEFT, "
-        "safe RIGHT (primary), and safe default focus",
+        "dialog_open_safe_default",
+        "navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> "
+        "MordecaiConfirmationDialog ('Exit Game') appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), "
+        "and safe default focus",
         proves=("AC-109.2",),
     ),
     Step(
         "dialog_focus_nav_kbm",
-        "tap Left -> focus moves to risky button (index 0); tap Right -> focus returns to safe button",
+        "tap keyboard Left -> input_type switches to MouseAndKeyboard and focus moves to risky button (index 0); "
+        "tap keyboard Right -> focus returns to safe button",
         proves=("AC-109.2",),
     ),
     Step(
@@ -66,7 +68,8 @@ PLAN = (
     ),
     Step(
         "dialog_open_gamepad",
-        "tap Gamepad_FaceButton_Right (B) -> MordecaiConfirmationDialog opens in Gamepad mode with safe focus",
+        "reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> "
+        "MordecaiConfirmationDialog opens in Gamepad mode with safe default focus",
         proves=("AC-109.2",),
     ),
     Step(
@@ -82,6 +85,14 @@ def _find_dialog(state):
         if isinstance(w, dict) and "mordecaiconfirmationdialog" in str(w.get("class") or "").lower():
             return w
     return None
+
+
+def _dialog_ready(state):
+    dlg_w = _find_dialog(state)
+    if not dlg_w:
+        return False
+    dlg = dlg_w.get("dialog") or {}
+    return len(dlg.get("buttons") or []) >= 2 and dlg.get("focused_index") is not None
 
 
 def _verify_dialog_layout(dlg_widget):
@@ -147,25 +158,31 @@ class Us109DialogsRun(kit.PlaytestRun):
         self.attempt("frontend_ready", check)
         self.shot("frontend_start")
 
+    def _trigger_quit_dialog(self):
+        b = self.bridge
+        for _ in range(4):
+            b.tap("Gamepad_DPad_Down", hold_s=TAP_S)
+        b.tap("Gamepad_FaceButton_Bottom", hold_s=TAP_S)
+
     def step_open_kbm(self):
         def check():
             b = self.bridge
-            b.tap("Escape", hold_s=TAP_S)
+            self._trigger_quit_dialog()
             try:
-                st = b.wait_for(lambda s: _find_dialog(s) is not None, timeout_s=TIMEOUT_S, sections=["widgets", "focus"])
+                st = b.wait_for(_dialog_ready, timeout_s=TIMEOUT_S, sections=["widgets", "focus"])
             except ab.BridgeError as e:
                 if e.code != "wait_for_timeout":
                     raise
-                return "FAIL", f"MordecaiConfirmationDialog did not appear within {TIMEOUT_S:g}s after Escape on front end", None
+                return "FAIL", f"MordecaiConfirmationDialog did not appear with focus within {TIMEOUT_S:g}s after activating Quit Game on front end", None
             dlg = _find_dialog(st)
-            self.dialog_snapshots["kbm_open"] = dlg
+            self.dialog_snapshots["first_open"] = dlg
             ok, detail = _verify_dialog_layout(dlg)
             if not ok:
                 return "FAIL", detail, None
             self.dialog_open_kbm = True
             return "PASS", detail, None
 
-        self.attempt("dialog_open_safe_default_kbm", check)
+        self.attempt("dialog_open_safe_default", check)
         self.shot("dialog_open_kbm", needs=self.dialog_open_kbm, needs_why="dialog did not open")
 
     def step_focus_kbm(self):
@@ -173,9 +190,10 @@ class Us109DialogsRun(kit.PlaytestRun):
             b = self.bridge
             b.tap("Left", hold_s=TAP_S)
             st_left = b.wait_for(
-                lambda s: ((_find_dialog(s) or {}).get("dialog") or {}).get("focused_index") == 0,
+                lambda s: ((_find_dialog(s) or {}).get("dialog") or {}).get("focused_index") == 0
+                and kit.section(s, "focus").get("input_type") == "MouseAndKeyboard",
                 timeout_s=3.0,
-                sections=["widgets"],
+                sections=["widgets", "focus"],
             )
             b.tap("Right", hold_s=TAP_S)
             st_right = b.wait_for(
@@ -186,7 +204,7 @@ class Us109DialogsRun(kit.PlaytestRun):
             )
             idx_l = ((_find_dialog(st_left) or {}).get("dialog") or {}).get("focused_index")
             idx_r = ((_find_dialog(st_right) or {}).get("dialog") or {}).get("focused_index")
-            return "PASS", f"keyboard Left->Right moved focus index {idx_l} -> {idx_r}", None
+            return "PASS", f"keyboard Left->Right (MouseAndKeyboard) moved focus index {idx_l} -> {idx_r}", None
 
         self.attempt("dialog_focus_nav_kbm", check, needs=self.dialog_open_kbm, needs_why="dialog did not open")
 
@@ -205,8 +223,8 @@ class Us109DialogsRun(kit.PlaytestRun):
     def step_open_gamepad(self):
         def check():
             b = self.bridge
-            b.tap("Gamepad_FaceButton_Right", hold_s=TAP_S)
-            st = b.wait_for(lambda s: _find_dialog(s) is not None, timeout_s=TIMEOUT_S, sections=["widgets", "focus"])
+            self._trigger_quit_dialog()
+            st = b.wait_for(_dialog_ready, timeout_s=TIMEOUT_S, sections=["widgets", "focus"])
             dlg = _find_dialog(st)
             self.dialog_snapshots["gamepad_open"] = dlg
             input_type = kit.section(st, "focus").get("input_type")

@@ -156,7 +156,9 @@ def capture_live_surfaces(out_dir, theme):
         )
         b.wait_until('focus.input_type=="MouseAndKeyboard"', timeout_s=8.0)
         b.wait(0.4)
-        b.tap("Escape", hold_s=0.1)
+        for _ in range(4):
+            b.tap("Gamepad_DPad_Down", hold_s=0.1)
+        b.tap("Gamepad_FaceButton_Bottom", hold_s=0.1)
         b.wait_for(
             lambda s: any(
                 "mordecaiconfirmationdialog" in str(w.get("class") or "").lower()
@@ -165,6 +167,7 @@ def capture_live_surfaces(out_dir, theme):
             timeout_s=5.0,
             sections=["widgets"],
         )
+        b.tap("Right", hold_s=0.1)  # switch hints cleanly back to KBM while keeping safe focus
         b.wait(0.3)
         fe_shot = os.path.join(live_dir, f"live_dialog_{theme}.png")
         b.screenshot(fe_shot)
@@ -226,16 +229,18 @@ def capture_live_surfaces(out_dir, theme):
             extra_args=extra_args,
         )
         b.wait_until("player.valid==true", timeout_s=10.0)
-        # Walk up to TestAttacker (around x=400, y=0 on CombatTestMap) and wait for death
-        st = b.state(["enemies"])
+        # Walk up to TestAttacker at (2100, 0) on CombatTestMap and wait for arena death
+        st = b.state(["actors"], radius=3000.0)
         attacker = next(
-            (e for e in (kit.section(st, "enemies").get("list") or [])
-             if isinstance(e, dict) and "attacker" in str(e.get("label") or "").lower()),
+            (a for a in (st.get("actors") or [])
+             if isinstance(a, dict) and "attacker" in str(a.get("label") or "").lower()),
             None,
         )
-        if attacker and isinstance(attacker.get("location"), list):
+        if attacker and isinstance(attacker.get("location"), list) and len(attacker["location"]) >= 2:
             ax, ay = float(attacker["location"][0]), float(attacker["location"][1])
-            b.walk_to(ax - 90.0, ay, tol=70.0, timeout_s=10.0)
+            b.walk_to(ax - 100.0, ay, tol=70.0, timeout_s=25.0)
+        else:
+            b.walk_to(2000.0, 0.0, tol=70.0, timeout_s=25.0)
         b.wait_until("player.is_dead==true", timeout_s=45.0)
         b.wait(0.4)
         death_shot = os.path.join(live_dir, f"live_death_{theme}.png")

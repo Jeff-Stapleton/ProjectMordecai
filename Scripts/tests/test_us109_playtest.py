@@ -54,7 +54,7 @@ class TestUs109Playtests(unittest.TestCase):
         world.simulate_frontend_dialog = True
         code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
         self.assertEqual(code, kit.EXIT_PASS)
-        self.assertEqual(self._check_status(report, "dialog_open_safe_default_kbm")[0], "PASS")
+        self.assertEqual(self._check_status(report, "dialog_open_safe_default")[0], "PASS")
         self.assertEqual(self._check_status(report, "dialog_focus_nav_kbm")[0], "PASS")
         self.assertEqual(self._check_status(report, "dialog_back_cancels_kbm")[0], "PASS")
         self.assertEqual(self._check_status(report, "dialog_open_gamepad")[0], "PASS")
@@ -71,7 +71,7 @@ class TestUs109Playtests(unittest.TestCase):
         world.simulate_frontend_dialog = False
         code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
         self.assertEqual(code, kit.EXIT_FAIL)
-        self.assertEqual(self._check_status(report, "dialog_open_safe_default_kbm")[0], "FAIL")
+        self.assertEqual(self._check_status(report, "dialog_open_safe_default")[0], "FAIL")
 
     def test_inventory_cards_passes_on_fake_bridge(self):
         world = fb.FakeWorld(
