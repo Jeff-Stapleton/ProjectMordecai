@@ -37,6 +37,7 @@ Each input response reports in `env` whether it did any of these (`focus_restore
 | `-AgentBridgePort=<n>` | `47777` | TCP port on `127.0.0.1`. The Python client picks a free port for every launch. |
 | `-AgentBridgeToken=<s>` | empty | Echoed by `ping` so the client can prove it reached the process it launched |
 | `-AgentBridgeShotDir=<dir>` | `<ProjectSavedDir>/Playtests/Bridge` | Default screenshot directory |
+| `-MordecaiUITheme=<theme>` | `Diorama` | Non-Shipping builds only (`#if !UE_BUILD_SHIPPING`). Overrides the initial Tin Tally UI theme on boot (`Diorama` or `HighContrast`; also accepts `high-contrast`). Used by both-theme capture scripts such as `Scripts/capture_us108_pause_shell.py`. |
 
 **Listener**
 - It binds `127.0.0.1` only, never `0.0.0.0` (no firewall prompt, no remote access).

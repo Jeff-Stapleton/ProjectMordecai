@@ -3,9 +3,12 @@
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -19,6 +22,9 @@
 #include "Mordecai/Items/MordecaiResourceLedger.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiTabButton.h"
+#include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
+#include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
+#include "Mordecai/UI/TinTally/MordecaiUITypography.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiInventoryWidget)
 
@@ -114,15 +120,39 @@ void UMordecaiInventoryWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	if (UMordecaiUIThemeSubsystem* ThemeSubsystem = UMordecaiUIThemeSubsystem::ResolveForWidget(this))
+	{
+		CurrentTheme = ThemeSubsystem->GetActiveTheme();
+		CurrentThemeColors = ThemeSubsystem->GetActiveColors();
+	}
+	else
+	{
+		CurrentTheme = EMordecaiUITheme::Diorama;
+		CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+	}
+
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		BuildDefaultLayout();
 	}
-	RefreshVisuals();
+	ApplyTheme(CurrentTheme, CurrentThemeColors);
+}
+
+void UMordecaiInventoryWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	MordecaiUIThemeBinding::Bind(
+		this,
+		BoundThemeSubsystem,
+		ThemeChangedHandle,
+		this,
+		&UMordecaiInventoryWidget::ApplyTheme);
 }
 
 void UMordecaiInventoryWidget::NativeDestruct()
 {
+	MordecaiUIThemeBinding::Unbind(BoundThemeSubsystem, ThemeChangedHandle);
 	Unbind();
 	Super::NativeDestruct();
 }
@@ -399,7 +429,7 @@ UMordecaiIdentificationService* UMordecaiInventoryWidget::ResolveIdentificationS
 }
 
 // ---------------------------------------------------------------------------
-// Programmatic fallback layout (US-079)
+// Programmatic fallback layout (US-079 / US-108 Tin Tally InventoryTab)
 // ---------------------------------------------------------------------------
 
 void UMordecaiInventoryWidget::BuildDefaultLayout()
@@ -407,19 +437,20 @@ void UMordecaiInventoryWidget::BuildDefaultLayout()
 	UHorizontalBox* Root = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Root"));
 	WidgetTree->RootWidget = Root;
 
-	// --- Left column: filter bar over the item list ---
+	// --- Left column: wrapped filter bar over the item list ---
 	UVerticalBox* ListColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ListColumn"));
 	if (UHorizontalBoxSlot* ListColumnSlot = Root->AddChildToHorizontalBox(ListColumn))
 	{
 		ListColumnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		ListColumnSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		ListColumnSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
 	}
 
-	FilterBar = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("FilterBar"));
-	FilterBar->SetInnerSlotPadding(FVector2D(0.f, 4.f));
+	UWrapBox* WrapFilterBar = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("FilterBar"));
+	WrapFilterBar->SetInnerSlotPadding(FVector2D(0.f, 4.f));
+	FilterBar = WrapFilterBar;
 	if (UVerticalBoxSlot* FilterSlot = ListColumn->AddChildToVerticalBox(FilterBar))
 	{
-		FilterSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		FilterSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 	}
 
 	ItemListBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ItemListBox"));
@@ -428,30 +459,120 @@ void UMordecaiInventoryWidget::BuildDefaultLayout()
 		ListSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 
+	// Single Tin Tally enamel-tag empty state (.tt-empty, AC-108.5)
+	ListEmptyTag = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ListEmptyTag"));
+	ListEmptyTag->SetPadding(FMargin(20.f, 10.f, 20.f, 10.f));
+	if (UVerticalBoxSlot* EmptyTagSlot = ListColumn->AddChildToVerticalBox(ListEmptyTag))
+	{
+		EmptyTagSlot->SetHorizontalAlignment(HAlign_Center);
+		EmptyTagSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+	}
+
 	ListPlaceholder = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ListPlaceholder"));
-	ListPlaceholder->SetColorAndOpacity(FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f, 1.f)));
-	ListColumn->AddChildToVerticalBox(ListPlaceholder);
+	ListPlaceholder->SetJustification(ETextJustify::Center);
+	MordecaiUITypography::Apply(ListPlaceholder, TEXT("ui_label"));
+	ListEmptyTag->SetContent(ListPlaceholder);
 
 	// --- Right column: auto-stored resource ledger ---
-	UVerticalBox* LedgerColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LedgerColumn"));
-	if (UHorizontalBoxSlot* LedgerColumnSlot = Root->AddChildToHorizontalBox(LedgerColumn))
+	LedgerPanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LedgerPanelBorder"));
+	LedgerPanelBorder->SetPadding(FMargin(14.f, 12.f, 14.f, 12.f));
+	if (UHorizontalBoxSlot* LedgerPanelSlot = Root->AddChildToHorizontalBox(LedgerPanelBorder))
 	{
-		LedgerColumnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		LedgerPanelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		LedgerPanelSlot->SetVerticalAlignment(VAlign_Fill);
 	}
+
+	UVerticalBox* LedgerColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LedgerColumn"));
+	LedgerPanelBorder->SetContent(LedgerColumn);
 
 	LedgerHeader = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LedgerHeader"));
 	LedgerHeader->SetText(LOCTEXT("LedgerHeader", "Stored Resources"));
+	MordecaiUITypography::Apply(LedgerHeader, TEXT("ui_title"));
 	if (UVerticalBoxSlot* HeaderSlot = LedgerColumn->AddChildToVerticalBox(LedgerHeader))
 	{
-		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 	}
 
 	LedgerBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("LedgerBox"));
 	LedgerColumn->AddChildToVerticalBox(LedgerBox);
 
+	LedgerEmptyTag = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LedgerEmptyTag"));
+	LedgerEmptyTag->SetPadding(FMargin(16.f, 8.f, 16.f, 8.f));
+	if (UVerticalBoxSlot* LedgerEmptySlot = LedgerColumn->AddChildToVerticalBox(LedgerEmptyTag))
+	{
+		LedgerEmptySlot->SetHorizontalAlignment(HAlign_Center);
+		LedgerEmptySlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	}
+
 	LedgerPlaceholder = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LedgerPlaceholder"));
-	LedgerPlaceholder->SetColorAndOpacity(FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f, 1.f)));
-	LedgerColumn->AddChildToVerticalBox(LedgerPlaceholder);
+	LedgerPlaceholder->SetJustification(ETextJustify::Center);
+	MordecaiUITypography::Apply(LedgerPlaceholder, TEXT("ui_label"));
+	LedgerEmptyTag->SetContent(LedgerPlaceholder);
+}
+
+void UMordecaiInventoryWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
+{
+	CurrentTheme = Theme;
+	CurrentThemeColors = Colors;
+
+	const float OutlineW = Theme == EMordecaiUITheme::HighContrast ? 4.f : 3.f;
+	auto ApplyEmptyTagStyle = [OutlineW, &Colors](UBorder* TagBorder)
+	{
+		if (!TagBorder)
+		{
+			return;
+		}
+		FSlateBrush TagBrush;
+		TagBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		TagBrush.TintColor = FSlateColor(FLinearColor::White);
+		TagBrush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(10.f), FSlateColor(Colors.Ink), OutlineW);
+		TagBorder->SetBrush(TagBrush);
+		TagBorder->SetBrushColor(Colors.Enamel);
+	};
+
+	ApplyEmptyTagStyle(ListEmptyTag);
+	ApplyEmptyTagStyle(LedgerEmptyTag);
+
+	if (LedgerPanelBorder)
+	{
+		FSlateBrush LedgerBrush;
+		LedgerBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		LedgerBrush.TintColor = FSlateColor(FLinearColor::White);
+		LedgerBrush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(10.f), FSlateColor(Colors.Lip), 2.f);
+		LedgerPanelBorder->SetBrush(LedgerBrush);
+		LedgerPanelBorder->SetBrushColor(Colors.PlateRaised);
+	}
+
+	if (LedgerHeader)
+	{
+		LedgerHeader->SetColorAndOpacity(FSlateColor(Colors.Text));
+	}
+
+	if (ListPlaceholder)
+	{
+		ListPlaceholder->SetColorAndOpacity(FSlateColor(Colors.Ink));
+	}
+
+	if (LedgerPlaceholder)
+	{
+		LedgerPlaceholder->SetColorAndOpacity(FSlateColor(Colors.Ink));
+	}
+
+	RefreshVisuals();
+}
+
+FLinearColor UMordecaiInventoryWidget::GetThemeRarityColor(EMordecaiItemRarity Rarity) const
+{
+	switch (Rarity)
+	{
+	case EMordecaiItemRarity::Common: return CurrentThemeColors.RarityCommon;
+	case EMordecaiItemRarity::Green:  return CurrentThemeColors.RarityGreen;
+	case EMordecaiItemRarity::Blue:   return CurrentThemeColors.RarityBlue;
+	case EMordecaiItemRarity::Purple: return CurrentThemeColors.RarityPurple;
+	case EMordecaiItemRarity::Red:    return CurrentThemeColors.RarityRed;
+	case EMordecaiItemRarity::Gold:   return CurrentThemeColors.RarityGold;
+	default:                          return CurrentThemeColors.RarityCommon;
+	}
 }
 
 void UMordecaiInventoryWidget::RefreshVisuals()
@@ -461,7 +582,9 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 		return; // Headless (NewObject) widgets carry no visual tree — caches are the API
 	}
 
-	// --- Filter bar: one button per filter, active one highlighted ---
+	const float OutlineW = CurrentTheme == EMordecaiUITheme::HighContrast ? 3.f : 2.f;
+
+	// --- Filter bar: one button per filter, active one highlighted in Tin Tally Enamel/Ink ---
 	if (FilterBar)
 	{
 		FilterBar->ClearChildren();
@@ -473,23 +596,44 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 			UMordecaiTabButton* Button = WidgetTree->ConstructWidget<UMordecaiTabButton>(UMordecaiTabButton::StaticClass());
 			Button->InitButton(FilterToName(Filter));
 			Button->OnClickedWithId.AddUniqueDynamic(this, &UMordecaiInventoryWidget::HandleFilterButtonClicked);
-			Button->SetBackgroundColor(bActive
-				? FLinearColor(0.25f, 0.35f, 0.55f, 1.f)
-				: FLinearColor(0.12f, 0.12f, 0.15f, 1.f));
+
+			FButtonStyle FilterStyle;
+			auto MakePill = [&](const FLinearColor& Tint, const FLinearColor& Outline) -> FSlateBrush
+			{
+				FSlateBrush Brush;
+				Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+				Brush.TintColor = FSlateColor(Tint);
+				Brush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(8.f), FSlateColor(Outline), OutlineW);
+				return Brush;
+			};
+			FilterStyle.Normal = MakePill(FLinearColor::White, CurrentThemeColors.Ink);
+			FilterStyle.Hovered = MakePill(FLinearColor(1.1f, 1.1f, 1.1f, 1.f), CurrentThemeColors.Focus);
+			FilterStyle.Pressed = MakePill(FLinearColor(0.92f, 0.92f, 0.92f, 1.f), CurrentThemeColors.Ink);
+			FilterStyle.NormalPadding = FMargin(14.f, 5.f, 14.f, 5.f);
+			FilterStyle.PressedPadding = FMargin(14.f, 6.f, 14.f, 4.f);
+			Button->SetStyle(FilterStyle);
+			Button->SetBackgroundColor(bActive ? CurrentThemeColors.Enamel : CurrentThemeColors.PlateRaised);
 
 			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			Label->SetText(FText::FromName(FilterToName(Filter)));
-			Label->SetColorAndOpacity(FSlateColor(bActive ? FLinearColor::White : FLinearColor(0.7f, 0.7f, 0.7f, 1.f)));
+			Label->SetColorAndOpacity(FSlateColor(bActive ? CurrentThemeColors.Ink : CurrentThemeColors.TextMuted));
 			Button->AddChild(Label);
 
-			if (UWrapBoxSlot* ButtonSlot = FilterBar->AddChildToWrapBox(Button))
+			if (UWrapBox* WrapBar = Cast<UWrapBox>(FilterBar.Get()))
 			{
-				ButtonSlot->SetPadding(FMargin(2.f, 0.f));
+				if (UWrapBoxSlot* ButtonSlot = WrapBar->AddChildToWrapBox(Button))
+				{
+					ButtonSlot->SetPadding(FMargin(2.f, 0.f));
+				}
+			}
+			else
+			{
+				FilterBar->AddChild(Button);
 			}
 		}
 	}
 
-	// --- Item list: name (rarity-colored), quantity, "?" badge + identify button ---
+	// --- Item list: name (theme rarity-colored), quantity, "?" badge + identify button ---
 	ItemListBox->ClearChildren();
 	for (const FMordecaiInventoryRowModel& Row : GetVisibleRows())
 	{
@@ -509,13 +653,16 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 			NameString = TEXT("? ") + NameString;
 		}
 
+		// Keep NameText as FirstTextChild(RowBox) and IdentifyButton as direct child (bridge contract).
 		UTextBlock* NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 		NameText->SetText(FText::FromString(NameString));
-		NameText->SetColorAndOpacity(FSlateColor(GetRarityColor(Row.Rarity)));
+		MordecaiUITypography::Apply(NameText, TEXT("ui_label"));
+		NameText->SetColorAndOpacity(FSlateColor(GetThemeRarityColor(Row.Rarity)));
 		if (UHorizontalBoxSlot* NameSlot = RowBox->AddChildToHorizontalBox(NameText))
 		{
 			NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 			NameSlot->SetVerticalAlignment(VAlign_Center);
+			NameSlot->SetPadding(FMargin(4.f, 6.f, 8.f, 6.f));
 		}
 
 		if (Row.bIsUnidentified)
@@ -524,13 +671,30 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 			IdentifyButton->InitButton(FName(*Row.InstanceId.ToString()));
 			IdentifyButton->OnClickedWithId.AddUniqueDynamic(this, &UMordecaiInventoryWidget::HandleIdentifyButtonClicked);
 
+			FButtonStyle IdentifyStyle;
+			FSlateBrush IdBrush;
+			IdBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			IdBrush.TintColor = FSlateColor(FLinearColor::White);
+			IdBrush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(8.f), FSlateColor(CurrentThemeColors.Ink), OutlineW);
+			IdentifyStyle.Normal = IdBrush;
+			IdentifyStyle.Hovered = IdBrush;
+			IdentifyStyle.Hovered.OutlineSettings.Color = FSlateColor(CurrentThemeColors.Focus);
+			IdentifyStyle.Pressed = IdBrush;
+			IdentifyStyle.NormalPadding = FMargin(12.f, 4.f, 12.f, 4.f);
+			IdentifyStyle.PressedPadding = FMargin(12.f, 5.f, 12.f, 3.f);
+			IdentifyButton->SetStyle(IdentifyStyle);
+			IdentifyButton->SetBackgroundColor(CurrentThemeColors.Enamel);
+
 			UTextBlock* IdentifyLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			IdentifyLabel->SetText(LOCTEXT("IdentifyButton", "Identify"));
+			MordecaiUITypography::Apply(IdentifyLabel, TEXT("ui_label"));
+			IdentifyLabel->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 			IdentifyButton->AddChild(IdentifyLabel);
 
 			if (UHorizontalBoxSlot* IdentifySlot = RowBox->AddChildToHorizontalBox(IdentifyButton))
 			{
-				IdentifySlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+				IdentifySlot->SetPadding(FMargin(8.f, 2.f, 0.f, 2.f));
+				IdentifySlot->SetVerticalAlignment(VAlign_Center);
 			}
 		}
 
@@ -540,11 +704,19 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 	if (ListPlaceholder)
 	{
 		const FText Placeholder = GetListPlaceholderText();
+		const ESlateVisibility EmptyVis = Placeholder.IsEmpty()
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::HitTestInvisible;
 		ListPlaceholder->SetText(Placeholder);
-		ListPlaceholder->SetVisibility(Placeholder.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		ListPlaceholder->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
+		ListPlaceholder->SetVisibility(EmptyVis);
+		if (ListEmptyTag)
+		{
+			ListEmptyTag->SetVisibility(EmptyVis);
+		}
 	}
 
-	// --- Ledger panel ---
+	// --- Ledger panel (direct UTextBlock children per bridge contract) ---
 	if (LedgerBox)
 	{
 		LedgerBox->ClearChildren();
@@ -553,15 +725,28 @@ void UMordecaiInventoryWidget::RefreshVisuals()
 			UTextBlock* EntryText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			EntryText->SetText(FText::Format(LOCTEXT("LedgerEntryFormat", "{0}  x{1}"),
 				LedgerRow.DisplayName, FText::AsNumber(LedgerRow.Count)));
-			LedgerBox->AddChildToVerticalBox(EntryText);
+			MordecaiUITypography::Apply(EntryText, TEXT("ui_label"));
+			EntryText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Text));
+			if (UVerticalBoxSlot* EntrySlot = LedgerBox->AddChildToVerticalBox(EntryText))
+			{
+				EntrySlot->SetPadding(FMargin(0.f, 2.f, 0.f, 4.f));
+			}
 		}
 	}
 
 	if (LedgerPlaceholder)
 	{
 		const FText Placeholder = GetLedgerPlaceholderText();
+		const ESlateVisibility EmptyVis = Placeholder.IsEmpty()
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::HitTestInvisible;
 		LedgerPlaceholder->SetText(Placeholder);
-		LedgerPlaceholder->SetVisibility(Placeholder.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		LedgerPlaceholder->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
+		LedgerPlaceholder->SetVisibility(EmptyVis);
+		if (LedgerEmptyTag)
+		{
+			LedgerEmptyTag->SetVisibility(EmptyVis);
+		}
 	}
 }
 

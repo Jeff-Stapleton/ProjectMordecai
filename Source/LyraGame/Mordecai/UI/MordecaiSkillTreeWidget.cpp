@@ -175,12 +175,18 @@ void UMordecaiSkillTreeWidget::BuildDefaultContent()
 		TEXT("SkillPointsText"),
 		LOCTEXT("SkillPointsInitial", "Skill Points: 0"),
 		TEXT("num_m"));
+	SkillPointsText->SetJustification(ETextJustify::Right);
 	USizeBox* SkillPointsBox = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("SkillPointsBox"));
-	SkillPointsBox->SetWidthOverride(SkillPointsWidth);
-	SkillPointsBox->SetContent(SkillPointsText);
+	SkillPointsBox->SetMinDesiredWidth(SkillPointsWidth);
+	if (USizeBoxSlot* PointsTextSlot = Cast<USizeBoxSlot>(SkillPointsBox->AddChild(SkillPointsText)))
+	{
+		PointsTextSlot->SetHorizontalAlignment(HAlign_Right);
+		PointsTextSlot->SetVerticalAlignment(VAlign_Center);
+	}
 	if (UHorizontalBoxSlot* PointsSlot = Header->AddChildToHorizontalBox(SkillPointsBox))
 	{
+		PointsSlot->SetHorizontalAlignment(HAlign_Right);
 		PointsSlot->SetVerticalAlignment(VAlign_Center);
 	}
 

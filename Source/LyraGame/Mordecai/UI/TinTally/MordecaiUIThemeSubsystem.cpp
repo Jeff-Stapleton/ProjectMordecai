@@ -6,6 +6,8 @@
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "UObject/SoftObjectPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiUIThemeSubsystem)
@@ -26,6 +28,22 @@ void UMordecaiUIThemeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FSoftObjectPath(TEXT(
 			"/MordecaiCore/UI/TinTally/Themes/DA_UITheme_HighContrast.DA_UITheme_HighContrast")));
 	SetThemeAssets(DioramaPath.LoadSynchronous(), HighContrastPath.LoadSynchronous());
+
+#if !UE_BUILD_SHIPPING
+	FString LaunchTheme;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MordecaiUITheme="), LaunchTheme))
+	{
+		if (LaunchTheme.Equals(TEXT("HighContrast"), ESearchCase::IgnoreCase)
+			|| LaunchTheme.Equals(TEXT("high-contrast"), ESearchCase::IgnoreCase))
+		{
+			SetActiveTheme(EMordecaiUITheme::HighContrast);
+		}
+		else if (LaunchTheme.Equals(TEXT("Diorama"), ESearchCase::IgnoreCase))
+		{
+			SetActiveTheme(EMordecaiUITheme::Diorama);
+		}
+	}
+#endif
 }
 
 void UMordecaiUIThemeSubsystem::SetActiveTheme(EMordecaiUITheme NewTheme)

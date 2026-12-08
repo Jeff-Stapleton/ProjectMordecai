@@ -1,35 +1,47 @@
-// Project Mordecai — Pause Menu Widget (US-069)
+// Project Mordecai — Pause Menu Widget (US-069, US-108 Tin Tally Pause Shell)
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CommonInputTypeEnum.h"
 #include "UI/LyraActivatableWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuTypes.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 
 #include "MordecaiPauseMenuWidget.generated.h"
 
 class UBorder;
+class UCanvasPanel;
+class UCommonInputSubsystem;
 class UHorizontalBox;
+class UOverlay;
+class UScrollBox;
 class UTextBlock;
 class UUserWidget;
+class UMordecaiKeycapWidget;
 class UMordecaiPauseMenuSubsystem;
+class UMordecaiTabButton;
+class UMordecaiUIThemeSubsystem;
 struct FBindUIActionArgs;
 
 /**
  * UMordecaiPauseMenuWidget
  *
- * Tabbed pause menu using Lyra's CommonUI stack.
+ * Tabbed pause menu using Lyra's CommonUI stack on UI.Layer.Menu.
  * Activated by the subsystem, switches input to Menu mode,
  * and provides a tab registration API for content tabs.
  *
- * Real content registered so far: Character (US-066), Inventory (US-079).
- * Remaining tabs use placeholder widgets until their stories land.
+ * Real content registered: Character (US-066/US-093), Skills (US-067/US-093),
+ * Feats (US-068/US-093), Inventory (US-071/US-079). Settings stays exact
+ * "Coming Soon" (.tt-empty) pending US-113.
  *
- * Visuals (US-079): a programmatic fallback layout (title, tab bar,
- * content area) is built when no Blueprint tree exists, mirroring the
- * combat HUD pattern. The active tab's content widget class is
- * instantiated into the content area and — for known content types —
- * bound to the owning player's data sources.
+ * Tin Tally PauseShell (US-108): programmatic fallback tree renders the
+ * documented 1920x1080 boxes — full-screen veil over the real HUD on
+ * UI.Layer.Game (never hidden or redrawn), hanging enamel "Paused" nameplate
+ * with light strings, 56 px folder TabBar with enamel selected tab and
+ * open-bottom focus ring, 1000x584 plate with 948x540 content box at
+ * (486, 298), device-aware US-104 keycap footer hint bar, and optional empty
+ * spike shell (ticket history belongs to US-114).
  *
  * CommonUI pools this widget (US-094, issue #28): a reopen reuses the same
  * instance without NativeOnInitialized, after the close released its Slate
@@ -40,11 +52,7 @@ struct FBindUIActionArgs;
  * Menu input mode blocks every key without a CommonUI UI action binding
  * (US-095, issues #23 and #32). NativeOnInitialized registers LB / RB tab
  * switching and press-arm / release-close bindings for I, Escape, Start and
- * gamepad B. Those bindings are registered before CommonUI's default back
- * handler is added in NativeConstruct, so a held B is consumed through its
- * release instead of closing on its press and leaking repeats into Dodge.
- * CommonUI keeps the bindings across pooled reopens. A close key opened outside
- * the menu does not close it on that opening press's release.
+ * gamepad B before CommonUI's default back handler is added in NativeConstruct.
  */
 UCLASS()
 class LYRAGAME_API UMordecaiPauseMenuWidget : public ULyraActivatableWidget
@@ -56,7 +64,7 @@ public:
 
 	/**
 	 * Populate default tabs and register the real content widgets
-	 * (character sheet, inventory). Called from NativeOnInitialized;
+	 * (character sheet, skills, feats, inventory). Called from NativeOnInitialized;
 	 * public so headless tests can drive it on a NewObject'd widget.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|PauseMenu")
@@ -111,10 +119,22 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(
+		const FPaintArgs& Args,
+		const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override;
+	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
-	// --- Programmatic fallback layout (US-079) ---
+	// --- Programmatic fallback layout bindings (US-079 / US-108) ---
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
@@ -124,6 +144,27 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> TabContentBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> TitlePlate;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiKeycapWidget> PrevTabKey;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiKeycapWidget> NextTabKey;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> FooterBar;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCanvasPanel> SpikePanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> SpikeList;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> SpikeBase;
 
 private:
 	UFUNCTION()
@@ -149,8 +190,24 @@ private:
 
 	void InitDefaultTabs();
 	void EnsureDefaultLayout();
+	bool DoesTabBarMatchModel() const;
 	void RebuildTabBar();
+	void RefreshTabBarStyles();
 	void RebuildContentArea();
+
+	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+	void BindCommonInput();
+	void UnbindCommonInput();
+	void HandleInputMethodChanged(ECommonInputType NewInputType);
+	void RefreshDevicePromptVisibility(ECommonInputType InputType);
+	void ApplyTabFocusRingStyle();
+	void HandleTabButtonFocusReceived(FName TabId);
+	void HandleTabButtonFocusLost(FName TabId);
+	UMordecaiTabButton* FindTabButton(FName TabId) const;
+	UMordecaiTabButton* ResolveFocusedTabButton() const;
+	UMordecaiTabButton* ResolveFocusRingTargetButton() const;
+	void MoveFocusToTab(FName TabId);
+	bool SyncTabChromeGeometry() const;
 
 	/** Wire known content widget types to the owning player's data sources. */
 	void BindTabContent(UUserWidget* ContentWidget);
@@ -162,6 +219,114 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> CurrentContentWidget;
+
+	// --- Tin Tally shell widgets (owned by programmatic fallback layout) ---
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> BackgroundDim;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> NameplateStringLeft;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> NameplateStringRight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TitlePlatePrint;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TitlePlateOutline;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TitlePlateFoot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TitlePlateFace;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> GrommetInkBorders;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> GrommetRingBorders;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> GrommetHoleBorders;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> ContentPlateChrome;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> TabChromeLayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SelectedTabJoinBridge;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> TabFocusRing;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TabFocusRingKeyline;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TabFocusRingStroke;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> FooterPlateChrome;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiKeycapWidget> FooterBackKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> FooterBackLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> FooterDivider;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> FooterCloseGroup;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiKeycapWidget> FooterCloseKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> FooterCloseLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> FooterTabsGroup;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiKeycapWidget> FooterTabsPrevKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> FooterTabsSlash;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiKeycapWidget> FooterTabsNextKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> FooterTabsLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> SpikeHeadPlate;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SpikeKickerText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SpikeSubText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SpikeRod;
+
+	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+	FDelegateHandle ThemeChangedHandle;
+	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;
+
+	FDelegateHandle InputMethodChangedHandle;
+	TWeakObjectPtr<UCommonInputSubsystem> BoundCommonInputSubsystem;
+	ECommonInputType CurrentInputType = ECommonInputType::MouseAndKeyboard;
+	FName FocusedTabId = NAME_None;
 
 	/** An I press reached this open menu; its release closes it. Reset on every activation and deactivation. */
 	bool bInventoryCloseArmed = false;

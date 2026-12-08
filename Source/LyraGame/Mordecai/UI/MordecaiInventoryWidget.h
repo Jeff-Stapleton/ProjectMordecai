@@ -5,14 +5,18 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/Weapons/MordecaiWeaponTypes.h"
 
 #include "MordecaiInventoryWidget.generated.h"
 
+class UBorder;
 class UMordecaiIdentificationService;
 class UMordecaiInventoryComponent;
 class UMordecaiPauseMenuWidget;
 class UMordecaiResourceLedger;
+class UMordecaiUIThemeSubsystem;
+class UPanelWidget;
 class UScrollBox;
 class UTextBlock;
 class UTexture2D;
@@ -268,12 +272,13 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
-	// --- Programmatic fallback layout (US-079) — BP polish can override ---
+	// --- Programmatic fallback layout (US-079 / US-108) — BP polish can override ---
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWrapBox> FilterBar;
+	TObjectPtr<UPanelWidget> FilterBar;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UScrollBox> ItemListBox;
@@ -318,6 +323,9 @@ private:
 	/** Override if set, else GameInstance subsystem lookup. May return null. */
 	UMordecaiIdentificationService* ResolveIdentificationService() const;
 
+	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+	FLinearColor GetThemeRarityColor(EMordecaiItemRarity Rarity) const;
+
 	TWeakObjectPtr<UMordecaiInventoryComponent> BoundInventory;
 	TWeakObjectPtr<UMordecaiResourceLedger> BoundLedger;
 	TWeakObjectPtr<UMordecaiIdentificationService> ServiceOverride;
@@ -326,4 +334,18 @@ private:
 
 	TArray<FMordecaiInventoryRowModel> CachedRows;
 	TArray<FMordecaiInventoryLedgerRow> CachedLedgerRows;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ListEmptyTag;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LedgerEmptyTag;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LedgerPanelBorder;
+
+	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+	FDelegateHandle ThemeChangedHandle;
+	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;
 };

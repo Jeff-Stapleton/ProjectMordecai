@@ -256,6 +256,12 @@ private:
 	TArray<TObjectPtr<UBorder>> DynamicRowPanels;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> DynamicEmptyTags;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> DynamicEmptyTagTexts;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextBlock>> CommonTierTexts;
 
 	UPROPERTY(Transient)
