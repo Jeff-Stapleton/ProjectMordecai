@@ -228,7 +228,7 @@ def capture_theme(out_dir, theme):
         "-ResX=1920",
         "-ResY=1080",
         "-WINDOWED",
-        f"-ExecCmds={ab.pb.quote_value('r.SetRes 1920x1080f')}",
+        f"-ExecCmds={ab.pb.quote_value('r.SetRes 1920x1080w')}",
         f"-MordecaiUITheme={theme}",
     ]
 
