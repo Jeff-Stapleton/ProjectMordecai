@@ -84,7 +84,7 @@ Use it wherever the UI names an input: interact prompts, button hints, the menu 
     - US-097 `TODO(DECISION)`: Q and E are on LB and RB today, but the bindings doc says RB = Skill A.
     - Stone Skin has no gamepad button. AC-057.5's LB + RB is not mapped.
     - The gamepad stick key names are invalid today (US-097), so L-stick sprint does not work on a pad yet.
-- **Names to keep**: the pickup prompt keeps `PromptText` and `InventoryHintText`. Until device glyphs ship, their strings stay "[F] Pick up {0}" and "[I] Inventory" (see Tag).
+- **Names to keep**: the pickup prompt keeps `PromptText` and `InventoryHintText`. With device-aware keycaps shipped (2026-12-07 decisions, US-104), `PromptText` is `"Pick up {0}"` alongside a separate `InteractKey` keycap, and `InventoryHintText` is `"Inventory"` alongside the `I` keycap on keyboard/mouse or `"Menu"` alongside the stock Start/Menu glyph on gamepad (never a pad cap labelled `"Inventory"`).
 - **Tokens**: `enamel`, `enamel-shade`, `ink`, `ink-muted`, `plate`, `lip`, `text-disabled`, `text-muted`, `radius-key`, `radius-pill`.
 
 ## Copy
@@ -97,6 +97,6 @@ Use it wherever the UI names an input: interact prompts, button hints, the menu 
 - Do put the keycap before its label, every time.
 - Do draw mouse buttons and the D-pad. Never spell them ("LMB", "D-pad Up") on a cap.
 - Do show `--none` for an action with no binding on this device, and hide hints that have no key (the gamepad has no Inventory key).
-- Don't colour face buttons (no green A, red B), and don't draw PlayStation shapes or any platform logo.
+- Don't draw custom keycap glyph art or platform logos; use the stock CommonInput input-glyph art for keyboard/mouse, Xbox (letters), and PlayStation (shapes) wrapped inside the Tin Tally keycap frame (2026-12-07 decisions).
 - Don't shrink the letter below 20 px; the 32 px cap is the smallest. Don't scale a 40 px cap down to 32: use `--sm`.
 - Don't put a keycap straight on the world: it sits on a tag, a plate or a chip.

@@ -45,11 +45,15 @@
 #include "Mordecai/MordecaiPlayerState.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeProtocol.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
+#include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
+#include "Mordecai/UI/MordecaiSpellCooldownWidget.h"
 #include "Mordecai/UI/MordecaiTabButton.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
+#include "UI/Frontend/LyraFrontendStateComponent.h"
 
 namespace MordecaiAgentBridgeStateTestHelpers
 {
@@ -1057,18 +1061,32 @@ bool FMordecai_Playtest_AgentBridge_State_PromptReadsRenderedTextBlocks::RunTest
 	TSharedRef<FJsonObject> Section = MordecaiAgentBridge::State::GatherPromptWidget(Prompt);
 	TestTrue("valid", Section->GetBoolField(TEXT("valid")));
 	TestEqualSensitive("nothing focused -> empty prompt text", StringAt(Section, TEXT("text")), FString());
-	TestEqualSensitive("hint text from its text block", StringAt(Section, TEXT("hint_text")), FString(TEXT("[I] Inventory")));
+	TestEqualSensitive("hint text from its text block", StringAt(Section, TEXT("hint_text")), FString(TEXT("Inventory")));
+	const TSharedPtr<FJsonObject>* HintKeycapObj = nullptr;
+	TestTrue("hint_keycap object exposed", Section->TryGetObjectField(TEXT("hint_keycap"), HintKeycapObj) && HintKeycapObj && HintKeycapObj->IsValid());
+	if (HintKeycapObj && HintKeycapObj->IsValid())
+	{
+		TestEqualSensitive("hint_keycap key on KBM", StringAt((*HintKeycapObj).ToSharedRef(), TEXT("key")), FString(TEXT("I")));
+		TestEqualSensitive("hint_keycap label on KBM", StringAt((*HintKeycapObj).ToSharedRef(), TEXT("label")), FString(TEXT("I")));
+	}
 
 	Interaction->RegisterPickup(Pickup);
 	Section = MordecaiAgentBridge::State::GatherPromptWidget(Prompt);
-	TestEqualSensitive("focused -> rendered prompt", StringAt(Section, TEXT("text")), FString(TEXT("[F] Pick up Iron Ore")));
+	TestEqualSensitive("focused -> rendered prompt", StringAt(Section, TEXT("text")), FString(TEXT("Pick up Iron Ore")));
+	const TSharedPtr<FJsonObject>* InteractKeycapObj = nullptr;
+	TestTrue("interact_keycap object exposed", Section->TryGetObjectField(TEXT("interact_keycap"), InteractKeycapObj) && InteractKeycapObj && InteractKeycapObj->IsValid());
+	if (InteractKeycapObj && InteractKeycapObj->IsValid())
+	{
+		TestEqualSensitive("interact_keycap key on KBM", StringAt((*InteractKeycapObj).ToSharedRef(), TEXT("key")), FString(TEXT("F")));
+		TestEqualSensitive("interact_keycap label on KBM", StringAt((*InteractKeycapObj).ToSharedRef(), TEXT("label")), FString(TEXT("F")));
+	}
 	// Headless there is no SWindow, so nothing is on screen; the real visibility is proven at Tier 4
 	TestFalse("not on screen without a window", Section->GetBoolField(TEXT("visible")));
 	TestFalse("hint not on screen without a window", Section->GetBoolField(TEXT("hint_visible")));
 
 	// The text comes from the PromptText block, not from the widget's model
 	Prompt->WidgetTree->FindWidget<UTextBlock>(TEXT("PromptText"))->SetText(FText::FromString(TEXT("drawn text")));
-	TestEqual("the model still says the prompt", Prompt->GetPromptText().ToString(), FString(TEXT("[F] Pick up Iron Ore")));
+	TestEqual("the model still says the prompt", Prompt->GetPromptText().ToString(), FString(TEXT("Pick up Iron Ore")));
 	TestEqualSensitive("state reports what the text block draws", StringAt(MordecaiAgentBridge::State::GatherPromptWidget(Prompt), TEXT("text")), FString(TEXT("drawn text")));
 
 	TestFalse("no widget -> invalid", MordecaiAgentBridge::State::GatherPromptWidget(nullptr)->GetBoolField(TEXT("valid")));
@@ -1301,6 +1319,124 @@ bool FMordecai_Playtest_AgentBridge_State_PlayerDamagePopsReflectComponent::RunT
 		TestEqual("second pop amount", Number(Second, TEXT("amount")), 8.0);
 		TestTrue("second pop is healing", Second->GetBoolField(TEXT("is_healing")));
 		TestFalse("second pop is not critical", Second->GetBoolField(TEXT("is_critical")));
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_FrontEndReadiness,
+	"Mordecai.Playtest.AgentBridge.State.FrontEndReadiness",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_FrontEndReadiness::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	// Readiness must rely on bIsFrontEnd (ULyraFrontendStateComponent), not an experience-name substring.
+	{
+		FMordecaiAgentBridgeReadiness Ready;
+		Ready.bExperienceLoaded = true;
+		Ready.bLoadingScreen = false;
+		Ready.bHasPawn = false;
+		Ready.bIsFrontEnd = false;
+		Ready.Experience = TEXT("B_LyraFrontEnd_Experience");
+		TestFalse("experience name substring alone does not make readiness true without pawn or frontend component",
+			Ready.IsReady());
+	}
+	{
+		FMordecaiAgentBridgeReadiness Ready;
+		Ready.bExperienceLoaded = true;
+		Ready.bLoadingScreen = false;
+		Ready.bHasPawn = false;
+		Ready.bIsFrontEnd = true;
+		Ready.Experience = TEXT("B_CustomMenu_Experience");
+		TestTrue("front-end readiness is true without pawn when experience is loaded and loading screen is gone",
+			Ready.IsReady());
+	}
+	{
+		FMordecaiAgentBridgeReadiness Ready;
+		Ready.bExperienceLoaded = true;
+		Ready.bLoadingScreen = true;
+		Ready.bHasPawn = false;
+		Ready.bIsFrontEnd = true;
+		TestFalse("loading screen blocks front-end readiness", Ready.IsReady());
+	}
+	{
+		FMordecaiAgentBridgeReadiness Ready;
+		Ready.bExperienceLoaded = false;
+		Ready.bLoadingScreen = false;
+		Ready.bHasPawn = false;
+		Ready.bIsFrontEnd = true;
+		TestFalse("unloaded experience blocks front-end readiness", Ready.IsReady());
+	}
+	{
+		FMordecaiAgentBridgeReadiness Ready;
+		Ready.bExperienceLoaded = true;
+		Ready.bLoadingScreen = false;
+		Ready.bHasPawn = true;
+		Ready.bIsFrontEnd = false;
+		TestTrue("gameplay readiness with pawn still succeeds", Ready.IsReady());
+	}
+
+	// Verify GetReadiness detects ULyraFrontendStateComponent on GameState.
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with game state", Env.Setup(/*bWithGameState*/ true)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	FMordecaiAgentBridgeStateContext Context;
+	Context.World = Env.World;
+	Context.PlayerController = Env.PC;
+	TestFalse("plain GameState has bIsFrontEnd=false",
+		MordecaiAgentBridge::State::GetReadiness(Context).bIsFrontEnd);
+
+	AGameStateBase* GameState = Env.World->GetGameState();
+	UClass* FrontendCompClass = LoadClass<ULyraFrontendStateComponent>(
+		nullptr, TEXT("/Game/UI/B_LyraFrontendStateComponent.B_LyraFrontendStateComponent_C"));
+	if (TestNotNull("GameState present", GameState) && TestNotNull("B_LyraFrontendStateComponent class loaded", FrontendCompClass))
+	{
+		ULyraFrontendStateComponent* FrontendComp = NewObject<ULyraFrontendStateComponent>(GameState, FrontendCompClass);
+		GameState->AddOwnedComponent(FrontendComp);
+		TestTrue("GameState with ULyraFrontendStateComponent sets bIsFrontEnd=true",
+			MordecaiAgentBridge::State::GetReadiness(Context).bIsFrontEnd);
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_KeycapWidgetOwnerName,
+	"Mordecai.Playtest.AgentBridge.State.KeycapWidgetOwnerName",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_KeycapWidgetOwnerName::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with local player", Env.Setup(/*bWithGameState*/ false)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	UMordecaiCombatHUDWidget* HUD = Env.MakeUserWidget<UMordecaiCombatHUDWidget>();
+	if (TestNotNull("HUD created", HUD) && TestNotNull("HUD WidgetTree", HUD->WidgetTree.Get()))
+	{
+		UMordecaiSpellCooldownWidget* SlotC = HUD->WidgetTree->FindWidget<UMordecaiSpellCooldownWidget>(TEXT("SpellCooldownC"));
+		UMordecaiKeycapWidget* CapC = SlotC ? SlotC->GetSlotKeycap() : nullptr;
+		if (TestNotNull("SpellCooldownC found", SlotC) && TestNotNull("SpellCooldownC owns SlotKeycap", CapC))
+		{
+			TestEqualSensitive("slot keycap keeps its own widget name",
+				CapC->GetName(), FString(TEXT("SlotKeycap")));
+			TestEqualSensitive("embedded keycap reports owning SpellCooldownC widget",
+				MordecaiAgentBridge::State::GetWidgetOwnerName(CapC), FString(TEXT("SpellCooldownC")));
+			TestEqualSensitive("top-level HUD has no owning widget",
+				MordecaiAgentBridge::State::GetWidgetOwnerName(HUD), FString());
+		}
 	}
 
 	Env.Teardown();

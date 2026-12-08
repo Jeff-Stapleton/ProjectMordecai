@@ -25,6 +25,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -1605,21 +1606,173 @@ namespace
 		}
 	}
 
+	EMordecaiKeycapDeviceFamily ParseGalleryDeviceFamily(const FString& State)
+	{
+		if (State.Equals(TEXT("xbox"), ESearchCase::IgnoreCase))
+		{
+			return EMordecaiKeycapDeviceFamily::Xbox;
+		}
+		if (State.Equals(TEXT("playstation"), ESearchCase::IgnoreCase))
+		{
+			return EMordecaiKeycapDeviceFamily::PlayStation;
+		}
+		return EMordecaiKeycapDeviceFamily::KeyboardMouse;
+	}
+
+	const TCHAR* GalleryDeviceTitle(EMordecaiKeycapDeviceFamily Family)
+	{
+		switch (Family)
+		{
+		case EMordecaiKeycapDeviceFamily::Xbox:
+			return TEXT("XBOX GAMEPAD (STOCK COMMONINPUT XSX)");
+		case EMordecaiKeycapDeviceFamily::PlayStation:
+			return TEXT("PLAYSTATION GAMEPAD (STOCK COMMONINPUT PS5)");
+		case EMordecaiKeycapDeviceFamily::KeyboardMouse:
+		default:
+			return TEXT("KEYBOARD & MOUSE (STOCK COMMONINPUT KBM)");
+		}
+	}
+
+	void BuildKeycapDeviceFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme,
+		EMordecaiKeycapDeviceFamily Family)
+	{
+		AddText(Tree, Canvas,
+			FString::Printf(TEXT("KEYCAP · %s"), GalleryDeviceTitle(Family)),
+			TEXT("kicker"), Colors.TextMuted, 24.f, 22.f, 912.f, 28.f);
+
+		AddPrimitive(Tree, Canvas,
+			FMordecaiUIPrimitiveBuilder::Plate(Colors, EMordecaiUIPrintDepth::HUD, Theme),
+			TEXT("KeycapDeviceCardTop"), 24.f, 58.f, 912.f, 304.f);
+		AddText(Tree, Canvas, TEXT("ACTIONS & SHAPES (INTERACT · SPELLS Q/E/R/1 · SWAP · PAUSE · MOUSE · DPAD)"),
+			TEXT("kicker"), Colors.TextMuted, 44.f, 74.f, 872.f, 24.f);
+
+		struct FActionRowEntry
+		{
+			EMordecaiKeycapAction Action;
+			const TCHAR* Label;
+			float Width;
+		};
+		const FActionRowEntry Actions[] = {
+			{ EMordecaiKeycapAction::Interact, TEXT("Interact"), 48.f },
+			{ EMordecaiKeycapAction::Spell1, TEXT("Spell Q"), 48.f },
+			{ EMordecaiKeycapAction::Spell2, TEXT("Spell E"), 48.f },
+			{ EMordecaiKeycapAction::Spell3, TEXT("Stone Skin"), 48.f },
+			{ EMordecaiKeycapAction::Spell4, TEXT("Spell 1"), 48.f },
+			{ EMordecaiKeycapAction::WeaponSwapNext, TEXT("Swap"), 64.f },
+			{ EMordecaiKeycapAction::Pause, TEXT("Pause"), 64.f },
+			{ EMordecaiKeycapAction::LightAttack, TEXT("Attack"), 48.f },
+			{ EMordecaiKeycapAction::HeavyAttack, TEXT("Heavy"), 48.f },
+		};
+		float CursorX = 44.f;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Actions); ++Index)
+		{
+			UMordecaiKeycapWidget* Cap = EmbedShippedWidget<UMordecaiKeycapWidget>(
+				Owner, Tree, Canvas,
+				FName(*FString::Printf(TEXT("GalleryKeycapAction_%d"), Index)),
+				FVector2D(CursorX, 118.f), FVector2D(Actions[Index].Width, 44.f));
+			Cap->SetAction(Actions[Index].Action);
+			Cap->SetPreviewDeviceFamily(Family);
+			Cap->ApplyExplicitTheme(Theme, Colors);
+			AddText(Tree, Canvas, Actions[Index].Label, TEXT("ui_label"), Colors.TextMuted,
+				CursorX - 10.f, 170.f, Actions[Index].Width + 20.f, 24.f, ETextJustify::Center);
+			CursorX += Actions[Index].Width + 46.f;
+		}
+
+		// Row 2: Mouse / Pill / Round / DPad / Inventory hint cap
+		struct FExtraCap
+		{
+			FKey KBM;
+			FKey Pad;
+			const TCHAR* Caption;
+			float Width;
+		};
+		const FExtraCap Extras[] = {
+			{ EKeys::I, EKeys::Gamepad_Special_Right, TEXT("Hint (Inv/Menu)"), 56.f },
+			{ EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom, TEXT("Dodge/Space"), 84.f },
+			{ EKeys::LeftShift, EKeys::Gamepad_LeftThumbstick, TEXT("Sprint"), 74.f },
+			{ EKeys::MiddleMouseButton, EKeys::Gamepad_RightThumbstick, TEXT("MMB/RS"), 56.f },
+			{ EKeys::LeftAlt, EKeys::Gamepad_LeftTrigger, TEXT("Parry"), 74.f },
+			{ EKeys::Invalid, EKeys::Invalid, TEXT("Unbound"), 48.f },
+		};
+		CursorX = 44.f;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Extras); ++Index)
+		{
+			UMordecaiKeycapWidget* Cap = EmbedShippedWidget<UMordecaiKeycapWidget>(
+				Owner, Tree, Canvas,
+				FName(*FString::Printf(TEXT("GalleryKeycapExtra_%d"), Index)),
+				FVector2D(CursorX, 232.f), FVector2D(Extras[Index].Width, 44.f));
+			Cap->SetKeyBindings(Extras[Index].KBM, Extras[Index].Pad);
+			Cap->SetPreviewDeviceFamily(Family);
+			Cap->ApplyExplicitTheme(Theme, Colors);
+			AddText(Tree, Canvas, Extras[Index].Caption, TEXT("ui_label"), Colors.TextMuted,
+				CursorX - 12.f, 286.f, Extras[Index].Width + 24.f, 24.f, ETextJustify::Center);
+			CursorX += Extras[Index].Width + 68.f;
+		}
+
+		// Bottom card: Normal, Pressed, Disabled, Unbound states side by side
+		AddPrimitive(Tree, Canvas,
+			FMordecaiUIPrimitiveBuilder::Plate(Colors, EMordecaiUIPrintDepth::HUD, Theme),
+			TEXT("KeycapDeviceCardStates"), 24.f, 386.f, 912.f, 290.f);
+		AddText(Tree, Canvas, TEXT("STATES · NORMAL · PRESSED · DISABLED · UNBOUND (DASHED)"),
+			TEXT("kicker"), Colors.TextMuted, 44.f, 404.f, 872.f, 24.f);
+
+		struct FStateFixture
+		{
+			EMordecaiKeycapState State;
+			const TCHAR* Name;
+			bool bForceUnbound;
+		};
+		const FStateFixture States[] = {
+			{ EMordecaiKeycapState::Normal, TEXT("Normal"), false },
+			{ EMordecaiKeycapState::Pressed, TEXT("Pressed"), false },
+			{ EMordecaiKeycapState::Disabled, TEXT("Disabled"), false },
+			{ EMordecaiKeycapState::Unbound, TEXT("Unbound"), true },
+		};
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(States); ++Index)
+		{
+			const float X = 76.f + Index * 210.f;
+			UMordecaiKeycapWidget* Cap = EmbedShippedWidget<UMordecaiKeycapWidget>(
+				Owner, Tree, Canvas,
+				FName(*FString::Printf(TEXT("GalleryKeycapState_%d"), Index)),
+				FVector2D(X, 468.f), FVector2D(52.f, 52.f));
+			if (States[Index].bForceUnbound)
+			{
+				Cap->SetKeyBindings(EKeys::Invalid, EKeys::Invalid);
+			}
+			else
+			{
+				Cap->SetAction(EMordecaiKeycapAction::Interact);
+				Cap->SetVisualState(States[Index].State);
+			}
+			Cap->SetPreviewDeviceFamily(Family);
+			Cap->ApplyExplicitTheme(Theme, Colors);
+			AddText(Tree, Canvas, States[Index].Name, TEXT("ui_label"), Colors.Text,
+				X - 30.f, 538.f, 112.f, 28.f, ETextJustify::Center);
+		}
+	}
+
 	void BuildInteractPromptFixture(
 		UMordecaiTinTallyGalleryWidget* Owner,
 		UWidgetTree* Tree,
 		UCanvasPanel* Canvas,
 		const FMordecaiUIThemeColors& Colors,
-		EMordecaiUITheme Theme)
+		EMordecaiUITheme Theme,
+		EMordecaiKeycapDeviceFamily Family)
 	{
-		AddText(Tree, Canvas, TEXT("INTERACT PROMPT · TODAY'S SHIPPING STRINGS"),
+		AddText(Tree, Canvas,
+			FString::Printf(TEXT("INTERACT PROMPT · %s"), GalleryDeviceTitle(Family)),
 			TEXT("kicker"), Colors.TextMuted, 24.f, 22.f, 912.f, 28.f);
 		AddBox(Tree, Canvas, Colors.WorldBlockout, 24.f, 62.f, 912.f, 570.f, 10.f);
 		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine,
 			24.f, 62.f, 912.f, 570.f);
 		const TCHAR* Prompts[] = {
-			TEXT("[F] Pick up Unidentified Purple Amulet"),
-			TEXT("[F] Pick up Iron Ore"),
+			TEXT("Pick up Unidentified Purple Amulet"),
+			TEXT("Pick up Iron Ore"),
 			TEXT("")
 		};
 		for (int32 Row = 0; Row < 3; ++Row)
@@ -1630,6 +1783,7 @@ namespace
 					Owner, Tree, Canvas,
 					FName(*FString::Printf(TEXT("GalleryRealInteractPrompt_%d"), Row)),
 					FVector2D(115.f, Y), FVector2D(720.f, 60.f));
+			Prompt->SetGalleryPreviewDeviceFamily(Family);
 			Prompt->SetGalleryPreviewPrompt(FText::FromString(Prompts[Row]));
 		}
 	}
@@ -1890,7 +2044,9 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	}
 	else if (Component.Equals(TEXT("InteractPrompt"), ESearchCase::IgnoreCase))
 	{
-		BuildInteractPromptFixture(this, WidgetTree, Fixture, Colors, Theme);
+		const FString State = GalleryValue(TEXT("TinTallyGalleryState="), TEXT("sheet"));
+		BuildInteractPromptFixture(
+			this, WidgetTree, Fixture, Colors, Theme, ParseGalleryDeviceFamily(State));
 	}
 	else if (Component.Equals(TEXT("LoadoutPlate"), ESearchCase::IgnoreCase))
 	{
@@ -1910,7 +2066,16 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	}
 	else if (Component.Equals(TEXT("Keycap"), ESearchCase::IgnoreCase))
 	{
-		BuildKeycapFixture(WidgetTree, Fixture, Colors, Theme);
+		const FString State = GalleryValue(TEXT("TinTallyGalleryState="), TEXT("sheet"));
+		if (State.Equals(TEXT("sheet"), ESearchCase::IgnoreCase))
+		{
+			BuildKeycapFixture(WidgetTree, Fixture, Colors, Theme);
+		}
+		else
+		{
+			BuildKeycapDeviceFixture(
+				this, WidgetTree, Fixture, Colors, Theme, ParseGalleryDeviceFamily(State));
+		}
 	}
 	else if (Component.Equals(TEXT("Tally"), ESearchCase::IgnoreCase))
 	{
@@ -1988,9 +2153,15 @@ bool UMordecaiTinTallyGallerySubsystem::IsValidSelection(
 	const bool bKnownTheme =
 		Theme.Equals(TEXT("diorama"), ESearchCase::IgnoreCase)
 		|| Theme.Equals(TEXT("high-contrast"), ESearchCase::IgnoreCase);
+	const bool bDeviceFamilyState =
+		(Component.Equals(TEXT("Keycap"), ESearchCase::IgnoreCase)
+			|| Component.Equals(TEXT("InteractPrompt"), ESearchCase::IgnoreCase))
+		&& (State.Equals(TEXT("kbm"), ESearchCase::IgnoreCase)
+			|| State.Equals(TEXT("xbox"), ESearchCase::IgnoreCase)
+			|| State.Equals(TEXT("playstation"), ESearchCase::IgnoreCase));
 	return bKnownComponent
 		&& bKnownTheme
-		&& State.Equals(TEXT("sheet"), ESearchCase::IgnoreCase);
+		&& (State.Equals(TEXT("sheet"), ESearchCase::IgnoreCase) || bDeviceFamilyState);
 }
 
 void UMordecaiTinTallyGallerySubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -2095,7 +2266,8 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 			: TEXT("diorama");
 	}
 	Metadata->SetStringField(TEXT("theme"), ResolvedTheme);
-	Metadata->SetStringField(TEXT("state"), TEXT("sheet"));
+	Metadata->SetStringField(TEXT("state"),
+		GalleryValue(TEXT("TinTallyGalleryState="), TEXT("sheet")));
 	Metadata->SetStringField(TEXT("commit"),
 		GalleryValue(TEXT("TinTallyGalleryCommit="), TEXT("unknown")));
 	Metadata->SetStringField(TEXT("package_built_at"),

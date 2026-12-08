@@ -247,7 +247,9 @@ def _run():
         check("Pickup prompt widget lives in the HUD", prompt is not None)
         if prompt:
             hint = str(unreal.MordecaiPickupPromptWidget.get_inventory_hint_text())
-            check("Inventory assist hint is '[I] Inventory'", hint == "[I] Inventory", f"Got '{hint}'")
+            check("Inventory assist hint is 'Inventory'", hint == "Inventory", f"Got '{hint}'")
+            check("Pickup prompt exposes InteractKey and HintKey keycap widgets",
+                  prompt.get_interact_keycap() is not None and prompt.get_hint_keycap() is not None)
 
         # --- AC-079.6 / AC-079.12: press-to-pickup loop over all placed pickups ---
         check("6 test pickups placed in the map", len(pickups) == 6,
@@ -269,8 +271,8 @@ def _run():
 
             if prompt:
                 prompt_text = str(prompt.get_prompt_text())
-                logic(f"{label}: prompt shows '[F] Pick up {item_name}'",
-                      prompt.is_prompt_visible() and item_name in prompt_text and prompt_text.startswith("[F]"),
+                logic(f"{label}: prompt shows 'Pick up {item_name}'",
+                      prompt.is_prompt_visible() and item_name in prompt_text and prompt_text.startswith("Pick up "),
                       f"Got '{prompt_text}'")
 
             # F-press stand-in

@@ -140,7 +140,7 @@ bool FMordecai_UI_PickupPrompt_PromptTextIncludesKeyAndName::RunTest(const FStri
 	Env.Interaction->RegisterPickup(Pickup);
 
 	const FString Prompt = Widget->GetPromptText().ToString();
-	TestEqual("Prompt composes key + verb + item name", Prompt, FString(TEXT("[F] Pick up Iron Ore")));
+	TestEqual("Prompt composes verb + item name without bracketed key", Prompt, FString(TEXT("Pick up Iron Ore")));
 	TestTrue("Prompt visible", Widget->IsPromptVisible());
 
 	Env.Teardown();
@@ -206,8 +206,8 @@ bool FMordecai_UI_PickupPrompt_HiddenWhenNoFocus::RunTest(const FString& Paramet
 	UMordecaiPickupPromptWidget* Widget = MakeWidget();
 	TestFalse("Prompt hidden while unbound", Widget->IsPromptVisible());
 	TestTrue("Prompt text empty while unbound", Widget->GetPromptText().IsEmpty());
-	TestEqual("Inventory assist hint always present",
-		UMordecaiPickupPromptWidget::GetInventoryHintText().ToString(), FString(TEXT("[I] Inventory")));
+	TestEqual("Inventory assist hint always present without bracketed key",
+		UMordecaiPickupPromptWidget::GetInventoryHintText().ToString(), FString(TEXT("Inventory")));
 
 	// Bound but nothing focused: still hidden
 	Widget->BindToInteraction(Env.Interaction);

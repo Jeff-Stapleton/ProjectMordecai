@@ -23,7 +23,26 @@ enum class EMordecaiKeycapShape : uint8
 {
 	Square,
 	Round,
-	Pill
+	Pill,
+	Mouse,
+	DPad
+};
+
+UENUM(BlueprintType)
+enum class EMordecaiKeycapState : uint8
+{
+	Normal,
+	Pressed,
+	Disabled,
+	Unbound
+};
+
+UENUM(BlueprintType)
+enum class EMordecaiKeycapDeviceFamily : uint8
+{
+	KeyboardMouse,
+	Xbox,
+	PlayStation
 };
 
 UENUM(BlueprintType)
@@ -123,6 +142,11 @@ struct LYRAGAME_API FMordecaiUIPrimitiveBuilder
 	static FMordecaiUIPrimitiveSpec Keycap(
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiKeycapShape Shape);
+	static FMordecaiUIPrimitiveSpec Keycap(
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiKeycapShape Shape,
+		EMordecaiKeycapState State,
+		EMordecaiUITheme Theme = EMordecaiUITheme::Diorama);
 	static FMordecaiUIPrimitiveSpec Focus(
 		const FMordecaiUIThemeColors& Colors,
 		float PieceRadius,

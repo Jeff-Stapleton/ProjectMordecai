@@ -10,6 +10,7 @@
 #include "MordecaiEquippedWeaponWidget.generated.h"
 
 class UMordecaiEquipmentComponent;
+class UMordecaiKeycapWidget;
 class UMordecaiWeaponDataAsset;
 class UImage;
 class UTextBlock;
@@ -48,6 +49,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Equipment")
 	void SetGalleryPreviewWeapon(const UMordecaiWeaponDataAsset* Weapon);
 
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Equipment")
+	UMordecaiKeycapWidget* GetSwapKeycapWidget() const { return SwapKeycapWidget; }
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
@@ -67,6 +71,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SwapKey;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiKeycapWidget> SwapKeycapWidget;
 
 private:
 	UFUNCTION()

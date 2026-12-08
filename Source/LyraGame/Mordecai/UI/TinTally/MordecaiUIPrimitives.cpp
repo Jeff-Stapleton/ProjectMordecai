@@ -223,13 +223,93 @@ FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Keycap(
 	const FMordecaiUIThemeColors& Colors,
 	EMordecaiKeycapShape Shape)
 {
-	const bool bHalfHeight = Shape != EMordecaiKeycapShape::Square;
+	return Keycap(Colors, Shape, EMordecaiKeycapState::Normal, EMordecaiUITheme::Diorama);
+}
+
+FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Keycap(
+	const FMordecaiUIThemeColors& Colors,
+	EMordecaiKeycapShape Shape,
+	EMordecaiKeycapState State,
+	EMordecaiUITheme Theme)
+{
+	const bool bHighContrast = Theme == EMordecaiUITheme::HighContrast;
+	const float OutlineWidth = bHighContrast ? 3.f : 2.f;
+
+	if (State == EMordecaiKeycapState::Unbound)
+	{
+		FMordecaiUIPrimitiveSpec Spec;
+		Spec.OuterOutlineWidth = OutlineWidth;
+		FLinearColor WellTint = Colors.Well;
+		WellTint.A = bHighContrast ? 0.55f : 0.35f;
+		const FLinearColor DashColor = bHighContrast ? Colors.Text : Colors.TextMuted;
+		const float DashThickness = bHighContrast ? 3.f : 2.f;
+
+		Spec.Layers.Add(Layer(TEXT("UnboundWell"), Rounded(WellTint, FVector4(8.f))));
+
+		auto AddDash = [&Spec, DashColor](
+			FName Name,
+			FVector2D Size,
+			EHorizontalAlignment HAlign,
+			EVerticalAlignment VAlign,
+			FMargin Padding)
+		{
+			FMordecaiUIPrimitiveLayer Dash = Layer(
+				Name,
+				Rounded(DashColor, FVector4(1.f)),
+				Padding);
+			Dash.DesiredSize = Size;
+			Dash.HorizontalAlignment = HAlign;
+			Dash.VerticalAlignment = VAlign;
+			Spec.Layers.Add(Dash);
+		};
+
+		// Eight perimeter dash segments render an explicit dashed outline so
+		// unbound slots can never be mistaken for a usable keycap.
+		const FVector2D HDash(8.f, DashThickness);
+		const FVector2D VDash(DashThickness, 8.f);
+		AddDash(TEXT("DashTopLeft"), HDash, HAlign_Left, VAlign_Top, FMargin(4.f, 1.f, 0.f, 0.f));
+		AddDash(TEXT("DashTopRight"), HDash, HAlign_Right, VAlign_Top, FMargin(0.f, 1.f, 4.f, 0.f));
+		AddDash(TEXT("DashBottomLeft"), HDash, HAlign_Left, VAlign_Bottom, FMargin(4.f, 0.f, 0.f, 1.f));
+		AddDash(TEXT("DashBottomRight"), HDash, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 4.f, 1.f));
+		AddDash(TEXT("DashLeftTop"), VDash, HAlign_Left, VAlign_Top, FMargin(1.f, 5.f, 0.f, 0.f));
+		AddDash(TEXT("DashLeftBottom"), VDash, HAlign_Left, VAlign_Bottom, FMargin(1.f, 0.f, 0.f, 5.f));
+		AddDash(TEXT("DashRightTop"), VDash, HAlign_Right, VAlign_Top, FMargin(0.f, 5.f, 1.f, 0.f));
+		AddDash(TEXT("DashRightBottom"), VDash, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 1.f, 5.f));
+		return Spec;
+	}
+
+	const bool bHalfHeight = (Shape == EMordecaiKeycapShape::Round || Shape == EMordecaiKeycapShape::Pill);
+	const FVector4 OuterRadius = (Shape == EMordecaiKeycapShape::Mouse)
+		? FVector4(10.f, 10.f, 12.f, 12.f)
+		: FVector4(8.f);
+	const FVector4 InnerRadius = (Shape == EMordecaiKeycapShape::Mouse)
+		? FVector4(8.f, 8.f, 10.f, 10.f)
+		: FVector4(6.f);
+
+	FLinearColor LipFill = Colors.EnamelShade;
+	FLinearColor OutlineColor = Colors.Ink;
+	FLinearColor FaceFill = Colors.Enamel;
+	FMargin FacePadding(OutlineWidth, OutlineWidth, OutlineWidth, OutlineWidth + 4.f);
+
+	if (State == EMordecaiKeycapState::Pressed)
+	{
+		// Pressing drops the cap face 2 px toward the base and shrinks the lip.
+		FacePadding = FMargin(OutlineWidth, OutlineWidth + 2.f, OutlineWidth, OutlineWidth + 2.f);
+	}
+	else if (State == EMordecaiKeycapState::Disabled)
+	{
+		LipFill = Colors.Well;
+		OutlineColor = Colors.TextMuted;
+		FaceFill = Colors.PlateRaised;
+		FacePadding = FMargin(OutlineWidth, OutlineWidth, OutlineWidth, OutlineWidth + 3.f);
+	}
+
 	FMordecaiUIPrimitiveSpec Spec;
-	Spec.OuterOutlineWidth = 2.f;
+	Spec.OuterOutlineWidth = OutlineWidth;
 	Spec.Layers = {
-		Layer(TEXT("Lip"), Rounded(Colors.EnamelShade, FVector4(8.f), Colors.Ink, 2.f, bHalfHeight)),
-		Layer(TEXT("Face"), Rounded(Colors.Enamel, FVector4(6.f), FLinearColor::Transparent, 0.f, bHalfHeight),
-			FMargin(2.f, 2.f, 2.f, 6.f))
+		Layer(TEXT("Lip"), Rounded(LipFill, OuterRadius, OutlineColor, OutlineWidth, bHalfHeight)),
+		Layer(TEXT("Face"), Rounded(FaceFill, InnerRadius, FLinearColor::Transparent, 0.f, bHalfHeight),
+			FacePadding)
 	};
 	return Spec;
 }

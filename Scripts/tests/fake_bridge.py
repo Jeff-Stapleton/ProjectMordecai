@@ -739,6 +739,14 @@ class FakeWorld:
         self.spell_points = 10.0
         self.weapon_index = 0
         self.kills = 0
+        self.device_switching = False
+        self.input_type = "MouseAndKeyboard"
+        self.gamepad_name = "XSX"
+        self.stale_kbm_keycap_on_gamepad = False
+        self.pad_hint_stays_inventory = False
+        self.stone_skin_bound_on_gamepad = False
+        self.extra_unbound_decoy_on_gamepad = False
+        self.frontend_action_widgets_override = None
         self.cursor = None
         self.virtual_cursor = False
         self.events = []           # (due real time, fn(world))
@@ -923,6 +931,8 @@ class FakeWorld:
                 keys.pop(key, None)
             else:
                 keys[key] = float(value)
+                if self.device_switching and key.startswith("Gamepad_"):
+                    self.input_type = "Gamepad"
 
     def release_conn(self, conn_id):
         with self.lock:
@@ -945,20 +955,27 @@ class FakeWorld:
     def _on_key_pressed(self, key):
         if not self.ready:
             return  # the loading screen eats every input event
+        if self.device_switching:
+            if key.startswith("Gamepad_"):
+                self.input_type = "Gamepad"
+            else:
+                self.input_type = "MouseAndKeyboard"
         if self.menu_open:
             # CommonUI Menu input mode: no game key reaches Enhanced Input.
             if key == "Escape" and self.escape_closes_menu:
+                self.close_menu()
+            elif self.device_switching and key in ("Gamepad_FaceButton_Right", "Gamepad_Special_Right") and self.escape_closes_menu:
                 self.close_menu()
             elif key == "I" and self.i_closes_menu:
                 self.close_menu()
             return
         if key == "I":
             self.open_menu("inventory")
-        elif key == "Escape":
+        elif key == "Escape" or (self.device_switching and key == "Gamepad_Special_Right"):
             self.open_menu(self.last_tab or "character")
         elif self.is_dead:
             return
-        elif key == "F":
+        elif key == "F" or (self.device_switching and key == "Gamepad_FaceButton_Left"):
             if self.lose_pawn_on_f:
                 self.pawn_lost = True  # fault: the pawn is gone the frame F goes down
                 self.vel = [0.0, 0.0]
@@ -1161,11 +1178,35 @@ class FakeWorld:
                 "viewport_size": [VIEWPORT_W, VIEWPORT_H]}
 
     def _s_focus(self):
+        is_pad = self.input_type == "Gamepad"
+        action_widgets = []
+        if "FrontEnd" in str(self.experience):
+            if self.frontend_action_widgets_override is not None:
+                action_widgets = list(self.frontend_action_widgets_override)
+            elif is_pad:
+                action_widgets = [
+                    {
+                        "name": "InputActionWidget",
+                        "class": "InputActionWidget_C",
+                        "display_text": "",
+                        "icon_asset": "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_A.T_XB1_A",
+                        "has_icon": True,
+                    },
+                    {
+                        "name": "InputActionWidget",
+                        "class": "InputActionWidget_C",
+                        "display_text": "",
+                        "icon_asset": "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_Menu.T_XB1_Menu",
+                        "has_icon": True,
+                    },
+                ]
         return {"valid": True, "app_active": self.app_active, "app_has_focus": self.app_active,
                 "viewport_has_focus": True, "focused_widget": "SViewport",
                 "commonui_input_mode": "Menu" if self.menu_open else "Game",
                 "game_input_allowed": self.game_input_allowed,
-                "input_type": "MouseAndKeyboard", "virtual_cursor": self.virtual_cursor,
+                "input_type": self.input_type, "gamepad_name": self.gamepad_name,
+                "action_widgets": action_widgets,
+                "virtual_cursor": self.virtual_cursor,
                 "cursor": list(self.cursor) if self.cursor else None,
                 "mouse_cursor_shown": self.menu_open}
 
@@ -1229,7 +1270,27 @@ class FakeWorld:
                 "location": list(p["location"]), "distance": _r(math.sqrt(dx * dx + dy * dy + dz * dz), 1)}
 
     def _prompt_text(self, focused):
-        return f"[F] Pick up {focused['display_name']}" if focused else ""
+        return f"Pick up {focused['display_name']}" if focused else ""
+
+    def _device_family(self):
+        if self.input_type != "Gamepad":
+            return "kbm"
+        return "playstation" if "PS" in str(self.gamepad_name).upper() else "xbox"
+
+    def _make_keycap(self, kbm_key, kbm_label, pad_key, xb_glyph, shape="square", visible=True):
+        fam = self._device_family()
+        if fam == "kbm":
+            bound = bool(kbm_key)
+            return {"valid": True, "visible": visible, "device_family": "kbm",
+                    "key": kbm_key, "state": "normal" if bound else "unbound",
+                    "bound": bound, "shape": shape, "label": kbm_label if bound else "",
+                    "glyph_asset": "", "has_glyph": False}
+        bound = bool(pad_key)
+        return {"valid": True, "visible": visible, "device_family": fam,
+                "key": pad_key if bound else "", "state": "normal" if bound else "unbound",
+                "bound": bound, "shape": "round" if bound else shape,
+                "label": "" if not bound else pad_key,
+                "glyph_asset": xb_glyph if bound else "", "has_glyph": bound and bool(xb_glyph)}
 
     def _s_pickups(self):
         if not self.has_pawn:
@@ -1237,11 +1298,23 @@ class FakeWorld:
         focused = self.focused_pickup()
         world = sorted((self._pickup_entry(p) for p in self.world_pickups),
                        key=lambda e: e["distance"])
+        fam = self._device_family()
+        hint_text = "Inventory" if (fam == "kbm" or self.pad_hint_stays_inventory) else "Menu"
+        interact_cap = self._make_keycap(
+            "F", "F", "Gamepad_FaceButton_Left",
+            "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_X.T_XB1_X",
+            visible=focused is not None)
+        hint_cap = self._make_keycap(
+            "I", "I", "Gamepad_Special_Right",
+            "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_Menu.T_XB1_Menu",
+            visible=True)
         return {"valid": True, "focused": self._pickup_entry(focused) if focused else None,
                 "in_range_count": self._in_range_count(),
                 "prompt": {"valid": True, "visible": focused is not None,
-                           "text": self._prompt_text(focused), "hint_text": "[I] Inventory",
-                           "hint_visible": True},
+                           "text": self._prompt_text(focused), "hint_text": hint_text,
+                           "hint_visible": True,
+                           "interact_keycap": interact_cap,
+                           "hint_keycap": hint_cap},
                 "world": world}
 
     def _s_inventory(self):
@@ -1286,10 +1359,49 @@ class FakeWorld:
                           f"Kills: {self.kills}"], "buttons": []}]
         if self.has_pawn:
             focused = self.focused_pickup()
+            fam = self._device_family()
+            hint_text = "Inventory" if (fam == "kbm" or self.pad_hint_stays_inventory) else "Menu"
             out.append({"class": "MordecaiPickupPromptWidget", "name": "PickupPrompt",
                         "rect": [430, 634, 420, 56],
                         "texts": ([self._prompt_text(focused)] if focused else [])
-                        + ["[I] Inventory"], "buttons": []})
+                        + [hint_text], "buttons": []})
+            stone_pad_key = "Gamepad_DPad_Down" if self.stone_skin_bound_on_gamepad else ""
+            stone_pad_glyph = (
+                "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_DPad_Down.T_XB1_DPad_Down"
+                if self.stone_skin_bound_on_gamepad else ""
+            )
+            spell_caps = [
+                ("SpellCooldownA", "SlotKeycap", "Q", "Q", "Gamepad_LeftShoulder",
+                 "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_LB.T_XB1_LB"),
+                ("SpellCooldownB", "SlotKeycap", "E", "E", "Gamepad_RightShoulder",
+                 "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_RB.T_XB1_RB"),
+                ("SpellCooldownC", "SlotKeycap", "R", "R", stone_pad_key, stone_pad_glyph),
+                ("SpellCooldownD", "SlotKeycap", "One", "1", "Gamepad_DPad_Up",
+                 "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_DPad_Up.T_XB1_DPad_Up"),
+                ("PickupPrompt", "HintKey", "I", "I", "Gamepad_Special_Right",
+                 "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_Menu.T_XB1_Menu"),
+                ("EquippedWeaponWidget", "SwapKeycapWidget", "Tab", "Tab", "Gamepad_FaceButton_Top",
+                 "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_Y.T_XB1_Y"),
+            ]
+            if focused is not None:
+                spell_caps.append(
+                    ("PickupPrompt", "InteractKey", "F", "F", "Gamepad_FaceButton_Left",
+                     "/Game/UI/Foundation/Platform/Input/GamepadXboxOne/T_XB1_X.T_XB1_X")
+                )
+            for idx, (owner_name, cname, kkey, klbl, pkey, pglyph) in enumerate(spell_caps):
+                kc = self._make_keycap(kkey, klbl, pkey, pglyph)
+                if (self.stale_kbm_keycap_on_gamepad and fam != "kbm"
+                        and owner_name == "EquippedWeaponWidget" and cname == "SwapKeycapWidget"):
+                    kc["device_family"] = "kbm"
+                out.append({"class": "MordecaiKeycapWidget", "name": cname, "owner": owner_name,
+                            "rect": [32 + idx * 88, 260, 28, 28],
+                            "texts": [kc["label"]] if (kc["label"] and not kc["has_glyph"]) else [],
+                            "buttons": [], "keycap": kc})
+            if self.extra_unbound_decoy_on_gamepad and fam != "kbm":
+                decoy = self._make_keycap("Z", "Z", "", "")
+                out.append({"class": "MordecaiKeycapWidget", "name": "DecoyKeycap",
+                            "owner": "OtherWidget",
+                            "rect": [500, 260, 28, 28], "texts": [], "buttons": [], "keycap": decoy})
         if self.menu_painted:
             def public(b):
                 return {"id": b["id"], "label": b["label"], "center": list(b["center"]),

@@ -68,9 +68,10 @@ struct FMordecaiAgentBridgeReadiness
 	bool bLoadingScreen = false;
 	bool bLoadingScreenKnown = false;
 	bool bHasPawn = false;
+	bool bIsFrontEnd = false;
 	bool bPaused = false;
 
-	bool IsReady() const { return bExperienceLoaded && !bLoadingScreen && bHasPawn; }
+	bool IsReady() const { return bExperienceLoaded && !bLoadingScreen && (bHasPawn || bIsFrontEnd); }
 };
 
 /** Viewport placement in Slate absolute space, for viewport-pixel conversions. */
@@ -133,6 +134,9 @@ namespace MordecaiAgentBridge::State
 
 	/** True when the widget's Slate widget and every parent up to an SWindow are visible. */
 	bool IsWidgetOnScreen(const UWidget* Widget);
+
+	/** Owning UUserWidget name when Widget sits inside another widget's WidgetTree (empty otherwise). */
+	FString GetWidgetOwnerName(const UWidget* Widget);
 
 	/** One input.held entry: {key, kind, value, holders}. */
 	TSharedRef<FJsonObject> MakeHeldInputEntry(const FMordecaiAgentBridgeHeldInput& Held);

@@ -243,9 +243,14 @@ def _run():
 
         prompt_text = named_widget(prompt_widget, "PromptText")
         inventory_hint = named_widget(prompt_widget, "InventoryHintText")
-        check("Inventory hint keeps shipped string",
+        interact_key = named_widget(prompt_widget, "InteractKey")
+        hint_key = named_widget(prompt_widget, "HintKey")
+        check("Inventory hint keeps shipped label without inline bracket",
               inventory_hint is not None
-              and str(inventory_hint.get_text()) == "[I] Inventory")
+              and str(inventory_hint.get_text()) == "Inventory",
+              f"Got {str(inventory_hint.get_text())!r}" if inventory_hint is not None else "Missing")
+        check("Interact keycap widget exists on pickup prompt", interact_key is not None)
+        check("Inventory hint keycap widget exists on pickup prompt", hint_key is not None)
         check("Inventory hint stays visible during play",
               inventory_hint is not None and inventory_hint.is_visible())
 

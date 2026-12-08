@@ -1,7 +1,7 @@
 # Agent Bridge v1: protocol and design
 
 **Status:** Phase 2 of `Specs/agent_playtest_plan_v1.md`. This is the contract between the in-game bridge (C++), the Python client (`Scripts/agent_bridge.py`), the MCP server (`Scripts/mordecai_play_mcp.py`) and the Tier 4 playtests (`Scripts/playtests/`).
-**Last updated:** 2026-11-19 (`actors[].posture`, US-123).
+**Last updated:** 2026-12-08 (front-end `ready`, `focus.gamepad_name`, `focus.action_widgets`, `widgets[].keycap`, `pickups.prompt.*_keycap`, parent `texts` shim; US-104).
 
 ## 1. Purpose and the one rule
 
@@ -135,7 +135,7 @@ Every successful response carries `"ok": true` and `"cmd"`. Every input command 
 
 - `build` is read once from `build_info.json`. The bridge looks in the exe's directory and up to 6 parent directories. In a packaged playtest build the file is at `PackagedBuilds/Playtest/build_info.json`. If no file is found, `build` is `null`.
 - `experience` is the loaded experience's asset name without `Default__` or a `_C` suffix. This is the same normalization `playtest_boot.experience_name()` uses.
-- `ready` is `experience_loaded && !loading_screen && has_pawn`. While the loading screen is up (CommonLoadingScreen's input preprocessor), Slate eats every input event, exactly as it does for a player.
+- `ready` is `experience_loaded && !loading_screen && (has_pawn || is_front_end)`, where `is_front_end` is true when the world's `GameState` mounts a `ULyraFrontendStateComponent` (e.g., `B_LyraFrontEnd_Experience` on `L_LyraFrontEnd`). Front-end experiences therefore become ready once the experience loads and the loading screen clears, without requiring a live player pawn. While the loading screen is up (CommonLoadingScreen's input preprocessor, including `ULyraFrontendStateComponent::ShouldShowLoadingScreen`), Slate eats every input event, exactly as it does for a player.
 
 ### `state`
 
@@ -158,8 +158,9 @@ game:      {valid, map, experience, experience_loaded, loading_screen, ready, pa
             fps, viewport_size:[w,h]}
 focus:     {valid, app_active, app_has_focus, viewport_has_focus, focused_widget:"<SWidget type>"|null,
             commonui_input_mode:"Game"|"Menu"|"All"|null, game_input_allowed:bool|null,
-            input_type:"MouseAndKeyboard"|"Gamepad"|"Touch"|null, virtual_cursor, cursor:[x,y]|null,
-            mouse_cursor_shown}
+            input_type:"MouseAndKeyboard"|"Gamepad"|"Touch"|null, gamepad_name:str|null,
+            action_widgets:[{name,class,display_text,icon_asset,has_icon}],
+            virtual_cursor, cursor:[x,y]|null, mouse_cursor_shown}
 player:    {valid, name, class, location, rotation, control_rotation, velocity, speed, movement_mode, is_dead,
             attributes:{health,max_health,stamina,max_stamina,posture,max_posture,spell_points,max_spell_points},
             tags:[...], weapon:{id,display_name,type,index,count}|null,
@@ -170,7 +171,9 @@ camera:    {valid, occluders:[{name,component,fade}]}
 input:     {valid, held:[{key,kind:"key"|"axis"|"mouse",value,holders}], pressed:[keys PlayerInput reports down],
             mapping_contexts:[names]}
 pickups:   {valid, focused:{label,item_id,display_name,location,distance}|null, in_range_count,
-            prompt:{valid, visible, text, hint_text, hint_visible},
+            prompt:{valid, visible, text, hint_text, hint_visible,
+                    interact_keycap:{valid,visible,device_family,key,state,bound,shape,label,glyph_asset,has_glyph}|null,
+                    hint_keycap:{valid,visible,device_family,key,state,bound,shape,label,glyph_asset,has_glyph}|null},
             world:[{label,item_id,display_name,location,distance}]}
 inventory: {valid, count, items:[{instance_id,item_id,display_name,quantity,type,rarity,identified,equipped}],
             ledger_count, ledger:[{item_id,display_name,count}]}
@@ -178,7 +181,9 @@ pause_menu:{valid, open, active_tab, tabs:[{id,name}],
             inventory_tab:{visible, rows:[{text, instance_id, unidentified,
                            identify_button:{label,center:[x,y],enabled}|null}], ledger_rows:[text],
                            list_placeholder, ledger_placeholder}|null}
-widgets:   [{class, name, rect:[x,y,w,h], texts:[str], buttons:[{id,label,center:[x,y],enabled}]}]
+widgets:   [{class, name, owner?:string, rect:[x,y,w,h], texts:[str],
+            buttons:[{id,label,center:[x,y],enabled}],
+            keycap?:{valid,visible,device_family,key,state,bound,shape,label,glyph_asset,has_glyph}}]
 actors:    [{label, name, class, native_class, kind:"enemy"|"pickup"|"pawn"|"projectile"|"illusion"|"other",
              location, distance, hidden, has_visible_mesh, health:{current,max}|null,
              posture:number|null, max_posture:number|null, is_dead|null,
@@ -193,13 +198,16 @@ actors:    [{label, name, class, native_class, kind:"enemy"|"pickup"|"pawn"|"pro
   - It holds every pop queued on the local controller's pop component, for any target (enemies included), not only pops on the player pawn.
   - It keeps at most 20 entries (`MaxConcurrentPops = 20`, recycling the oldest entry when full) and never expires them (nothing calls `CleanupExpiredPops`). Compare `spawn_world_time` rather than list length to detect newly arrived pops.
   - `damage_type` is `null` for healing pops (`is_healing: true`) and a gameplay tag string (e.g. `"Mordecai.Damage.Physical.Slash"`) for damage pops.
-- **`pickups.prompt.text`** is the text actually rendered in the HUD prompt widget's `PromptText` text block, and `visible` is its real visibility. They are not the widget's cached model.
+- **`focus.gamepad_name` and `focus.action_widgets`.** `gamepad_name` is `UCommonInputSubsystem::GetCurrentGamepadName()` (e.g. `"XSX"`, `"PS5"`), or `null` when no `UCommonInputSubsystem` is present. `action_widgets` lists every on-screen `UCommonActionWidget` in the current world (such as front-end and CommonUI action-bar icons): `icon_asset` is the object path of `GetIcon().GetResourceObject()` (empty when unset) and `has_icon` is true when a resource object is present and `DrawAs != NoDrawType`.
+- **`pickups.prompt.text`, `interact_keycap`, and `hint_keycap`.** `text` is the text actually rendered in the HUD prompt widget's `PromptText` text block, and `visible` is its real visibility. They are not the widget's cached model. `interact_keycap` and `hint_keycap` snapshot the prompt's `UMordecaiKeycapWidget` children (`InteractKey` and `HintKey`, or `null` when absent), with fields `valid`, `visible`, `device_family` (`"kbm"|"xbox"|"playstation"`), `key` (`FKey` name or `""` when unbound), `state` (`"normal"|"pressed"|"disabled"|"unbound"`), `bound`, `shape` (`"square"|"round"|"pill"|"mouse"|"dpad"`), `label`, `glyph_asset`, and `has_glyph`.
 - **`camera.occluders`.** One entry per tagged mesh component whose material exposes
   `MordecaiOcclusionFade`. `fade` is the lowest current scalar value across compatible
   slots: 0 is fully clipped, 1 is fully opaque. `name` is the owning actor's
   `GetActorNameOrLabel()` value and `component` disambiguates multiple meshes on one actor.
   This is read-only acceptance state; it does not change camera or material behavior.
 - **`widgets`** lists only user widgets whose native class name starts with `Mordecai` and whose Slate widget chain is visible all the way up to an `SWindow`. Pooled and stale CommonUI instances fail that test and are skipped.
+  - **`widgets[].keycap` and `widgets[].owner`.** Any `UMordecaiKeycapWidget` entry includes a `keycap` object with the same fields as `pickups.prompt.interact_keycap`. When any widget lives inside a parent `UUserWidget`'s `WidgetTree`, its entry also carries `"owner": "<OwnerWidgetName>"` (for example `"owner": "SpellCooldownC"` alongside `"name": "SlotKeycap"`, or `"owner": "PickupPrompt"` alongside `"name": "InteractKey"` / `"HintKey"`) so repeated child names across sibling widgets remain uniquely identifiable without mutating `widgets[].name`.
+  - **Parent `texts` shim for KBM keycaps.** While collecting a parent widget's `texts` array, `GatherWidgets` also appends `ChildCap->GetDisplayText()` for each on-screen child `UMordecaiKeycapWidget` when `IsBoundForActiveDevice()` is true and `HasStockGlyphBrush()` is false (keyboard text caps such as `"Q"`, `"E"`, `"R"`, `"1"`, `"I"`, `"Tab"`). When input switches to a gamepad (where bound caps render stock glyph brushes and `HasStockGlyphBrush()` is true) or when a cap is unbound, those keyboard labels drop out of the parent widget's `texts` array; inspect `widgets[].keycap` or `pickups.prompt.*_keycap` for device-agnostic keycap telemetry.
 - **`actors[].widgets` and `actors[].text_labels`.** `widgets` lists the actor's `UWidgetComponent`s (enemy health bars); `visible` is `IsWidgetVisible()`. `text_labels` lists its `UTextRenderComponent`s (a pickup's `NameLabel`), in component order, `[]` when it has none. A component is in only one of the two lists. The actor filter is unchanged: a text label alone does not make an actor interesting.
 - **`actors[].spawn_location`.** For an enemy possessed by `AMordecaiEnemyAIController`, this is the location captured when the controller possessed it. It remains fixed while `location` follows the live actor, so placement checks do not mistake normal approach movement for a spawn-layout change. It is `null` for actors without that controller.
 - **`actors[].posture` / `max_posture`.** Current and maximum posture from

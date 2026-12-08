@@ -735,3 +735,14 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - `UMordecaiGA_MagicMissile::HandleRecoveryComplete()` marks recovery complete (`bRecoveryCompleted = true`) and defers `EndAbility` when `MissilesRemaining > 0 && IsActive() && !IsCasterDead()`; the final `HandleMissileTimerTick()` then ends the ability cleanly once `MissilesRemaining` reaches 0.
 - Cooldown still starts at `HandleCastComplete` (unchanged from `main`), and moving the volley into the Cast phase (US-020 spec note drift) remains a separate follow-up.
 - Source: DECIDED (coordinator for Jeff) during issue #230 / PR #231 Round 2 review (2026-12-07).
+
+---
+
+## 2026-12-07 — DECIDED (Jeff + coordinator for Jeff): Tin Tally device-aware keycaps policy (US-104 / GitHub #103)
+
+1. **Glyph art (Jeff, 2026-12-07, #103 comment):** use the STOCK CommonInput input-glyph art for keyboard/mouse, Xbox and PlayStation. No custom Mordecai keycap or controller icon art. The Tin Tally keycap component frames/states (square, round, pill, mouse, D-pad; normal/pressed/disabled/unbound dashed; both themes) may wrap the stock glyph, but the glyph image itself is stock.
+2. **CommonUI integration (PM call, 2026-12-07):** CommonInput controller data (`UCommonInputBaseControllerData` assets per device family, registered in the platform settings) feeding the existing `UCommonActionWidget` / bound action bar paths. No per-frame hardware polling. Prefer existing Lyra/CommonUI controller data and icon assets already in the project; first inventory what stock glyph assets exist for KBM, Xbox and PlayStation (report exact asset paths). If PlayStation stock art is not present in the project/engine content, do NOT draw or import third-party art: use the generic gamepad set for PlayStation, note it as a limitation, and continue.
+3. **Pad symbols (follows from 1, 2026-12-07):** whatever the stock CommonInput art shows (Xbox letters, PlayStation shapes).
+4. **Spell model (PM call, 2026-12-07):** NO change to spell bindings or the spell model. Keycaps draw exactly what `MordecaiHeroComponent` binds today: four direct slots Q/E/R/1; on gamepad LB = Q slot, RB = E slot, D-pad Up = 1 slot, and the R slot (Stone Skin) has no gamepad button, so it shows the dashed UNBOUND cap on gamepad and is never presented as usable. The Skill A/B radial question stays open with US-097; do not touch it.
+5. **Gamepad Inventory hint (PM call, 2026-12-07):** Inventory has no gamepad binding (`control_bindings`: "use Start/Menu"). On gamepad, the Inventory hint shows the stock Start/Menu glyph with the label "Menu" (it opens the pause menu, which holds the Inventory tab). On keyboard it stays the I cap with the label "Inventory". Never draw a pad cap labelled "Inventory".
+- Source: Jeff (#103 comment) + coordinator/PM calls for Jeff (US-104, 2026-12-07).

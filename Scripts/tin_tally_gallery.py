@@ -723,7 +723,11 @@ def _load_json(path):
 
 
 def _capture_one(exe, run_dir, build_info, component, theme, state):
-    stem = f"{component.lower()}-{theme}"
+    stem = (
+        f"{component.lower()}-{theme}"
+        if state == "sheet"
+        else f"{component.lower()}-{theme}-{state}"
+    )
     full_path = os.path.abspath(os.path.join(run_dir, f"{stem}-full.png"))
     metadata_path = os.path.splitext(full_path)[0] + ".json"
     log_path = os.path.abspath(os.path.join(run_dir, f"{stem}.log"))
@@ -880,6 +884,9 @@ def main(argv=None):
         if not result.get("crop"):
             continue
         result["compare_failures"] = []
+        if result.get("state", "sheet") != "sheet":
+            result["passed"] = not result.get("reasons")
+            continue
         comparison = compare_images(
             reference_path(result["component"], result["theme"]),
             result["crop"],

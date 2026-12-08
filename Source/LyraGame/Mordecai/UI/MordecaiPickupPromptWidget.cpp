@@ -1,18 +1,23 @@
-// Project Mordecai — Pickup Prompt Widget (US-079)
+// Project Mordecai — Pickup Prompt Widget (US-079, US-104)
 
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonInputSubsystem.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
+#include "Engine/LocalPlayer.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -28,12 +33,26 @@
 
 FText UMordecaiPickupPromptWidget::MakePromptText(const FText& ItemDisplayName)
 {
-	return FText::Format(LOCTEXT("PickupPromptFormat", "[F] Pick up {0}"), ItemDisplayName);
+	return FText::Format(LOCTEXT("PickupPromptFormat", "Pick up {0}"), ItemDisplayName);
 }
 
 FText UMordecaiPickupPromptWidget::GetInventoryHintText()
 {
-	return LOCTEXT("InventoryHint", "[I] Inventory");
+	return LOCTEXT("InventoryHint", "Inventory");
+}
+
+FText UMordecaiPickupPromptWidget::GetInventoryHintTextForDevice(EMordecaiKeycapDeviceFamily DeviceFamily)
+{
+	if (DeviceFamily == EMordecaiKeycapDeviceFamily::KeyboardMouse)
+	{
+		return GetInventoryHintText();
+	}
+	return LOCTEXT("MenuHint", "Menu");
+}
+
+FText UMordecaiPickupPromptWidget::GetActiveInventoryHintText() const
+{
+	return GetInventoryHintTextForDevice(ActiveDeviceFamily);
 }
 
 // ---------------------------------------------------------------------------
@@ -57,11 +76,14 @@ void UMordecaiPickupPromptWidget::NativeConstruct()
 	MordecaiUIThemeBinding::Bind(
 		this, BoundThemeSubsystem, ThemeChangedHandle,
 		this, &UMordecaiPickupPromptWidget::ApplyTheme);
+	BindCommonInput();
+	RefreshVisuals();
 }
 
 void UMordecaiPickupPromptWidget::NativeDestruct()
 {
 	Unbind();
+	UnbindCommonInput();
 	MordecaiUIThemeBinding::Unbind(BoundThemeSubsystem, ThemeChangedHandle);
 	Super::NativeDestruct();
 }
@@ -94,6 +116,75 @@ void UMordecaiPickupPromptWidget::Unbind()
 		Interaction->OnFocusedPickupChanged.RemoveDynamic(this, &UMordecaiPickupPromptWidget::HandleFocusedPickupChanged);
 	}
 	BoundInteraction.Reset();
+}
+
+void UMordecaiPickupPromptWidget::BindCommonInput()
+{
+	UnbindCommonInput();
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
+		{
+			BoundCommonInput = CommonInput;
+			InputMethodChangedHandle = CommonInput->OnInputMethodChangedNative.AddUObject(
+				this, &UMordecaiPickupPromptWidget::HandleInputMethodChanged);
+			GamepadChangedHandle = CommonInput->GetOnGamepadChangeDetected().AddUObject(
+				this, &UMordecaiPickupPromptWidget::HandleGamepadChanged);
+		}
+	}
+}
+
+void UMordecaiPickupPromptWidget::UnbindCommonInput()
+{
+	if (UCommonInputSubsystem* CommonInput = BoundCommonInput.Get())
+	{
+		if (InputMethodChangedHandle.IsValid())
+		{
+			CommonInput->OnInputMethodChangedNative.Remove(InputMethodChangedHandle);
+		}
+		if (GamepadChangedHandle.IsValid())
+		{
+			CommonInput->GetOnGamepadChangeDetected().Remove(GamepadChangedHandle);
+		}
+	}
+	InputMethodChangedHandle.Reset();
+	GamepadChangedHandle.Reset();
+	BoundCommonInput.Reset();
+}
+
+void UMordecaiPickupPromptWidget::HandleInputMethodChanged(ECommonInputType NewInputType)
+{
+	(void)NewInputType;
+	RefreshVisuals();
+}
+
+void UMordecaiPickupPromptWidget::HandleGamepadChanged(FName NewGamepadName)
+{
+	(void)NewGamepadName;
+	RefreshVisuals();
+}
+
+EMordecaiKeycapDeviceFamily UMordecaiPickupPromptWidget::ComputeCurrentDeviceFamily() const
+{
+	if (PreviewDeviceFamilyOverride.IsSet())
+	{
+		return PreviewDeviceFamilyOverride.GetValue();
+	}
+	const UCommonInputSubsystem* CommonInput = BoundCommonInput.Get();
+	if (!CommonInput)
+	{
+		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			CommonInput = UCommonInputSubsystem::Get(LocalPlayer);
+		}
+	}
+	if (CommonInput)
+	{
+		return UMordecaiKeycapWidget::ResolveDeviceFamily(
+			CommonInput->GetCurrentInputType(),
+			CommonInput->GetCurrentGamepadName());
+	}
+	return EMordecaiKeycapDeviceFamily::KeyboardMouse;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +232,31 @@ void UMordecaiPickupPromptWidget::BuildDefaultLayout()
 		TagSlot->SetAutoSize(true);
 	}
 
+	UHorizontalBox* PromptRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("PromptContentRow"));
+	if (UOverlaySlot* RowSlot = Tag->AddChildToOverlay(PromptRow))
+	{
+		RowSlot->SetPadding(FMargin(40.f, 0.f, 16.f, 0.f));
+		RowSlot->SetHorizontalAlignment(HAlign_Right);
+		RowSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	InteractKeycap = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
+		UMordecaiKeycapWidget::StaticClass(), TEXT("InteractKey"));
+	InteractKeycap->SetAction(EMordecaiKeycapAction::Interact);
+	InteractKey = InteractKeycap;
+	USizeBox* InteractKeyBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("InteractKeyBox"));
+	InteractKeyBox->SetWidthOverride(40.f);
+	InteractKeyBox->SetHeightOverride(40.f);
+	InteractKeyBox->AddChild(InteractKeycap);
+	if (UHorizontalBoxSlot* KeyBoxSlot = PromptRow->AddChildToHorizontalBox(InteractKeyBox))
+	{
+		KeyBoxSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+		KeyBoxSlot->SetVerticalAlignment(VAlign_Center);
+		KeyBoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+	}
+
 	PromptText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PromptText"));
 	PromptText->SetJustification(ETextJustify::Right);
 	PromptText->SetColorAndOpacity(FSlateColor(Colors.Ink));
@@ -159,21 +275,16 @@ void UMordecaiPickupPromptWidget::BuildDefaultLayout()
 	{
 		PromptTextSlot->SetVerticalAlignment(VAlign_Center);
 	}
-	if (UOverlaySlot* TextSlot = Tag->AddChildToOverlay(PromptTextBox))
+	if (UHorizontalBoxSlot* TextSlot = PromptRow->AddChildToHorizontalBox(PromptTextBox))
 	{
-		TextSlot->SetPadding(FMargin(40.f, 0.f, 16.f, 0.f));
-		TextSlot->SetHorizontalAlignment(HAlign_Right);
 		TextSlot->SetVerticalAlignment(VAlign_Center);
+		TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
 	}
 
 	PromptSocket = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("PromptSocket"));
 	PromptSocket->SetVisibility(ESlateVisibility::Collapsed);
 	Place(PromptSocket, FVector2D(500.f, 19.f), FVector2D(22.f), 2);
-	InteractKey = WidgetTree->ConstructWidget<UImage>(
-		UImage::StaticClass(), TEXT("InteractKey"));
-	InteractKey->SetVisibility(ESlateVisibility::Collapsed);
-	Place(InteractKey, FVector2D(40.f, 10.f), FVector2D(40.f), 2);
 
 	UOverlay* Pill = FMordecaiUIPrimitiveBuilder::Build(
 		WidgetTree,
@@ -182,17 +293,22 @@ void UMordecaiPickupPromptWidget::BuildDefaultLayout()
 		TEXT("HintPill"));
 	HintPill = Pill;
 	Place(Pill, FVector2D(552.f, 10.f), FVector2D(151.f, 40.f), 0);
+
+	// Decision #5: I + "Inventory" on keyboard/mouse; Start/Menu + "Menu" on gamepad.
+	HintKeycap = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
+		UMordecaiKeycapWidget::StaticClass(), TEXT("HintKey"));
+	HintKeycap->SetKeyBindings(EKeys::I, EKeys::Gamepad_Special_Right);
+	HintKey = HintKeycap;
+	Place(HintKeycap, FVector2D(560.f, 15.f), FVector2D(30.f, 30.f), 2);
+
 	InventoryHintText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("InventoryHintText"));
-	InventoryHintText->SetJustification(ETextJustify::Center);
+	InventoryHintText->SetJustification(ETextJustify::Left);
 	InventoryHintText->SetColorAndOpacity(FSlateColor(Colors.TextMuted));
 	InventoryHintText->SetText(GetInventoryHintText());
 	FSlateFontInfo HintFont = InventoryHintText->GetFont();
 	HintFont.Size = 15;
 	InventoryHintText->SetFont(HintFont);
-	Place(InventoryHintText, FVector2D(564.f, 18.f), FVector2D(127.f, 24.f), 1);
-	HintKey = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("HintKey"));
-	HintKey->SetVisibility(ESlateVisibility::Collapsed);
-	Place(HintKey, FVector2D(560.f, 14.f), FVector2D(32.f), 2);
+	Place(InventoryHintText, FVector2D(596.f, 18.f), FVector2D(100.f, 24.f), 1);
 }
 
 void UMordecaiPickupPromptWidget::SetGalleryPreviewPrompt(const FText& Prompt)
@@ -202,12 +318,46 @@ void UMordecaiPickupPromptWidget::SetGalleryPreviewPrompt(const FText& Prompt)
 	RefreshVisuals();
 }
 
+void UMordecaiPickupPromptWidget::SetGalleryPreviewDeviceFamily(EMordecaiKeycapDeviceFamily DeviceFamily)
+{
+	PreviewDeviceFamilyOverride = DeviceFamily;
+	if (InteractKeycap)
+	{
+		InteractKeycap->SetPreviewDeviceFamily(DeviceFamily);
+	}
+	if (HintKeycap)
+	{
+		HintKeycap->SetPreviewDeviceFamily(DeviceFamily);
+	}
+	RefreshVisuals();
+}
+
+void UMordecaiPickupPromptWidget::ClearGalleryPreviewDeviceFamily()
+{
+	PreviewDeviceFamilyOverride.Reset();
+	if (InteractKeycap)
+	{
+		InteractKeycap->ClearPreviewDeviceFamily();
+	}
+	if (HintKeycap)
+	{
+		HintKeycap->ClearPreviewDeviceFamily();
+	}
+	RefreshVisuals();
+}
+
 void UMordecaiPickupPromptWidget::RefreshVisuals()
 {
+	ActiveDeviceFamily = ComputeCurrentDeviceFamily();
+
 	if (PromptText)
 	{
 		PromptText->SetText(CachedPromptText);
 		PromptText->SetVisibility(bPromptVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (InteractKey)
+	{
+		InteractKey->SetVisibility(bPromptVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (PromptTag)
 	{
@@ -216,8 +366,12 @@ void UMordecaiPickupPromptWidget::RefreshVisuals()
 	}
 	if (InventoryHintText)
 	{
-		InventoryHintText->SetText(GetInventoryHintText());
+		InventoryHintText->SetText(GetInventoryHintTextForDevice(ActiveDeviceFamily));
 		InventoryHintText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	if (HintKey)
+	{
+		HintKey->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	if (HintPill)
 	{
@@ -244,6 +398,14 @@ void UMordecaiPickupPromptWidget::ApplyTheme(
 			Pill,
 			FMordecaiUIPrimitiveBuilder::Pill(
 				Colors, EMordecaiUIPrintDepth::HUD, Theme));
+	}
+	if (InteractKeycap)
+	{
+		InteractKeycap->ApplyExplicitTheme(Theme, Colors);
+	}
+	if (HintKeycap)
+	{
+		HintKeycap->ApplyExplicitTheme(Theme, Colors);
 	}
 	MordecaiUITypography::Apply(PromptText, TEXT("ui_body"));
 	if (PromptText)
