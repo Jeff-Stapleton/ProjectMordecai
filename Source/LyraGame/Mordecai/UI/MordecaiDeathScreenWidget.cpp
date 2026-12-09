@@ -570,6 +570,8 @@ void UMordecaiDeathScreenWidget::InitializeDeathScreen(float RespawnDelay, int32
 {
 	TotalRespawnTime = FMath::Max(0.f, RespawnDelay);
 	RemainingRespawnTime = RespawnDelay;
+	const UWorld* World = GetWorld();
+	LastTickWorldTime = World ? World->GetTimeSeconds() : -1.0;
 	CachedKillCount = KillCount;
 
 	if (DeathText)
@@ -602,8 +604,25 @@ void UMordecaiDeathScreenWidget::NativeTick(const FGeometry& MyGeometry, float I
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const UWorld* World = GetWorld();
-	const float EffectiveDelta = (World && World->GetDeltaSeconds() > 0.f) ? World->GetDeltaSeconds() : InDeltaTime;
-	TickCountdown(EffectiveDelta);
+	if (World)
+	{
+		if (World->IsPaused())
+		{
+			LastTickWorldTime = World->GetTimeSeconds();
+			return;
+		}
+		const double Now = World->GetTimeSeconds();
+		const float Elapsed = (LastTickWorldTime >= 0.0)
+			? FMath::Max(0.f, static_cast<float>(Now - LastTickWorldTime))
+			: 0.f;
+		LastTickWorldTime = Now;
+		if (Elapsed > 0.f)
+		{
+			TickCountdown(Elapsed);
+		}
+		return;
+	}
+	TickCountdown(InDeltaTime);
 }
 
 void UMordecaiDeathScreenWidget::TickCountdown(float DeltaSeconds)

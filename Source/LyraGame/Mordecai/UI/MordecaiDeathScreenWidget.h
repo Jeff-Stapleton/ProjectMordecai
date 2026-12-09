@@ -139,6 +139,7 @@ private:
 
 	float TotalRespawnTime = 0.f;
 	float RemainingRespawnTime = 0.f;
+	double LastTickWorldTime = -1.0;
 	int32 CachedKillCount = 0;
 
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;

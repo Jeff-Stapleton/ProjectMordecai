@@ -223,13 +223,12 @@ def capture_death_clip(out_dir):
         if respawn_frame is None:
             raise RuntimeError("player did not respawn after death screen")
 
-        # Capture ~1.5s of active live movement after the death screen clears
-        bridge.hold("W", 0.5)
-        bridge.hold("D", 0.5)
+        # Capture ~1.5s of continuous live movement after the death screen clears
+        bridge.hold("W", 1.8)
         target_end = respawn_frame + int(FPS * 1.5)
         tail_deadline = time.monotonic() + 30.0
         while _count_frames(movie_dir) < target_end and time.monotonic() < tail_deadline:
-            bridge.hold("A", 0.25)
+            time.sleep(0.05)
 
         bridge.quit()
         bridge = None
