@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from PIL import Image, ImageDraw
+
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_DIR = os.path.dirname(TESTS_DIR)
 PLAYTESTS_DIR = os.path.join(SCRIPTS_DIR, "playtests")
@@ -31,67 +33,133 @@ TAB_IDS = [tid for tid, _ in us108.EXPECTED_TABS]
 
 
 class PauseShellFakeWorld(fb.FakeWorld):
-    """FakeWorld extension supporting keyboard Left/Right+Enter and US-108 widget boxes."""
+    """FakeWorld extension supporting keyboard Left/Right+Enter, hover lift, and focus-ring screenshots."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, *, draw_focus_ring=True, hover_lifts=True, rb_stale_ring=False, **kwargs):
         kwargs.setdefault("i_closes_menu", True)
         super().__init__(**kwargs)
         self.focused_tab_idx = 0
+        self.focus_visible = False
+        self.hovered_tab_id = None
+        self.draw_focus_ring = draw_focus_ring
+        self.hover_lifts = hover_lifts
+        self.rb_stale_ring = rb_stale_ring
 
     def _active_idx(self):
         return TAB_IDS.index(self.active_tab) if self.active_tab in TAB_IDS else 0
+
+    def _tab_box_1080(self, idx, tid):
+        bx = 485.0 + idx * 180.0
+        if tid == self.active_tab:
+            top, h = 220.0, 56.0
+        elif self.hover_lifts and tid == self.hovered_tab_id:
+            top, h = 223.0, 53.0
+        else:
+            top, h = 226.0, 50.0
+        return [bx, top, 150.0, h]
+
+    def _tab_center_1080(self, idx, tid):
+        bx, top, bw, h = self._tab_box_1080(idx, tid)
+        return [bx + bw * 0.5, top + h * 0.5]
 
     def key_down(self, conn_id, key):
         if self.menu_open:
             if key == "Right":
                 self.focused_tab_idx = (self.focused_tab_idx + 1) % len(TAB_IDS)
+                self.focus_visible = True
+                self.hovered_tab_id = None
                 return
             if key == "Left":
                 self.focused_tab_idx = (self.focused_tab_idx - 1) % len(TAB_IDS)
+                self.focus_visible = True
+                self.hovered_tab_id = None
                 return
             if key == "Enter":
                 self.active_tab = TAB_IDS[self.focused_tab_idx]
                 self.last_tab = self.active_tab
+                self.focus_visible = True
                 return
             if key == "Gamepad_RightShoulder":
-                self.active_tab = TAB_IDS[(self._active_idx() + 1) % len(TAB_IDS)]
+                prev_idx = self._active_idx()
+                self.active_tab = TAB_IDS[(prev_idx + 1) % len(TAB_IDS)]
                 self.last_tab = self.active_tab
-                self.focused_tab_idx = self._active_idx()
+                self.focused_tab_idx = prev_idx if self.rb_stale_ring else self._active_idx()
+                self.focus_visible = True
+                self.hovered_tab_id = None
                 return
             if key == "Gamepad_LeftShoulder":
                 self.active_tab = TAB_IDS[(self._active_idx() - 1) % len(TAB_IDS)]
                 self.last_tab = self.active_tab
                 self.focused_tab_idx = self._active_idx()
+                self.focus_visible = True
+                self.hovered_tab_id = None
                 return
             if key == "Gamepad_FaceButton_Right":
                 super().key_down(conn_id, "Escape")
                 super().key_up(conn_id, "Escape")
+                self.focus_visible = False
+                self.hovered_tab_id = None
                 return
         if not self.menu_open and key == "Gamepad_Special_Right":
             super().key_down(conn_id, "Escape")
             super().key_up(conn_id, "Escape")
             self.focused_tab_idx = self._active_idx()
+            self.focus_visible = True
+            self.hovered_tab_id = None
             return
         was_open = self.menu_open
         super().key_down(conn_id, key)
         if not was_open and self.menu_open:
             self.focused_tab_idx = self._active_idx()
+            self.focus_visible = True
+            self.hovered_tab_id = None
+        elif was_open and not self.menu_open:
+            self.focus_visible = False
+            self.hovered_tab_id = None
+
+    def mouse_move(self, x, y):
+        super().mouse_move(x, y)
+        self.hovered_tab_id = None
+        if self.menu_painted:
+            for idx, tid in enumerate(TAB_IDS):
+                bx, top, bw, h = self._tab_box_1080(idx, tid)
+                if bx <= x <= bx + bw and top <= y <= top + h:
+                    self.hovered_tab_id = tid
+                    break
 
     def mouse_up(self, conn_id, x, y, button):
         hit = super().mouse_up(conn_id, x, y, button)
         self.focused_tab_idx = self._active_idx()
+        self.focus_visible = False
         return hit
+
+    def render_screenshot(self, path):
+        img = Image.new("RGB", (1920, 1080), (22, 54, 52) if self.menu_painted else (90, 110, 85))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([32, 32, 460, 184], fill=(35, 70, 68), outline=(239, 226, 194), width=3)
+        if self.menu_painted:
+            draw.rectangle([460, 276, 1460, 860], fill=(30, 62, 60), outline=(15, 20, 24), width=3)
+            for idx, tid in enumerate(TAB_IDS):
+                bx, top, bw, h = self._tab_box_1080(idx, tid)
+                x0, y0, x1, y1 = int(bx), int(top), int(bx + bw), int(top + h)
+                fill = (251, 243, 225) if tid == self.active_tab else (34, 72, 70)
+                draw.rectangle([x0, y0, x1, y1], fill=fill, outline=(15, 20, 24), width=3)
+                if self.draw_focus_ring and self.focus_visible and idx == self.focused_tab_idx:
+                    draw.rectangle([x0 - 5, y0 - 5, x1 + 5, y0 - 3], fill=(15, 20, 24))
+                    draw.rectangle([x0 - 3, y0 - 3, x1 + 3, y0], fill=(255, 255, 255))
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        img.save(path)
 
     def buttons(self):
         out = []
         if self.menu_painted:
             for idx, (tid, name) in enumerate(us108.EXPECTED_TABS):
-                cx = 560.0 + idx * 180.0
+                bx, top, bw, h = self._tab_box_1080(idx, tid)
                 out.append({
                     "id": tid,
                     "label": name,
-                    "center": [cx, 248.0],
-                    "size": [150.0, 56.0],
+                    "center": [bx + bw * 0.5, top + h * 0.5],
+                    "size": [bw, h],
                     "enabled": True,
                     "action": ("tab", tid),
                     "widget": "pause",
@@ -114,8 +182,8 @@ class PauseShellFakeWorld(fb.FakeWorld):
                 {
                     "id": tid,
                     "label": name,
-                    "center": [560.0 + idx * 180.0, 248.0],
-                    "box": [485.0 + idx * 180.0, 220.0, 150.0, 56.0],
+                    "center": self._tab_center_1080(idx, tid),
+                    "box": self._tab_box_1080(idx, tid),
                     "enabled": True,
                 }
                 for idx, (tid, name) in enumerate(us108.EXPECTED_TABS)
@@ -184,23 +252,57 @@ class TestUs108Playtest(unittest.TestCase):
     def test_plan_is_valid(self):
         self.assertEqual(kit.plan_problems(us108.PauseShellPlaytest), [])
 
-    def test_full_keyboard_mouse_and_gamepad_tour_passes(self):
-        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
-        world = PauseShellFakeWorld(**kwargs)
+    def test_covers_us242(self):
+        self.assertIn("US-242", tuple(us108.PauseShellPlaytest.COVERS or ()))
+
+    def _run_against(self, world, subdir):
+        run_dir = os.path.join(self.tmp, subdir)
         server = fb.FakeBridgeServer(world, token=TOKEN, shot_dir=self.tmp).start()
         self.addCleanup(server.stop)
 
+        def render_shot(path):
+            yield
+            world.render_screenshot(path)
+            return {"path": path, "bytes": os.path.getsize(path)}
+
+        server._screenshot = render_shot
         code = us108.main([
             "--attach-port", str(server.port),
             "--token", TOKEN,
-            "--run-dir", self.run_dir,
+            "--run-dir", run_dir,
         ])
-        with open(os.path.join(self.run_dir, "report.json"), encoding="utf-8") as f:
+        with open(os.path.join(run_dir, "report.json"), encoding="utf-8") as f:
             report = json.load(f)
+        return code, report
+
+    def test_full_keyboard_mouse_and_gamepad_tour_passes(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(**kwargs)
+        code, report = self._run_against(world, "run_pass")
         self.assertEqual(code, 0, f"Checks: {report['checks']}")
         statuses = {c["name"]: c["status"] for c in report["checks"]}
         for step in us108.PauseShellPlaytest.PLAN:
             self.assertEqual(statuses.get(step.check), "PASS", f"Step {step.check} failed: {report['checks']}")
+
+    def test_fails_when_focus_ring_is_missing(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(draw_focus_ring=False, **kwargs)
+        code, report = self._run_against(world, "run_no_ring")
+        self.assertEqual(code, 1, f"Missing focus ring must fail playtest: {report['checks']}")
+        failed = [c["name"] for c in report["checks"] if c["status"] == "FAIL"]
+        self.assertTrue(len(failed) > 0, f"Expected at least one FAIL when ring is missing: {report['checks']}")
+
+    def test_fails_when_hover_does_not_lift(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(hover_lifts=False, **kwargs)
+        code, report = self._run_against(world, "run_no_hover")
+        self.assertEqual(code, 1, f"Missing hover lift must fail playtest: {report['checks']}")
+
+    def test_fails_when_gamepad_rb_leaves_ring_on_previous_tab(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(rb_stale_ring=True, **kwargs)
+        code, report = self._run_against(world, "run_stale_rb_ring")
+        self.assertEqual(code, 1, f"Stale RB focus ring on previous tab must fail playtest: {report['checks']}")
 
 
 if __name__ == "__main__":

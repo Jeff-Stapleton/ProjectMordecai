@@ -511,6 +511,16 @@ bool FMordecai_UI_PauseShell_FinalGeometryAndBindings::RunTest(const FString& Pa
 	{
 		TestEqual("SpikeList stays empty pending US-114", SpikeList->GetChildrenCount(), 0);
 	}
+	UTextBlock* SpikeKickerText = Find<UTextBlock>(PauseMenu, TEXT("SpikeKickerText"));
+	TestNotNull("SpikeKickerText exists", SpikeKickerText);
+	if (SpikeKickerText)
+	{
+		TestEqual("Spike header displays uppercase (THE SPIKE)",
+			SpikeKickerText->GetTextTransformPolicy(), ETextTransformPolicy::ToUpper);
+		TestTrue(FString::Printf(TEXT("Spike header uses tracked kicker letter spacing >= 80 (got %d)"),
+			SpikeKickerText->GetFont().LetterSpacing),
+			SpikeKickerText->GetFont().LetterSpacing >= 80);
+	}
 
 	// AC-108.5: Settings tab shows exact "Coming Soon" in single enamel-tag empty state.
 	PauseMenu->SetActiveTab(FName(TEXT("settings")));
@@ -1340,18 +1350,36 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 
 	UMordecaiTabButton* CharBtn = FindTabButton(FName(TEXT("character")));
 	UMordecaiTabButton* SkillsBtn = FindTabButton(FName(TEXT("skills")));
+	UMordecaiTabButton* FeatsBtn = FindTabButton(FName(TEXT("feats")));
+	UMordecaiTabButton* InventoryBtn = FindTabButton(FName(TEXT("inventory")));
+	UMordecaiTabButton* SettingsBtn = FindTabButton(FName(TEXT("settings")));
 	TestNotNull("Character tab button exists", CharBtn);
 	TestNotNull("Skills tab button exists", SkillsBtn);
-	if (!CharBtn || !SkillsBtn || !CharBtn->GetCachedWidget().IsValid() || !SkillsBtn->GetCachedWidget().IsValid())
+	TestNotNull("Feats tab button exists", FeatsBtn);
+	TestNotNull("Inventory tab button exists", InventoryBtn);
+	TestNotNull("Settings tab button exists", SettingsBtn);
+	if (!CharBtn || !SkillsBtn || !FeatsBtn || !InventoryBtn || !SettingsBtn
+		|| !CharBtn->GetCachedWidget().IsValid() || !SkillsBtn->GetCachedWidget().IsValid()
+		|| !FeatsBtn->GetCachedWidget().IsValid() || !InventoryBtn->GetCachedWidget().IsValid()
+		|| !SettingsBtn->GetCachedWidget().IsValid())
 	{
 		return true;
 	}
 
-	// 1) Keyboard/gamepad open (EFocusCause::SetDirectly on active tab) shows the focus ring.
-	Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::SetDirectly);
+	// 1) S4: Real widget activation (NOT Slate.SetUserFocus(..., SetDirectly)) shows the focus ring on open.
+	// Deleting bFocusVisible = true in NativeOnActivated() MUST cause this check to fail.
+	PauseMenu->ActivateWidget();
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
-	TestEqual("Focus ring visible when menu opens via keyboard/gamepad (SetDirectly)",
+	TestEqual("S4: Focus ring visible on real ActivateWidget() without SetUserFocus(SetDirectly)",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	{
+		const FSlateRect CharRect = CachedRect(CharBtn);
+		const FSlateRect OpenRingRect = CachedRect(TabFocusRing);
+		TestTrue(FString::Printf(TEXT("S4: Open focus ring %s wraps active Character tab %s"),
+			*RectString(OpenRingRect), *RectString(CharRect)),
+			FMath::IsNearlyEqual(OpenRingRect.Left, CharRect.Left - 5.f, 2.5f)
+			&& FMath::IsNearlyEqual(OpenRingRect.Right, CharRect.Right + 5.f, 2.5f));
+	}
 
 	// 2) Mouse-caused focus (EFocusCause::Mouse) hides the focus ring (:focus-visible).
 	Slate.SetUserFocus(0, SkillsBtn->GetCachedWidget(), EFocusCause::Mouse);
@@ -1359,10 +1387,22 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 	TestEqual("Focus ring hidden after mouse-caused focus (EFocusCause::Mouse)",
 		TabFocusRing->GetVisibility(), ESlateVisibility::Collapsed);
 
+	// 2b) S2: EFocusCause::SetDirectly after pointer modality must keep the focus ring hidden.
+	Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::SetDirectly);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("S2: SetDirectly after pointer modality keeps focus ring hidden",
+		TabFocusRing->GetVisibility(), ESlateVisibility::Collapsed);
+
 	// 3) Keyboard navigation focus (EFocusCause::Navigation) shows the focus ring again.
 	Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::Navigation);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	TestEqual("Focus ring visible on keyboard navigation (EFocusCause::Navigation)",
+		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	// 3b) S2: EFocusCause::SetDirectly after keyboard modality preserves visible focus ring.
+	Slate.SetUserFocus(0, SkillsBtn->GetCachedWidget(), EFocusCause::SetDirectly);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("S2: SetDirectly after keyboard modality preserves focus ring",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
 
 	// 4) Clicking the already keyboard-focused tab with the mouse hides the focus ring.
@@ -1374,18 +1414,87 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 		EKeys::LeftMouseButton,
 		0.f,
 		FModifierKeysState());
-	CharBtn->GetCachedWidget()->OnMouseButtonDown(CharBtn->GetCachedGeometry(), MouseDownEvent);
-	CharBtn->GetCachedWidget()->OnMouseButtonUp(CharBtn->GetCachedGeometry(), MouseDownEvent);
+	SkillsBtn->GetCachedWidget()->OnMouseButtonDown(SkillsBtn->GetCachedGeometry(), MouseDownEvent);
+	SkillsBtn->GetCachedWidget()->OnMouseButtonUp(SkillsBtn->GetCachedGeometry(), MouseDownEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	TestEqual("Focus ring hidden after mouse click on already focused tab",
 		TabFocusRing->GetVisibility(), ESlateVisibility::Collapsed);
 
-	// 5) Switching to Gamepad input restores the focus ring even after a prior mouse click.
+	// 4b) S4: Closing and reopening via ActivateWidget() after a mouse click restores the focus ring.
+	PauseMenu->DeactivateWidget();
+	Slate.ClearUserFocus(0);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	PauseMenu->ActivateWidget();
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("S4: Focus ring restored on reopen ActivateWidget() after mouse click",
+		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	// 4c) Must-Fix #9: Stale hover highlight on Settings clears when keyboard navigation moves focus.
+	const FPointerEvent HoverEvent;
+	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), HoverEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect HoveredSettingsRect = CachedRect(SettingsBtn);
+	TestTrue(FString::Printf(TEXT("Settings lifts to 53 px while hovered (got %.1f)"),
+		HoveredSettingsRect.Bottom - HoveredSettingsRect.Top),
+		FMath::IsNearlyEqual(HoveredSettingsRect.Bottom - HoveredSettingsRect.Top, 53.f, 1.5f));
+	Slate.SetUserFocus(0, InventoryBtn->GetCachedWidget(), EFocusCause::Navigation);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect NavSettingsRect = CachedRect(SettingsBtn);
+	TestTrue(FString::Printf(TEXT("Stale hover on Settings clears to 50 px idle after keyboard nav (got %.1f)"),
+		NavSettingsRect.Bottom - NavSettingsRect.Top),
+		FMath::IsNearlyEqual(NavSettingsRect.Bottom - NavSettingsRect.Top, 50.f, 1.5f));
+	TestTrue("Stale hover on Settings returns fill to PlateRaised",
+		SettingsBtn->GetBackgroundColor().Equals(ThemeSub->GetActiveColors().PlateRaised, 0.01f));
+	SettingsBtn->GetCachedWidget()->OnMouseLeave(HoverEvent);
+
+	// 5) Must-Fix #5: Gamepad RB after mouse-clicking Feats moves focus ring to active Inventory
+	// even when CommonUI's HandleInputMethodChanged queued a deferred SetUserFocus(Feats) on LocalPlayer.
+	PauseMenu->SetActiveTab(FName(TEXT("feats")));
+	Slate.SetUserFocus(0, FeatsBtn->GetCachedWidget(), EFocusCause::Mouse);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	// Reproduce UE Widget.cpp:764: Feats->SetFocus() when Feats already has focus returns false from
+	// SetUserFocus and queues DelayedSlateOperations.SetUserFocus(Feats) on LocalPlayer.
+	Env.LocalPlayer->GetSlateOperations().SetUserFocus(FeatsBtn->GetCachedWidget().ToSharedRef());
 	CommonInput->SetGamepadInputType(TEXT("XSX"));
 	CommonInput->SetCurrentInputType(ECommonInputType::Gamepad);
+	PauseMenu->SelectNextTab(); // feats -> inventory
+	// Flush any uncancelled deferred focus request just as UGameViewportClient does at end of frame.
+	if (TSharedPtr<SWidget> PendingFocus = Env.LocalPlayer->GetSlateOperations().GetUserFocusRecepient())
+	{
+		Slate.SetUserFocus(0, PendingFocus, EFocusCause::SetDirectly);
+		Env.LocalPlayer->GetSlateOperations().CancelFocusRequest();
+	}
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
-	TestEqual("Focus ring visible after switching to Gamepad input",
+	TestEqual("Gamepad RB switches active tab to inventory",
+		PauseMenu->GetActiveTabId(), FName(TEXT("inventory")));
+	TestEqual("Focus ring visible after Gamepad RB",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestTrue("Inventory tab holds focus after Gamepad RB (not stale Feats)",
+		InventoryBtn->HasAnyUserFocus());
+	TestFalse("Previous Feats tab no longer holds focus after Gamepad RB",
+		FeatsBtn->HasAnyUserFocus());
+	{
+		const FSlateRect InvRect = CachedRect(InventoryBtn);
+		const FSlateRect RbRingRect = CachedRect(TabFocusRing);
+		TestTrue(FString::Printf(TEXT("Gamepad RB focus ring %s wraps active Inventory tab %s (not previous Feats)"),
+			*RectString(RbRingRect), *RectString(InvRect)),
+			FMath::IsNearlyEqual(RbRingRect.Left, InvRect.Left - 5.f, 2.5f)
+			&& FMath::IsNearlyEqual(RbRingRect.Right, InvRect.Right + 5.f, 2.5f));
+	}
+
+	// Gamepad LB moves focus ring back to Feats.
+	PauseMenu->SelectPreviousTab(); // inventory -> feats
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("Gamepad LB switches active tab back to feats",
+		PauseMenu->GetActiveTabId(), FName(TEXT("feats")));
+	{
+		const FSlateRect FeatsRect = CachedRect(FeatsBtn);
+		const FSlateRect LbRingRect = CachedRect(TabFocusRing);
+		TestTrue(FString::Printf(TEXT("Gamepad LB focus ring %s wraps active Feats tab %s"),
+			*RectString(LbRingRect), *RectString(FeatsRect)),
+			FMath::IsNearlyEqual(LbRingRect.Left, FeatsRect.Left - 5.f, 2.5f)
+			&& FMath::IsNearlyEqual(LbRingRect.Right, FeatsRect.Right + 5.f, 2.5f));
+	}
 
 	CommonInput->SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
 	return true;
@@ -1555,7 +1664,8 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 			SkillsLabel->GetColorAndOpacity().GetSpecifiedColor().Equals(Diorama.Text, 0.01f));
 	}
 
-	// Unhover, then press via keyboard Accept (Enter) while focused so focus ring stays visible and tracks 47 px pressed height.
+	// Unhover, then press via keyboard Accept (Enter) while focused so focus ring stays visible and tracks 47 px visual pressed height
+	// while keeping the button's slot hit rect un-shrunk at 50 px (S1).
 	SkillsBtn->GetCachedWidget()->OnMouseLeave(HoverEvent);
 	const FKeyEvent EnterDownEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
 	SkillsBtn->GetCachedWidget()->OnKeyDown(SkillsBtn->GetCachedGeometry(), EnterDownEvent);
@@ -1563,17 +1673,72 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 
 	const FSlateRect PressRect = CachedRect(SkillsBtn);
 	const FSlateRect PressRingRect = CachedRect(TabFocusRing);
-	TestTrue(FString::Printf(TEXT("Inactive pressed tab sinks to 47 px (got %.1f, rect %s)"),
+	TestTrue(FString::Printf(TEXT("S1: Unhovered press keeps slot hit rect un-shrunk at 50 px (got %.1f, rect %s)"),
 		PressRect.Bottom - PressRect.Top, *RectString(PressRect)),
-		FMath::IsNearlyEqual(PressRect.Bottom - PressRect.Top, 47.f, 1.5f));
+		FMath::IsNearlyEqual(PressRect.Bottom - PressRect.Top, 50.f, 1.5f));
 	TestTrue("Inactive pressed tab uses Plate fill",
 		SkillsBtn->GetBackgroundColor().Equals(Diorama.Plate, 0.01f));
-	TestTrue(FString::Printf(TEXT("Focus ring top tracks pressed tab measured top (expected %.1f, got %.1f)"),
-		PressRect.Top - FocusRingOutset, PressRingRect.Top),
-		FMath::IsNearlyEqual(PressRingRect.Top, PressRect.Top - FocusRingOutset, 1.5f));
+	TestTrue(FString::Printf(TEXT("Focus ring top tracks visual 47 px pressed top y=229 (expected %.1f, got %.1f)"),
+		229.f - FocusRingOutset, PressRingRect.Top),
+		FMath::IsNearlyEqual(PressRingRect.Top, 229.f - FocusRingOutset, 1.5f));
 
 	// Release key so state returns cleanly.
 	SkillsBtn->GetCachedWidget()->OnKeyUp(SkillsBtn->GetCachedGeometry(), EnterDownEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+
+	// S1: Mouse click at design y = 225 on a hovered inactive tab (y 223..276) must NOT shrink the hit rect
+	// on MouseButtonDown and MUST select the tab on MouseButtonUp.
+	PauseMenu->SetActiveTab(FName(TEXT("character")));
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	SkillsBtn->GetCachedWidget()->OnMouseEnter(SkillsBtn->GetCachedGeometry(), HoverEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect HoveredForClickRect = CachedRect(SkillsBtn);
+	const FVector2D ClickPos((HoveredForClickRect.Left + HoveredForClickRect.Right) * 0.5f, 225.f);
+	const FPointerEvent ClickDownEvent(
+		0,
+		ClickPos,
+		ClickPos,
+		TSet<FKey>{ EKeys::LeftMouseButton },
+		EKeys::LeftMouseButton,
+		0.f,
+		FModifierKeysState());
+	SkillsBtn->GetCachedWidget()->OnMouseButtonDown(SkillsBtn->GetCachedGeometry(), ClickDownEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+
+	const FSlateRect PressedHitRect = CachedRect(SkillsBtn);
+	TestTrue(FString::Printf(TEXT("S1: Hover-pressed tab hit rect still contains design y=225 (got %s)"),
+		*RectString(PressedHitRect)),
+		PressedHitRect.ContainsPoint(ClickPos));
+
+	const TArray<FWidgetAndPointer> BubblePath = Window->GetHittestGrid().GetBubblePath(ClickPos, 0.f, false);
+	bool bSkillsHitAtY225 = false;
+	for (const FWidgetAndPointer& Entry : BubblePath)
+	{
+		if (Entry.Widget == SkillsBtn->GetCachedWidget())
+		{
+			bSkillsHitAtY225 = true;
+			break;
+		}
+	}
+	TestTrue("S1: FHittestGrid still hits hovered Skills tab at design y=225 while pressed", bSkillsHitAtY225);
+	if (!bSkillsHitAtY225)
+	{
+		// Exact Slate pointer semantics: if hit rect shrunk out from under cursor, Slate fires OnMouseLeave
+		// before MouseButtonUp so the click is lost.
+		SkillsBtn->GetCachedWidget()->OnMouseLeave(ClickDownEvent);
+	}
+	const FPointerEvent ClickUpEvent(
+		0,
+		ClickPos,
+		ClickPos,
+		TSet<FKey>{},
+		EKeys::LeftMouseButton,
+		0.f,
+		FModifierKeysState());
+	SkillsBtn->GetCachedWidget()->OnMouseButtonUp(SkillsBtn->GetCachedGeometry(), ClickUpEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestEqual("S1: Clicking design y=225 on hovered inactive Skills tab selects Skills",
+		PauseMenu->GetActiveTabId(), FName(TEXT("skills")));
 	return true;
 }
 

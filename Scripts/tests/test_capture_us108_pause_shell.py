@@ -189,6 +189,111 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
             self.assertTrue(ok_res["hud_visible_under_veil"], ok_res)
             self.assertFalse(bad_res["hud_visible_under_veil"], bad_res)
 
+    def test_s5_veil_darkening_factor_rejects_undimmed_and_pitch_black(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hud_path = os.path.join(tmp, "hud.png")
+            undimmed_path = os.path.join(tmp, "undimmed.png")
+            pitch_black_path = os.path.join(tmp, "black.png")
+            hud = Image.new("RGB", (1920, 1080), (140, 160, 130))
+            d = ImageDraw.Draw(hud)
+            d.rectangle([32, 32, 440, 184], fill=(60, 100, 95), outline=(239, 226, 194), width=4)
+            hud.save(hud_path)
+            # Barely darkened (0.95x luma): not a real translucent veil
+            Image.blend(hud, Image.new("RGB", (1920, 1080), (0, 0, 0)), 0.04).save(undimmed_path)
+            # Pitch black (0.01x luma): opaque cover
+            Image.blend(hud, Image.new("RGB", (1920, 1080), (0, 0, 0)), 0.99).save(pitch_black_path)
+            u_res = cap.verify_hud_under_veil_pixels(hud_path, undimmed_path)
+            b_res = cap.verify_hud_under_veil_pixels(hud_path, pitch_black_path)
+            self.assertIn("darkening_ratio", u_res)
+            self.assertFalse(u_res["hud_visible_under_veil"], u_res)
+            self.assertFalse(b_res["hud_visible_under_veil"], b_res)
+
+    def test_s5_whole_tab_bar_mouse_ring_catches_ring_on_other_tab(self):
+        tab_boxes = {
+            "character": [529.0, 226.0, 171.0, 50.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 220.0, 148.0, 56.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            stray = os.path.join(tmp, "stray_ring.png")
+            # Clicked Feats (no ring on Feats), but stray ring lingers on Inventory!
+            _save_tab_with_optional_ring(stray, tab_boxes["inventory"], ring_rgb=(255, 255, 255))
+            res = cap.measure_tab_bar_focus_rings(stray, tab_boxes, "Diorama")
+            self.assertFalse(res["all_hidden"], res)
+            self.assertGreaterEqual(res["per_tab"]["inventory"]["focus_ring_coverage_pct"], 80.0)
+            self.assertLessEqual(res["per_tab"]["feats"]["focus_ring_coverage_pct"], 5.0)
+
+    def test_s5_theme_diff_plate_and_tab_bar_rejects_background_only_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = os.path.join(tmp, "a.png")
+            b = os.path.join(tmp, "b.png")
+            img_a = Image.new("RGB", (1920, 1080), (10, 20, 30))
+            img_b = Image.new("RGB", (1920, 1080), (220, 220, 220))
+            # Identical pause shell plate & tab bar (460..1460, 220..860) in both images!
+            for im in (img_a, img_b):
+                ImageDraw.Draw(im).rectangle([460, 220, 1460, 860], fill=(30, 62, 60))
+            img_a.save(a)
+            img_b.save(b)
+            ui_diff = cap.image_diff(a, b, crop_box_1080=cap.PAUSE_UI_CROP_1080)
+            self.assertFalse(ui_diff["distinct"], f"Background-only diff must fail plate+tab-bar check: {ui_diff}")
+
+    def test_s6_tab_glyph_regions_detect_drawn_glyphs_and_reject_blank_tabs(self):
+        tab_boxes = {
+            "character": [529.0, 220.0, 171.0, 56.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 226.0, 148.0, 50.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            blank = os.path.join(tmp, "blank_tabs.png")
+            with_glyphs = os.path.join(tmp, "glyph_tabs.png")
+            img_blank = Image.new("RGB", (1920, 1080), (22, 54, 52))
+            img_glyph = Image.new("RGB", (1920, 1080), (22, 54, 52))
+            db = ImageDraw.Draw(img_blank)
+            dg = ImageDraw.Draw(img_glyph)
+            for tid, (bx, by, bw, bh) in tab_boxes.items():
+                fill = (251, 243, 225) if tid == "character" else (34, 72, 70)
+                db.rectangle([bx, by, bx + bw, by + bh], fill=fill)
+                dg.rectangle([bx, by, bx + bw, by + bh], fill=fill)
+                # Draw a high-contrast 24x24 glyph on the left inside each tab
+                gx = int(bx + 18)
+                gy = int(by + (bh - 24) / 2)
+                gcol = (15, 20, 24) if tid == "character" else (210, 220, 215)
+                dg.ellipse([gx, gy, gx + 24, gy + 24], fill=gcol)
+            img_blank.save(blank)
+            img_glyph.save(with_glyphs)
+            bad = cap.verify_tab_glyph_regions(blank, tab_boxes)
+            good = cap.verify_tab_glyph_regions(with_glyphs, tab_boxes)
+            self.assertFalse(bad["all_glyphs_present"], bad)
+            self.assertTrue(good["all_glyphs_present"], good)
+
+    def test_measure_geometry_hovered_inactive_tab_is_53px_not_56px_active(self):
+        state = {
+            "game": {"viewport_size": [1920, 1080]},
+            "pause_menu": {"active_tab": "character"},
+            "widgets": [
+                {
+                    "class": "MordecaiPauseMenuWidget",
+                    "name": "Pause",
+                    "rect": [0, 0, 1920, 1080],
+                    "buttons": [
+                        {"id": "character", "label": "Character", "center": [615.0, 248.0], "enabled": True},
+                        {"id": "skills", "label": "Skills", "center": [792.5, 249.5], "enabled": True},
+                        {"id": "feats", "label": "Feats", "center": [946.5, 251.0], "enabled": True},
+                        {"id": "inventory", "label": "Inventory", "center": [1123.0, 251.0], "enabled": True},
+                        {"id": "settings", "label": "Settings", "center": [1314.0, 251.0], "enabled": True},
+                    ],
+                }
+            ],
+        }
+        geom = cap.measure_geometry(state)
+        skills_box = geom["tab_buttons"]["skills"]["box_px"]
+        self.assertAlmostEqual(skills_box[3], 53.0, delta=0.5, msg=f"Hovered inactive tab must be 53 px, not 56 px: {skills_box}")
+        self.assertAlmostEqual(skills_box[1], 223.0, delta=0.5, msg=f"Hovered inactive tab top must be 223 px: {skills_box}")
+
 
 if __name__ == "__main__":
     unittest.main()
