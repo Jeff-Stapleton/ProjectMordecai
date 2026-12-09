@@ -1,4 +1,4 @@
-// Project Mordecai — Floating Damage Number Component (US-065)
+// Project Mordecai — Floating Damage Number Component (US-065, US-110)
 
 #include "MordecaiDamagePopComponent.h"
 
@@ -8,8 +8,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiDamagePopComponent)
 
-// Default color for unknown/untagged damage (AC-065.5: Gray)
-const FLinearColor UMordecaiDamagePopComponent::DefaultDamageColor(0.7f, 0.7f, 0.7f, 1.0f);
+// Default color for unknown/untagged damage (US-110: Tin Tally DamagePhysical, never grey)
+const FLinearColor UMordecaiDamagePopComponent::DefaultDamageColor =
+	FMordecaiUIThemeColors::MakeDiorama().DamagePhysical;
 
 // ---------------------------------------------------------------------------
 // Construction
@@ -18,29 +19,49 @@ const FLinearColor UMordecaiDamagePopComponent::DefaultDamageColor(0.7f, 0.7f, 0
 UMordecaiDamagePopComponent::UMordecaiDamagePopComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	HealingColor = FMordecaiUIThemeColors::MakeDiorama().Heal;
 	InitDefaultColors();
 }
 
 void UMordecaiDamagePopComponent::InitDefaultColors()
 {
-	// AC-065.5: Default color mapping by damage type
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical, FLinearColor(1.0f, 1.0f, 1.0f));        // White
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Slash, FLinearColor(1.0f, 1.0f, 1.0f));  // White (subtype)
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Pierce, FLinearColor(1.0f, 1.0f, 1.0f)); // White (subtype)
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Blunt, FLinearColor(1.0f, 1.0f, 1.0f));  // White (subtype)
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Fire, FLinearColor(1.0f, 0.5f, 0.0f));            // Orange
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Frost, FLinearColor(0.3f, 0.8f, 1.0f));           // Cyan
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Lightning, FLinearColor(1.0f, 1.0f, 0.3f));       // Yellow
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Poison, FLinearColor(0.3f, 0.9f, 0.3f));          // Green
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Arcane, FLinearColor(0.7f, 0.3f, 1.0f));          // Purple
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Radiant, FLinearColor(1.0f, 0.85f, 0.0f));        // Gold (Holy)
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Shadow, FLinearColor(0.6f, 0.1f, 0.1f));          // Dark Red
-	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Corrosive, FLinearColor(0.7f, 0.7f, 0.7f));       // Gray (default)
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical,        Diorama.DamagePhysical);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Slash,  Diorama.DamagePhysical);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Pierce, Diorama.DamagePhysical);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Physical_Blunt,  Diorama.DamagePhysical);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Fire,            Diorama.DamageFire);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Frost,           Diorama.DamageFrost);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Lightning,       Diorama.DamageLightning);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Poison,          Diorama.DamagePoison);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Corrosive,       Diorama.DamageCorrosive);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Arcane,          Diorama.DamageArcane);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Shadow,          Diorama.DamageShadow);
+	DamageTypeColors.Add(MordecaiGameplayTags::Damage_Radiant,         Diorama.DamageRadiant);
 }
 
 // ---------------------------------------------------------------------------
-// Color Lookup (AC-065.5, AC-065.6)
+// Color Lookup (AC-065.5, AC-065.6, AC-110.4)
 // ---------------------------------------------------------------------------
+
+FLinearColor UMordecaiDamagePopComponent::GetThemeColorForDamageType(
+	const FGameplayTag& DamageTypeTag,
+	const FMordecaiUIThemeColors& Colors)
+{
+	if (!DamageTypeTag.IsValid())
+	{
+		return Colors.DamagePhysical;
+	}
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Fire))      return Colors.DamageFire;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Frost))     return Colors.DamageFrost;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Lightning)) return Colors.DamageLightning;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Poison))    return Colors.DamagePoison;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Corrosive)) return Colors.DamageCorrosive;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Arcane))    return Colors.DamageArcane;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Shadow))    return Colors.DamageShadow;
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Radiant))   return Colors.DamageRadiant;
+	return Colors.DamagePhysical;
+}
 
 FLinearColor UMordecaiDamagePopComponent::GetColorForDamageType(const FGameplayTag& DamageTypeTag) const
 {
@@ -65,15 +86,14 @@ FVector UMordecaiDamagePopComponent::ApplyScatterOffset(const FVector& BaseLocat
 		return BaseLocation;
 	}
 
-	// Random offset in X/Y plane within scatter radius
-	float Angle = FMath::FRand() * 2.0f * UE_PI;
-	float Distance = FMath::FRand() * PopScatterRadius;
-	FVector Offset(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, 0.f);
+	const float Angle = FMath::FRand() * 2.0f * UE_PI;
+	const float Distance = FMath::FRand() * PopScatterRadius;
+	const FVector Offset(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, 0.f);
 	return BaseLocation + Offset;
 }
 
 // ---------------------------------------------------------------------------
-// Pop Entry Management (AC-065.10)
+// Pop Entry Management (AC-065.10, AC-110.3)
 // ---------------------------------------------------------------------------
 
 void UMordecaiDamagePopComponent::CleanupExpiredPops(float CurrentWorldTime)
@@ -92,12 +112,61 @@ void UMordecaiDamagePopComponent::RecycleOldestPop()
 	}
 }
 
-FMordecaiDamagePopEntry& UMordecaiDamagePopComponent::CreatePopEntry(
-	int32 Amount, const FGameplayTag& DamageTypeTag,
-	const FVector& WorldLocation, const FLinearColor& Color,
-	bool bIsCritical, bool bIsHealing)
+void UMordecaiDamagePopComponent::EnforceTargetCap(AActor* TargetActor)
 {
-	// AC-065.10: Enforce max concurrent pops
+	if (!TargetActor || MaxPopsPerTarget <= 0)
+	{
+		return;
+	}
+
+	int32 TargetCount = 0;
+	int32 OldestTargetIndex = INDEX_NONE;
+	for (int32 i = 0; i < ActivePops.Num(); ++i)
+	{
+		if (ActivePops[i].TargetActor.Get() == TargetActor)
+		{
+			if (OldestTargetIndex == INDEX_NONE)
+			{
+				OldestTargetIndex = i;
+			}
+			++TargetCount;
+		}
+	}
+
+	if (TargetCount >= MaxPopsPerTarget && OldestTargetIndex != INDEX_NONE)
+	{
+		ActivePops.RemoveAt(OldestTargetIndex);
+	}
+}
+
+float UMordecaiDamagePopComponent::NextDriftDirection(AActor* TargetActor)
+{
+	if (TargetActor)
+	{
+		bool& bFlip = TargetAlternatingSide.FindOrAdd(TargetActor);
+		const float Dir = bFlip ? -1.f : 1.f;
+		bFlip = !bFlip;
+		return Dir;
+	}
+	const float Dir = bGlobalAlternatingSide ? -1.f : 1.f;
+	bGlobalAlternatingSide = !bGlobalAlternatingSide;
+	return Dir;
+}
+
+FMordecaiDamagePopEntry& UMordecaiDamagePopComponent::CreatePopEntry(
+	int32 Amount,
+	const FGameplayTag& DamageTypeTag,
+	const FVector& WorldLocation,
+	const FLinearColor& Color,
+	bool bIsCritical,
+	bool bIsHealing,
+	bool bBlocked,
+	int32 ResistanceSign,
+	bool bImmune,
+	AActor* TargetActor)
+{
+	EnforceTargetCap(TargetActor);
+
 	if (MaxConcurrentPops > 0 && ActivePops.Num() >= MaxConcurrentPops)
 	{
 		RecycleOldestPop();
@@ -110,9 +179,14 @@ FMordecaiDamagePopEntry& UMordecaiDamagePopComponent::CreatePopEntry(
 	NewEntry.Color = Color;
 	NewEntry.bIsCritical = bIsCritical;
 	NewEntry.bIsHealing = bIsHealing;
+	NewEntry.bBlocked = bBlocked;
+	NewEntry.ResistanceSign = FMath::Clamp(ResistanceSign, -1, 1);
+	NewEntry.bImmune = bImmune;
 	NewEntry.Scale = bIsCritical ? (PopScale * CriticalHitScale) : PopScale;
+	NewEntry.TargetActor = TargetActor;
+	NewEntry.DriftDirection = NextDriftDirection(TargetActor);
+	NewEntry.SequenceId = NextSequenceId++;
 
-	// Use world time if available, otherwise 0
 	if (const UWorld* World = GetWorld())
 	{
 		NewEntry.SpawnWorldTime = World->GetTimeSeconds();
@@ -122,24 +196,59 @@ FMordecaiDamagePopEntry& UMordecaiDamagePopComponent::CreatePopEntry(
 }
 
 // ---------------------------------------------------------------------------
-// Public API — Damage Pop (AC-065.3, AC-065.4)
+// Public API — Damage & Healing Pops
 // ---------------------------------------------------------------------------
 
 void UMordecaiDamagePopComponent::RequestDamagePop(
 	int32 DamageAmount, const FGameplayTag& DamageTypeTag,
 	const FVector& WorldLocation, bool bIsCritical)
 {
-	FLinearColor Color = GetColorForDamageType(DamageTypeTag);
-	CreatePopEntry(DamageAmount, DamageTypeTag, WorldLocation, Color, bIsCritical, /*bIsHealing=*/false);
+	RequestDamagePopEx(DamageAmount, DamageTypeTag, WorldLocation, bIsCritical);
 }
 
-// ---------------------------------------------------------------------------
-// Public API — Healing Pop (AC-065.8)
-// ---------------------------------------------------------------------------
+void UMordecaiDamagePopComponent::RequestDamagePopEx(
+	int32 DamageAmount,
+	const FGameplayTag& DamageTypeTag,
+	const FVector& WorldLocation,
+	bool bIsCritical,
+	bool bBlocked,
+	int32 ResistanceSign,
+	bool bImmune,
+	AActor* TargetActor)
+{
+	const FLinearColor Color = GetColorForDamageType(DamageTypeTag);
+	CreatePopEntry(
+		DamageAmount,
+		DamageTypeTag,
+		WorldLocation,
+		Color,
+		bIsCritical,
+		/*bIsHealing=*/false,
+		bBlocked,
+		ResistanceSign,
+		bImmune,
+		TargetActor);
+}
 
 void UMordecaiDamagePopComponent::RequestHealingPop(int32 HealAmount, const FVector& WorldLocation)
 {
-	CreatePopEntry(HealAmount, FGameplayTag(), WorldLocation, HealingColor, /*bIsCritical=*/false, /*bIsHealing=*/true);
+	RequestHealingPopEx(HealAmount, WorldLocation, nullptr);
+}
+
+void UMordecaiDamagePopComponent::RequestHealingPopEx(
+	int32 HealAmount, const FVector& WorldLocation, AActor* TargetActor)
+{
+	CreatePopEntry(
+		HealAmount,
+		FGameplayTag(),
+		WorldLocation,
+		HealingColor,
+		/*bIsCritical=*/false,
+		/*bIsHealing=*/true,
+		/*bBlocked=*/false,
+		/*ResistanceSign=*/0,
+		/*bImmune=*/false,
+		TargetActor);
 }
 
 // ---------------------------------------------------------------------------
@@ -148,8 +257,6 @@ void UMordecaiDamagePopComponent::RequestHealingPop(int32 HealAmount, const FVec
 
 void UMordecaiDamagePopComponent::AddNumberPop(const FLyraNumberPopRequest& NewRequest)
 {
-	// Route Lyra-style requests through Mordecai's system.
-	// Determine damage type from source tags.
 	FGameplayTag DamageTypeTag;
 	for (const FGameplayTag& Tag : NewRequest.SourceTags)
 	{
@@ -172,34 +279,26 @@ void UMordecaiDamagePopComponent::AddNumberPop(const FLyraNumberPopRequest& NewR
 }
 
 // ---------------------------------------------------------------------------
-// Static Broadcast Helpers (AC-065.4: vertical slice)
+// Static Broadcast Helpers
 // ---------------------------------------------------------------------------
 
 void UMordecaiDamagePopComponent::BroadcastDamagePop(
 	const UWorld* World, int32 DamageAmount, const FGameplayTag& DamageTypeTag,
 	const FVector& WorldLocation, bool bIsCritical)
 {
-	if (!World)
-	{
-		return;
-	}
-
-	// For vertical slice: fire on the first local player controller
-	APlayerController* PC = World->GetFirstPlayerController();
-	if (!PC)
-	{
-		return;
-	}
-
-	UMordecaiDamagePopComponent* PopComp = PC->FindComponentByClass<UMordecaiDamagePopComponent>();
-	if (PopComp)
-	{
-		PopComp->RequestDamagePop(DamageAmount, DamageTypeTag, WorldLocation, bIsCritical);
-	}
+	BroadcastDamagePopEx(World, DamageAmount, DamageTypeTag, WorldLocation, bIsCritical);
 }
 
-void UMordecaiDamagePopComponent::BroadcastHealingPop(
-	const UWorld* World, int32 HealAmount, const FVector& WorldLocation)
+void UMordecaiDamagePopComponent::BroadcastDamagePopEx(
+	const UWorld* World,
+	int32 DamageAmount,
+	const FGameplayTag& DamageTypeTag,
+	const FVector& WorldLocation,
+	bool bIsCritical,
+	bool bBlocked,
+	int32 ResistanceSign,
+	bool bImmune,
+	AActor* TargetActor)
 {
 	if (!World)
 	{
@@ -212,9 +311,36 @@ void UMordecaiDamagePopComponent::BroadcastHealingPop(
 		return;
 	}
 
-	UMordecaiDamagePopComponent* PopComp = PC->FindComponentByClass<UMordecaiDamagePopComponent>();
-	if (PopComp)
+	if (UMordecaiDamagePopComponent* PopComp = PC->FindComponentByClass<UMordecaiDamagePopComponent>())
 	{
-		PopComp->RequestHealingPop(HealAmount, WorldLocation);
+		PopComp->RequestDamagePopEx(
+			DamageAmount, DamageTypeTag, WorldLocation, bIsCritical,
+			bBlocked, ResistanceSign, bImmune, TargetActor);
+	}
+}
+
+void UMordecaiDamagePopComponent::BroadcastHealingPop(
+	const UWorld* World, int32 HealAmount, const FVector& WorldLocation)
+{
+	BroadcastHealingPopEx(World, HealAmount, WorldLocation, nullptr);
+}
+
+void UMordecaiDamagePopComponent::BroadcastHealingPopEx(
+	const UWorld* World, int32 HealAmount, const FVector& WorldLocation, AActor* TargetActor)
+{
+	if (!World)
+	{
+		return;
+	}
+
+	APlayerController* PC = World->GetFirstPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+
+	if (UMordecaiDamagePopComponent* PopComp = PC->FindComponentByClass<UMordecaiDamagePopComponent>())
+	{
+		PopComp->RequestHealingPopEx(HealAmount, WorldLocation, TargetActor);
 	}
 }

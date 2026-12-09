@@ -24,6 +24,8 @@ class UMordecaiPickupPromptWidget;
 class UMordecaiEquippedWeaponWidget;
 class UMordecaiEquipmentComponent;
 class UMordecaiPickupInteractionComponent;
+class UMordecaiDamagePopComponent;
+class UMordecaiDamagePopWidget;
 class UMordecaiSpellDataAsset;
 class UIndicatorLayer;
 class UCanvasPanel;
@@ -72,6 +74,17 @@ public:
 	/** Bind pickup/inventory assist prompts to the local pawn. */
 	void BindToInteraction(UMordecaiPickupInteractionComponent* Interaction);
 
+	/** Bind the preallocated 20-widget DamageNumber pool to the player's damage pop component (US-110). */
+	void BindToDamagePopComponent(UMordecaiDamagePopComponent* InDamagePopComponent);
+
+	/** Returns the number of preallocated UMordecaiDamagePopWidget instances owned by DamagePopCanvas. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|HUD")
+	int32 GetDamagePopPoolCount() const { return DamagePopPool.Num(); }
+
+	/** Returns the DamagePopCanvas layer inside the combat HUD root (US-110). */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|HUD")
+	UCanvasPanel* GetDamagePopCanvas() const { return DamagePopCanvas; }
+
 	/** Returns the number of non-null child widget slots (for smoke test verification). */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|HUD")
 	int32 GetBoundChildCount() const;
@@ -114,6 +127,10 @@ protected:
 	/** Full-screen projection surface for Lyra IndicatorSystem descriptors (US-092). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UIndicatorLayer> IndicatorLayer;
+
+	/** Full-screen HitTestInvisible canvas owning the preallocated 20-widget DamageNumber pool (US-110). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UCanvasPanel> DamagePopCanvas;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UOverlay> GaugePlate;
@@ -184,6 +201,8 @@ protected:
 
 private:
 	void BuildDefaultLayout();
+	void BuildDamagePopPool(UCanvasPanel* Root);
+	void UpdateDamagePops(float NowSeconds);
 	void BuildLowHealthFrame(UCanvasPanel* Root);
 	void BuildAimCursor(UCanvasPanel* Root);
 	void UpdateAimCursor();
@@ -191,6 +210,15 @@ private:
 	void OnHUDMaxHealthChanged(const FOnAttributeChangeData& Data);
 	void UpdateLowHealthFrame();
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+
+	static constexpr int32 DamagePopPoolCapacity = 20;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMordecaiDamagePopWidget>> DamagePopPool;
+
+	TArray<uint64> DamagePopSlotSequenceIds;
+	TWeakObjectPtr<UMordecaiDamagePopComponent> BoundDamagePopComponent;
+	bool bDamagePopThemeDirty = true;
 
 	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
 	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;

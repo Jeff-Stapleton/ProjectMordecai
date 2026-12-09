@@ -587,9 +587,9 @@ void AMordecaiProjectile::ApplyDamageToTarget(AActor* TargetActor, float DamageM
 		FGameplayTag DamageTag = UMordecaiGA_MeleeAttack::GetDamageTagForType(DamageProfile.DamageType);
 		const float DisplayMagnitude = bBlocked ? Defense.BlockedHealthDamage : UnblockedDisplayDamage;
 		int32 DisplayDamage = FMath::Abs(FMath::RoundToInt32(DisplayMagnitude));
-		UMordecaiDamagePopComponent::BroadcastDamagePop(
+		UMordecaiDamagePopComponent::BroadcastDamagePopEx(
 			TargetActor->GetWorld(), DisplayDamage, DamageTag, TargetActor->GetActorLocation(),
-			bIsCritical && !bBlocked);
+			bIsCritical && !bBlocked, bBlocked, /*ResistanceSign=*/0, /*bImmune=*/false, TargetActor);
 	}
 }
 

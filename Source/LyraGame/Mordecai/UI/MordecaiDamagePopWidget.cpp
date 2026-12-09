@@ -1,0 +1,408 @@
+// Project Mordecai — Tin Tally Damage Number Pop Widget (US-110)
+
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
+#include "Mordecai/MordecaiGameplayTags.h"
+#include "Mordecai/UI/TinTally/MordecaiUITypography.h"
+#include "Styling/SlateBrush.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiDamagePopWidget)
+
+namespace MordecaiDamagePopPrivate
+{
+	static const TCHAR* CritStarburstPath =
+		TEXT("/MordecaiCore/UI/TinTally/Textures/Badges/T_UI_Badge_FeatLegendary.T_UI_Badge_FeatLegendary");
+
+	static FSlateBrush MakeRoundedBrush(
+		const FLinearColor& Fill,
+		float Radius,
+		const FLinearColor& OutlineColor = FLinearColor::Transparent,
+		float OutlineWidth = 0.f)
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Fill);
+		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
+		Brush.OutlineSettings.Width = OutlineWidth;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
+		return Brush;
+	}
+}
+
+void UMordecaiDamagePopWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	SetVisibility(ESlateVisibility::Collapsed);
+
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		BuildDefaultContent();
+	}
+}
+
+void UMordecaiDamagePopWidget::BuildDefaultContent()
+{
+	RootRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("DamagePopRow"));
+	RootRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+	WidgetTree->RootWidget = RootRow;
+
+	// --- Digits + Optional Starburst + Optional Halo ---
+	DigitsOverlay = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("DigitsOverlay"));
+	if (UHorizontalBoxSlot* RowSlot = RootRow->AddChildToHorizontalBox(DigitsOverlay))
+	{
+		RowSlot->SetHorizontalAlignment(HAlign_Center);
+		RowSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	BurstContainer = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("BurstContainer"));
+	BurstContainer->SetVisibility(ESlateVisibility::Collapsed);
+	if (UOverlaySlot* BurstSlot = DigitsOverlay->AddChildToOverlay(BurstContainer))
+	{
+		BurstSlot->SetHorizontalAlignment(HAlign_Center);
+		BurstSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	UTexture2D* StarburstTex = LoadObject<UTexture2D>(nullptr, MordecaiDamagePopPrivate::CritStarburstPath);
+
+	BurstInkImage = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("BurstInkImage"));
+	if (StarburstTex)
+	{
+		BurstInkImage->SetBrushFromTexture(StarburstTex);
+	}
+	BurstInkImage->SetDesiredSizeOverride(FVector2D(96.f, 96.f));
+	if (UOverlaySlot* InkSlot = BurstContainer->AddChildToOverlay(BurstInkImage))
+	{
+		InkSlot->SetHorizontalAlignment(HAlign_Center);
+		InkSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	BurstFaceImage = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("BurstFaceImage"));
+	if (StarburstTex)
+	{
+		BurstFaceImage->SetBrushFromTexture(StarburstTex);
+	}
+	BurstFaceImage->SetDesiredSizeOverride(FVector2D(84.f, 84.f));
+	if (UOverlaySlot* FaceSlot = BurstContainer->AddChildToOverlay(BurstFaceImage))
+	{
+		FaceSlot->SetHorizontalAlignment(HAlign_Center);
+		FaceSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	HaloText = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("HaloText"));
+	HaloText->SetVisibility(ESlateVisibility::Collapsed);
+	MordecaiUITypography::Apply(HaloText, TEXT("pop"));
+	if (UOverlaySlot* HaloSlot = DigitsOverlay->AddChildToOverlay(HaloText))
+	{
+		HaloSlot->SetHorizontalAlignment(HAlign_Center);
+		HaloSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	DigitsText = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("DigitsText"));
+	MordecaiUITypography::Apply(DigitsText, TEXT("pop"));
+	if (UOverlaySlot* TextSlot = DigitsOverlay->AddChildToOverlay(DigitsText))
+	{
+		TextSlot->SetHorizontalAlignment(HAlign_Center);
+		TextSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	// --- Optional 22x22 Type / Modifier Stamp ---
+	StampOuterInk = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("StampOuterInk"));
+	StampOuterInk->SetPadding(FMargin(2.f));
+	StampOuterInk->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* StampSlot = RootRow->AddChildToHorizontalBox(StampOuterInk))
+	{
+		StampSlot->SetHorizontalAlignment(HAlign_Center);
+		StampSlot->SetVerticalAlignment(VAlign_Center);
+		StampSlot->SetPadding(FMargin(4.f, 0.f, 0.f, 0.f));
+	}
+
+	StampBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("StampBorder"));
+	StampBorder->SetPadding(FMargin(3.f));
+	StampOuterInk->SetContent(StampBorder);
+
+	UHorizontalBox* StampIcons = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("StampIcons"));
+	StampBorder->SetContent(StampIcons);
+
+	TypeGlyphImage = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("TypeGlyphImage"));
+	TypeGlyphImage->SetDesiredSizeOverride(FVector2D(16.f, 16.f));
+	TypeGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* TSlot = StampIcons->AddChildToHorizontalBox(TypeGlyphImage))
+	{
+		TSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	ModifierGlyphImage = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("ModifierGlyphImage"));
+	ModifierGlyphImage->SetDesiredSizeOverride(FVector2D(16.f, 16.f));
+	ModifierGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* MSlot = StampIcons->AddChildToHorizontalBox(ModifierGlyphImage))
+	{
+		MSlot->SetVerticalAlignment(VAlign_Center);
+		MSlot->SetPadding(FMargin(2.f, 0.f, 0.f, 0.f));
+	}
+}
+
+FString UMordecaiDamagePopWidget::FormatDisplayText(const FMordecaiDamagePopEntry& Entry)
+{
+	if (Entry.bImmune)
+	{
+		return TEXT("Immune");
+	}
+	const int32 AbsAmount = FMath::Abs(Entry.DamageAmount);
+	if (Entry.bIsHealing)
+	{
+		return FString::Printf(TEXT("+%d"), AbsAmount);
+	}
+	if (Entry.bIsCritical && !Entry.bBlocked)
+	{
+		return FString::Printf(TEXT("%d!"), AbsAmount);
+	}
+	return FString::Printf(TEXT("%d"), AbsAmount);
+}
+
+FString UMordecaiDamagePopWidget::GetTypeGlyphName(const FGameplayTag& DamageTypeTag)
+{
+	if (!DamageTypeTag.IsValid())
+	{
+		return FString();
+	}
+	// D15: Physical and its subtypes (Slash/Pierce/Blunt) show NO type glyph.
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Physical))
+	{
+		return FString();
+	}
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Fire))      return TEXT("fire");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Frost))     return TEXT("frost");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Lightning)) return TEXT("lightning");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Poison))    return TEXT("poison");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Corrosive)) return TEXT("corrosive");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Arcane))    return TEXT("arcane");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Shadow))    return TEXT("shadow");
+	if (DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Radiant))   return TEXT("radiant");
+	return FString();
+}
+
+bool UMordecaiDamagePopWidget::ShouldShowTypeGlyph(const FGameplayTag& DamageTypeTag)
+{
+	return !GetTypeGlyphName(DamageTypeTag).IsEmpty();
+}
+
+UTexture2D* UMordecaiDamagePopWidget::LoadGlyph(const FString& GlyphName)
+{
+	if (GlyphName.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FString Path = FString::Printf(
+		TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_%s.T_UI_Glyph_%s"),
+		*GlyphName, *GlyphName);
+	return LoadObject<UTexture2D>(nullptr, *Path);
+}
+
+void UMordecaiDamagePopWidget::ApplyPopEntry(
+	const FMordecaiDamagePopEntry& Entry,
+	EMordecaiUITheme Theme,
+	const FMordecaiUIThemeColors& Colors)
+{
+	using namespace MordecaiDamagePopPrivate;
+
+	const bool bHC = (Theme == EMordecaiUITheme::HighContrast);
+	const bool bIsCrit = Entry.bIsCritical && !Entry.bBlocked && !Entry.bIsHealing && !Entry.bImmune;
+	const bool bIsShadow = !Entry.bIsHealing && !Entry.bImmune
+		&& Entry.DamageTypeTag.IsValid()
+		&& Entry.DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Shadow);
+	const bool bIsRadiant = !Entry.bIsHealing && !Entry.bImmune
+		&& Entry.DamageTypeTag.IsValid()
+		&& Entry.DamageTypeTag.MatchesTag(MordecaiGameplayTags::Damage_Radiant);
+
+	const FString TextStr = FormatDisplayText(Entry);
+	const FText DisplayText = FText::FromString(TextStr);
+
+	// Font point size: normal 22.5pt (30px), crit 34pt (45px), blocked/immune 18pt (24px)
+	const float FontSizePt = bIsCrit ? 34.f : ((Entry.bBlocked || Entry.bImmune) ? 18.f : 22.5f);
+
+	// Resolve face color from active theme
+	FLinearColor FaceColor = Colors.DamagePhysical;
+	if (Entry.bIsHealing)
+	{
+		FaceColor = Colors.Heal;
+	}
+	else if (Entry.bImmune)
+	{
+		FaceColor = Colors.TextMuted;
+	}
+	else if (Entry.bBlocked)
+	{
+		FaceColor = Colors.TextMuted;
+	}
+	else
+	{
+		FaceColor = UMordecaiDamagePopComponent::GetThemeColorForDamageType(Entry.DamageTypeTag, Colors);
+	}
+
+	const int32 BaseOutlineSize = bHC ? 4 : 3;
+	const int32 HaloOutlineSize = bHC ? 6 : 5;
+
+	if (DigitsText)
+	{
+		DigitsText->SetText(DisplayText);
+		FSlateFontInfo Font = DigitsText->GetFont();
+		Font.Size = FMath::RoundToInt(FontSizePt);
+		Font.OutlineSettings.OutlineSize = (bIsShadow || bIsRadiant) ? 2 : BaseOutlineSize;
+		Font.OutlineSettings.OutlineColor = bIsShadow
+			? Colors.DamageShadowEdge
+			: (bIsRadiant ? Colors.Good : Colors.Ink);
+		DigitsText->SetFont(Font);
+		DigitsText->SetColorAndOpacity(FSlateColor(FaceColor));
+		DigitsText->SetShadowOffset(FVector2D(0.f, 3.f));
+		DigitsText->SetShadowColorAndOpacity(Colors.Ink);
+	}
+
+	if (HaloText)
+	{
+		if (bIsShadow || bIsRadiant)
+		{
+			HaloText->SetText(DisplayText);
+			FSlateFontInfo HaloFont = DigitsText ? DigitsText->GetFont() : HaloText->GetFont();
+			HaloFont.Size = FMath::RoundToInt(FontSizePt);
+			HaloFont.OutlineSettings.OutlineSize = HaloOutlineSize;
+			HaloFont.OutlineSettings.OutlineColor = Colors.Ink;
+			HaloText->SetFont(HaloFont);
+			HaloText->SetColorAndOpacity(FSlateColor(Colors.Ink));
+			HaloText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			HaloText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (BurstContainer)
+	{
+		BurstContainer->SetVisibility(bIsCrit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bIsCrit)
+		{
+			if (BurstInkImage)  { BurstInkImage->SetColorAndOpacity(Colors.Ink); }
+			if (BurstFaceImage) { BurstFaceImage->SetColorAndOpacity(Colors.Good); }
+		}
+	}
+
+	// --- Stamp: type glyph (never Physical per D15) + optional modifier glyph ---
+	FString TypeGlyphName;
+	if (Entry.bIsHealing)
+	{
+		TypeGlyphName = TEXT("heal");
+	}
+	else if (!Entry.bImmune)
+	{
+		TypeGlyphName = GetTypeGlyphName(Entry.DamageTypeTag);
+	}
+
+	FString ModifierGlyphName;
+	if (Entry.bImmune)
+	{
+		ModifierGlyphName = TEXT("immune");
+	}
+	else if (Entry.bBlocked)
+	{
+		ModifierGlyphName = TEXT("block");
+	}
+	else if (Entry.ResistanceSign > 0)
+	{
+		ModifierGlyphName = TEXT("arrow_up");
+	}
+	else if (Entry.ResistanceSign < 0)
+	{
+		ModifierGlyphName = TEXT("arrow_down");
+	}
+
+	const bool bShowType = !TypeGlyphName.IsEmpty();
+	const bool bShowMod = !ModifierGlyphName.IsEmpty();
+	const bool bShowStamp = bShowType || bShowMod;
+
+	if (TypeGlyphImage)
+	{
+		if (bShowType)
+		{
+			if (UTexture2D* Tex = LoadGlyph(TypeGlyphName))
+			{
+				TypeGlyphImage->SetBrushFromTexture(Tex);
+			}
+			TypeGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadowEdge : Colors.Ink);
+			TypeGlyphImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			TypeGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (ModifierGlyphImage)
+	{
+		if (bShowMod)
+		{
+			if (UTexture2D* Tex = LoadGlyph(ModifierGlyphName))
+			{
+				ModifierGlyphImage->SetBrushFromTexture(Tex);
+			}
+			ModifierGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadowEdge : Colors.Ink);
+			ModifierGlyphImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			ModifierGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (StampOuterInk && StampBorder)
+	{
+		if (bShowStamp)
+		{
+			const float RingRadius = 11.f;
+			StampOuterInk->SetBrush(MakeRoundedBrush(Colors.Ink, RingRadius + 2.f));
+			if (bIsShadow)
+			{
+				StampBorder->SetBrush(MakeRoundedBrush(
+					Colors.DamageShadow, RingRadius, Colors.DamageShadowEdge, 2.f));
+			}
+			else if (bIsRadiant)
+			{
+				StampBorder->SetBrush(MakeRoundedBrush(
+					Colors.DamageRadiant, RingRadius, Colors.Good, 2.f));
+			}
+			else
+			{
+				StampBorder->SetBrush(MakeRoundedBrush(
+					FaceColor, RingRadius, Colors.Ink, 1.5f));
+			}
+			StampOuterInk->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			StampOuterInk->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
