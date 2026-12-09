@@ -129,26 +129,45 @@ void UMordecaiConfirmationDialog::BuildDefaultLayout()
 {
 	using namespace MordecaiDialogPrivate;
 
+	// Root overlay: Border_TapToCloseZone sits behind DialogColumn as a sibling so clicks on
+	// the veil outside the plate cancel, while clicks on the plate/text are absorbed by PlateHitShield.
+	UOverlay* DialogRootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("DialogRootOverlay"));
+	WidgetTree->RootWidget = DialogRootOverlay;
+
 	Border_TapToCloseZone = WidgetTree->ConstructWidget<UCommonBorder>(UCommonBorder::StaticClass(), TEXT("Border_TapToCloseZone"));
 	Border_TapToCloseZone->SetPadding(FMargin(0.f));
-	WidgetTree->RootWidget = Border_TapToCloseZone;
-
-	VeilBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("VeilBorder"));
-	VeilBorder->SetHorizontalAlignment(HAlign_Center);
-	VeilBorder->SetVerticalAlignment(VAlign_Center);
-	VeilBorder->SetPadding(FMargin(24.f));
-	Border_TapToCloseZone->SetContent(VeilBorder);
+	Border_TapToCloseZone->SetVisibility(ESlateVisibility::Visible);
+	if (UOverlaySlot* VeilSlot = DialogRootOverlay->AddChildToOverlay(Border_TapToCloseZone))
+	{
+		VeilSlot->SetHorizontalAlignment(HAlign_Fill);
+		VeilSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
 	UVerticalBox* DialogColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DialogColumn"));
-	VeilBorder->SetContent(DialogColumn);
+	if (UOverlaySlot* ColSlot = DialogRootOverlay->AddChildToOverlay(DialogColumn))
+	{
+		ColSlot->SetHorizontalAlignment(HAlign_Center);
+		ColSlot->SetVerticalAlignment(VAlign_Center);
+		ColSlot->SetPadding(FMargin(24.f));
+	}
+
+	// Hit-absorbing wrapper around the plate so clicks on plate text never fall through to Border_TapToCloseZone
+	PlateHitShield = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PlateHitShield"));
+	FSlateBrush ShieldNoDraw;
+	ShieldNoDraw.DrawAs = ESlateBrushDrawType::NoDrawType;
+	PlateHitShield->SetBrush(ShieldNoDraw);
+	PlateHitShield->SetPadding(FMargin(0.f));
+	PlateHitShield->SetVisibility(ESlateVisibility::Visible);
+	PlateHitShield->OnMouseButtonDownEvent.BindDynamic(this, &ThisClass::HandlePlateHitShieldMouseButtonDown);
+	if (UVerticalBoxSlot* ShieldSlot = DialogColumn->AddChildToVerticalBox(PlateHitShield))
+	{
+		ShieldSlot->SetHorizontalAlignment(HAlign_Center);
+	}
 
 	// 640px centered Tin Tally menu plate
 	USizeBox* PlateSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DialogPlateSize"));
 	PlateSize->SetWidthOverride(DialogPlateWidth);
-	if (UVerticalBoxSlot* PlateSlot = DialogColumn->AddChildToVerticalBox(PlateSize))
-	{
-		PlateSlot->SetHorizontalAlignment(HAlign_Center);
-	}
+	PlateHitShield->SetContent(PlateSize);
 
 	const FMordecaiUIPrimitiveSpec PlateSpec = FMordecaiUIPrimitiveBuilder::Plate(
 		CurrentThemeColors, EMordecaiUIPrintDepth::Menu, CurrentTheme);
@@ -283,7 +302,7 @@ void UMordecaiConfirmationDialog::BuildDefaultLayout()
 		ButtonsSlot->SetHorizontalAlignment(HAlign_Right);
 	}
 
-	// Hint bar centered 24px below plate (shown when 2+ buttons exist)
+	// Hint bar centered 24px below plate per Dialog/README.md: [Left][Right] "Move" | [Enter] "Select"
 	HintBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DialogHintBar"));
 	if (UVerticalBoxSlot* HintSlot = DialogColumn->AddChildToVerticalBox(HintBar))
 	{
@@ -291,35 +310,43 @@ void UMordecaiConfirmationDialog::BuildDefaultLayout()
 		HintSlot->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
 	}
 
-	HintConfirmKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintConfirmKey"));
-	HintConfirmKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
-	if (UHorizontalBoxSlot* Slot1 = HintBar->AddChildToHorizontalBox(HintConfirmKey))
+	HintMoveLeftKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintMoveLeftKey"));
+	HintMoveLeftKey->SetKeyBindings(EKeys::Left, EKeys::Gamepad_DPad_Left);
+	if (UHorizontalBoxSlot* Slot1 = HintBar->AddChildToHorizontalBox(HintMoveLeftKey))
 	{
 		Slot1->SetVerticalAlignment(VAlign_Center);
-		Slot1->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+		Slot1->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
 	}
 
-	HintConfirmLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HintConfirmLabel"));
-	HintConfirmLabel->SetText(LOCTEXT("HintConfirm", "Confirm"));
-	MordecaiUITypography::Apply(HintConfirmLabel, TEXT("ui_label"));
-	if (UHorizontalBoxSlot* Slot2 = HintBar->AddChildToHorizontalBox(HintConfirmLabel))
+	HintMoveRightKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintMoveRightKey"));
+	HintMoveRightKey->SetKeyBindings(EKeys::Right, EKeys::Gamepad_DPad_Right);
+	if (UHorizontalBoxSlot* Slot1b = HintBar->AddChildToHorizontalBox(HintMoveRightKey))
+	{
+		Slot1b->SetVerticalAlignment(VAlign_Center);
+		Slot1b->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+	}
+
+	HintMoveLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HintMoveLabel"));
+	HintMoveLabel->SetText(LOCTEXT("HintMove", "Move"));
+	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
+	if (UHorizontalBoxSlot* Slot2 = HintBar->AddChildToHorizontalBox(HintMoveLabel))
 	{
 		Slot2->SetVerticalAlignment(VAlign_Center);
 		Slot2->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
 	}
 
-	HintBackKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintBackKey"));
-	HintBackKey->SetKeyBindings(EKeys::Escape, EKeys::Gamepad_FaceButton_Right);
-	if (UHorizontalBoxSlot* Slot3 = HintBar->AddChildToHorizontalBox(HintBackKey))
+	HintSelectKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintSelectKey"));
+	HintSelectKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
+	if (UHorizontalBoxSlot* Slot3 = HintBar->AddChildToHorizontalBox(HintSelectKey))
 	{
 		Slot3->SetVerticalAlignment(VAlign_Center);
 		Slot3->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
 	}
 
-	HintBackLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HintBackLabel"));
-	HintBackLabel->SetText(LOCTEXT("HintBack", "Back"));
-	MordecaiUITypography::Apply(HintBackLabel, TEXT("ui_label"));
-	if (UHorizontalBoxSlot* Slot4 = HintBar->AddChildToHorizontalBox(HintBackLabel))
+	HintSelectLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HintSelectLabel"));
+	HintSelectLabel->SetText(LOCTEXT("HintSelect", "Select"));
+	MordecaiUITypography::Apply(HintSelectLabel, TEXT("ui_label"));
+	if (UHorizontalBoxSlot* Slot4 = HintBar->AddChildToHorizontalBox(HintSelectLabel))
 	{
 		Slot4->SetVerticalAlignment(VAlign_Center);
 	}
@@ -345,7 +372,7 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 
 	const FText Body = (Descriptor && !Descriptor->Body.IsEmpty())
 		? Descriptor->Body
-		: GetFallbackErrorBody();
+		: (bIsErrorDialog ? GetFallbackErrorBody() : FText::GetEmpty());
 
 	if (Text_Title)
 	{
@@ -355,6 +382,9 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 	if (RichText_Description)
 	{
 		RichText_Description->SetText(Body);
+		RichText_Description->SetVisibility(Body.IsEmpty()
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::HitTestInvisible);
 	}
 
 	if (!EntryBox_Buttons)
@@ -429,6 +459,30 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 		Button->SetPrimaryStyle(bIsPrimary);
 		Button->SetLeadingBackKeycapVisible(bHasMultipleButtons && bIsPrimary);
 		Button->SetActionId(FName(*FString::Printf(TEXT("dialog_btn_%d"), Index)));
+
+		// Bind CancelAction on Cancelled actions (and DefaultBackAction on Declined, matching ULyraConfirmationScreen).
+		// Do not bind DefaultClickAction on Confirmed so Enter/A activates whichever button currently has focus.
+		if (Action.Result == ECommonMessagingResult::Cancelled)
+		{
+			FDataTableRowHandle EffectiveCancel = CancelAction;
+			if (EffectiveCancel.IsNull() && ICommonInputModule::IsAvailable())
+			{
+				EffectiveCancel = ICommonInputModule::GetSettings().GetDefaultBackAction();
+			}
+			if (!EffectiveCancel.IsNull())
+			{
+				Button->SetTriggeringInputAction(EffectiveCancel);
+			}
+		}
+		else if (Action.Result == ECommonMessagingResult::Declined && ICommonInputModule::IsAvailable())
+		{
+			const FDataTableRowHandle BackAction = ICommonInputModule::GetSettings().GetDefaultBackAction();
+			if (!BackAction.IsNull())
+			{
+				Button->SetTriggeringInputAction(BackAction);
+			}
+		}
+
 		Button->ApplyExplicitTheme(CurrentTheme, CurrentThemeColors);
 		Button->OnClicked().AddUObject(this, &ThisClass::CloseConfirmationWindow, Action.Result);
 
@@ -478,9 +532,9 @@ void UMordecaiConfirmationDialog::ApplyTheme(EMordecaiUITheme Theme, const FMord
 	CurrentThemeColors = Colors;
 	const float OutlineW = Theme == EMordecaiUITheme::HighContrast ? 3.f : 2.f;
 
-	if (VeilBorder)
+	if (Border_TapToCloseZone)
 	{
-		VeilBorder->SetBrushColor(Colors.Veil);
+		Border_TapToCloseZone->SetBrushColor(Colors.Veil);
 	}
 
 	if (DialogPlateOverlay)
@@ -531,24 +585,29 @@ void UMordecaiConfirmationDialog::ApplyTheme(EMordecaiUITheme Theme, const FMord
 		DialogDivider->SetBrushColor(Theme == EMordecaiUITheme::HighContrast ? Colors.Lip : Colors.Ink);
 	}
 
-	if (HintConfirmKey)
+	if (HintMoveLeftKey)
 	{
-		HintConfirmKey->ApplyExplicitTheme(Theme, Colors);
+		HintMoveLeftKey->ApplyExplicitTheme(Theme, Colors);
 	}
 
-	if (HintBackKey)
+	if (HintMoveRightKey)
 	{
-		HintBackKey->ApplyExplicitTheme(Theme, Colors);
+		HintMoveRightKey->ApplyExplicitTheme(Theme, Colors);
 	}
 
-	if (HintConfirmLabel)
+	if (HintSelectKey)
 	{
-		HintConfirmLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
+		HintSelectKey->ApplyExplicitTheme(Theme, Colors);
 	}
 
-	if (HintBackLabel)
+	if (HintMoveLabel)
 	{
-		HintBackLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
+		HintMoveLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
+	}
+
+	if (HintSelectLabel)
+	{
+		HintSelectLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
 	}
 
 	for (UMordecaiDialogButton* Button : OrderedButtons)
@@ -683,6 +742,13 @@ FEventReply UMordecaiConfirmationDialog::HandleTapToCloseZoneMouseButtonDown(FGe
 		Reply.NativeReply = FReply::Handled();
 	}
 
+	return Reply;
+}
+
+FEventReply UMordecaiConfirmationDialog::HandlePlateHitShieldMouseButtonDown(FGeometry MyGeometry, const FPointerEvent& MouseEvent)
+{
+	FEventReply Reply;
+	Reply.NativeReply = FReply::Handled();
 	return Reply;
 }
 

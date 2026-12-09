@@ -47,6 +47,8 @@
 #include "Input/CommonUIActionRouterBase.h"
 #include "InputMappingContext.h"
 #include "LoadingScreenManager.h"
+#include "PrimaryGameLayout.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
@@ -899,6 +901,29 @@ namespace MordecaiAgentBridge::State
 					}
 					DialogJson->SetArrayField(TEXT("buttons"), DialogButtons);
 					DialogJson->SetField(TEXT("focused_index"), FocusedIdx != INDEX_NONE ? MakeNumber(FocusedIdx) : NullValue());
+					FString DialogLayerName;
+					if (UPrimaryGameLayout* Layout = UPrimaryGameLayout::GetPrimaryGameLayout(PC))
+					{
+						static const TCHAR* const LayerTagNames[] = {
+							TEXT("UI.Layer.Modal"),
+							TEXT("UI.Layer.Menu"),
+							TEXT("UI.Layer.GameMenu"),
+							TEXT("UI.Layer.Game")
+						};
+						for (const TCHAR* TagName : LayerTagNames)
+						{
+							const FGameplayTag LayerTag = FGameplayTag::RequestGameplayTag(FName(TagName), false);
+							if (UCommonActivatableWidgetContainerBase* LayerStack = LayerTag.IsValid() ? Layout->GetLayerWidget(LayerTag) : nullptr)
+							{
+								if (LayerStack->GetWidgetList().Contains(DialogWidget))
+								{
+									DialogLayerName = TagName;
+									break;
+								}
+							}
+						}
+					}
+					DialogJson->SetField(TEXT("layer"), DialogLayerName.IsEmpty() ? NullValue() : StringValue(DialogLayerName));
 					Entry->SetObjectField(TEXT("dialog"), DialogJson);
 				}
 				if (const UMordecaiCharacterSheetWidget* CharacterSheet =
@@ -1693,6 +1718,27 @@ namespace MordecaiAgentBridge::State
 			? StringValue(ListPlaceholder->GetText().ToString()) : NullValue());
 		Tab->SetField(TEXT("ledger_placeholder"), LedgerPlaceholder && IsWidgetOnScreen(LedgerPlaceholder)
 			? StringValue(LedgerPlaceholder->GetText().ToString()) : NullValue());
+
+		const UWidget* ListAreaOverlay = Inventory->WidgetTree->FindWidget(TEXT("ListAreaOverlay"));
+		const UWidget* ListEmptyTag = Inventory->WidgetTree->FindWidget(TEXT("ListEmptyTag"));
+		Tab->SetField(TEXT("list_area_rect"), ListAreaOverlay && IsWidgetOnScreen(ListAreaOverlay)
+			? WidgetRect(ListAreaOverlay, Transform) : NullValue());
+		Tab->SetField(TEXT("list_empty_tag_rect"), ListEmptyTag && IsWidgetOnScreen(ListEmptyTag)
+			? WidgetRect(ListEmptyTag, Transform) : NullValue());
+
+		TArray<TSharedPtr<FJsonValue>> FilterRects;
+		if (const UPanelWidget* FilterBar = Inventory->WidgetTree->FindWidget<UPanelWidget>(TEXT("FilterBar")))
+		{
+			for (int32 ChildIdx = 0; ChildIdx < FilterBar->GetChildrenCount(); ++ChildIdx)
+			{
+				const UWidget* Child = FilterBar->GetChildAt(ChildIdx);
+				if (Child && IsWidgetOnScreen(Child))
+				{
+					FilterRects.Add(WidgetRect(Child, Transform));
+				}
+			}
+		}
+		Tab->SetArrayField(TEXT("filter_rects"), FilterRects);
 		return MakeShared<FJsonValueObject>(Tab);
 	}
 

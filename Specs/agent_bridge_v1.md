@@ -507,7 +507,7 @@ These were found while mapping Phase 2. They are game bugs to file, and the brid
 ## 10. Dialog metadata in `widgets[]` (US-109)
 
 Visible `UMordecaiConfirmationDialog` / `UMordecaiErrorDialog` widgets reported in `state.widgets[]` carry a `dialog` object alongside `texts` and `buttons`:
-- `is_error` (bool), `title` (string), `body` (string)
-- `safe_button_index` (int), `focused_index` (int, `-1` when none has keyboard focus)
-- `buttons[]`: `{id, label, center, enabled, index, primary, focused}` for every `UMordecaiDialogButton` inside `EntryBox_Buttons`
+- `is_error` (bool), `title` (string), `body` (string), `layer` (string or `null`, e.g. `"UI.Layer.Modal"`)
+- `safe_button_index` (int), `focused_index` (int or `null` when none has keyboard focus)
+- `buttons[]`: `{index, label, primary, focused, center, rect}` for every `UMordecaiDialogButton` inside `EntryBox_Buttons` (no `id` or `enabled`)
 - `URichTextBlock` descendants also contribute plain text to `widgets[].texts` so dialog body copy is inspectable.

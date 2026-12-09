@@ -102,6 +102,9 @@ private:
 	UFUNCTION()
 	FEventReply HandleTapToCloseZoneMouseButtonDown(FGeometry MyGeometry, const FPointerEvent& MouseEvent);
 
+	UFUNCTION()
+	FEventReply HandlePlateHitShieldMouseButtonDown(FGeometry MyGeometry, const FPointerEvent& MouseEvent);
+
 	void BuildDefaultLayout();
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 	void RefreshErrorBandVisibility();
@@ -117,7 +120,7 @@ private:
 	TArray<TObjectPtr<UMordecaiDialogButton>> OrderedButtons;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBorder> VeilBorder;
+	TObjectPtr<UBorder> PlateHitShield;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UOverlay> DialogPlateOverlay;
@@ -144,16 +147,19 @@ private:
 	TObjectPtr<UHorizontalBox> HintBar;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintConfirmKey;
+	TObjectPtr<UMordecaiKeycapWidget> HintMoveLeftKey;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintBackKey;
+	TObjectPtr<UMordecaiKeycapWidget> HintMoveRightKey;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> HintConfirmLabel;
+	TObjectPtr<UTextBlock> HintMoveLabel;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> HintBackLabel;
+	TObjectPtr<UMordecaiKeycapWidget> HintSelectKey;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> HintSelectLabel;
 
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
