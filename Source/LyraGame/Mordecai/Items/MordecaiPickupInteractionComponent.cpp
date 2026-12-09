@@ -108,9 +108,18 @@ void UMordecaiPickupInteractionComponent::EvaluateFocus()
 
 	SetComponentTickEnabled(InRangePickups.Num() > 0);
 
-	if (Nearest != FocusedPickup.Get())
+	AMordecaiItemPickup* PreviousFocused = FocusedPickup.Get();
+	if (Nearest != PreviousFocused)
 	{
+		if (PreviousFocused && !PreviousFocused->IsActorBeingDestroyed())
+		{
+			PreviousFocused->SetLabelFocused(false);
+		}
 		FocusedPickup = Nearest;
+		if (Nearest && !Nearest->IsActorBeingDestroyed())
+		{
+			Nearest->SetLabelFocused(true);
+		}
 		OnFocusedPickupChanged.Broadcast(Nearest, Nearest ? Nearest->GetItemDisplayName() : FText::GetEmpty());
 	}
 }

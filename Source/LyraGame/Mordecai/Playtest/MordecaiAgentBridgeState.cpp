@@ -80,6 +80,7 @@
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
+#include "Mordecai/UI/MordecaiPickupLabelWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
@@ -1168,6 +1169,89 @@ namespace MordecaiAgentBridge::State
 		return Entry;
 	}
 
+	namespace
+	{
+		bool IsPickupLabelWidgetComponent(const UWidgetComponent* WidgetComponent)
+		{
+			if (!WidgetComponent)
+			{
+				return false;
+			}
+			if (const UUserWidget* UserWidget = WidgetComponent->GetUserWidgetObject())
+			{
+				if (UserWidget->IsA<UMordecaiPickupLabelWidget>())
+				{
+					return true;
+				}
+			}
+			const TSubclassOf<UUserWidget> WidgetClass = WidgetComponent->GetWidgetClass();
+			return WidgetClass && WidgetClass->IsChildOf(UMordecaiPickupLabelWidget::StaticClass());
+		}
+	}
+
+	TSharedRef<FJsonObject> MakePickupLabelEntry(const UWidgetComponent* WidgetComp, const AActor* Owner, const FRotator* ViewRotation)
+	{
+		using namespace StatePrivate;
+		const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		if (!WidgetComp)
+		{
+			return Entry;
+		}
+		Entry->SetStringField(TEXT("component"), WidgetComp->GetName());
+
+		FString DisplayText;
+		EMordecaiPickupLabelState LabelState = EMordecaiPickupLabelState::Near;
+		if (const UMordecaiPickupLabelWidget* LabelWidget = Cast<UMordecaiPickupLabelWidget>(WidgetComp->GetUserWidgetObject()))
+		{
+			DisplayText = LabelWidget->GetDisplayNameText().ToString();
+			LabelState = LabelWidget->GetLabelState();
+		}
+		else if (const AMordecaiItemPickup* Pickup = Cast<AMordecaiItemPickup>(Owner))
+		{
+			DisplayText = Pickup->GetItemDisplayName().ToString();
+			LabelState = Pickup->GetLabelState();
+		}
+
+		Entry->SetStringField(TEXT("text"), DisplayText);
+		const UUserWidget* UserWidget = WidgetComp->GetUserWidgetObject();
+		const bool bHasViewport = WidgetComp->GetWorld() && WidgetComp->GetWorld()->GetGameViewport() != nullptr;
+		const bool bWidgetShown = UserWidget
+			? ((bHasViewport ? WidgetComp->IsWidgetVisible() : true)
+				&& UserWidget->GetVisibility() != ESlateVisibility::Collapsed
+				&& UserWidget->GetVisibility() != ESlateVisibility::Hidden)
+			: true;
+		const bool bVisible = WidgetComp->IsRegistered()
+			&& WidgetComp->IsVisible()
+			&& !WidgetComp->bHiddenInGame
+			&& bWidgetShown
+			&& !(Owner && Owner->IsHidden());
+		Entry->SetBoolField(TEXT("visible"), bVisible);
+
+		if (ViewRotation)
+		{
+			if (WidgetComp->GetWidgetSpace() == EWidgetSpace::Screen)
+			{
+				// Screen-space UWidgetComponent always faces the camera square and reads left to right.
+				Entry->SetField(TEXT("facing"), MakeNumber(1.0));
+				Entry->SetField(TEXT("upright"), MakeNumber(1.0));
+			}
+			else
+			{
+				const FRotationMatrix View(*ViewRotation);
+				Entry->SetField(TEXT("facing"), MakeNumber(FVector::DotProduct(WidgetComp->GetForwardVector(), -View.GetUnitAxis(EAxis::X))));
+				Entry->SetField(TEXT("upright"), MakeNumber(FVector::DotProduct(-WidgetComp->GetRightVector(), View.GetUnitAxis(EAxis::Y))));
+			}
+		}
+		else
+		{
+			Entry->SetField(TEXT("facing"), NullValue());
+			Entry->SetField(TEXT("upright"), NullValue());
+		}
+
+		Entry->SetStringField(TEXT("state"), UMordecaiPickupLabelWidget::GetStateName(LabelState));
+		return Entry;
+	}
+
 	TSharedRef<FJsonObject> MakeFacingArrowEntry(const UArrowComponent* Arrow, const AActor* Owner)
 	{
 		using namespace StatePrivate;
@@ -1293,11 +1377,18 @@ namespace MordecaiAgentBridge::State
 		Entry->SetArrayField(TEXT("tags"), ASC ? TagsToJson(ASC->GetOwnedGameplayTags()) : TArray<TSharedPtr<FJsonValue>>());
 
 		TArray<TSharedPtr<FJsonValue>> Widgets;
+		TArray<TSharedPtr<FJsonValue>> TextLabels;
 		TInlineComponentArray<UWidgetComponent*> WidgetComponents(Actor);
 		for (const UWidgetComponent* WidgetComponent : WidgetComponents)
 		{
 			if (!WidgetComponent)
 			{
+				continue;
+			}
+			if (IsPickupLabelWidgetComponent(WidgetComponent))
+			{
+				// US-110: Screen-space PickupLabel NameTag goes in text_labels, never widgets (one list only).
+				TextLabels.Add(MakeShared<FJsonValueObject>(MakePickupLabelEntry(WidgetComponent, Actor, ViewRotation)));
 				continue;
 			}
 			const TSharedRef<FJsonObject> Widget = MakeShared<FJsonObject>();
@@ -1310,7 +1401,6 @@ namespace MordecaiAgentBridge::State
 		}
 		Entry->SetArrayField(TEXT("widgets"), Widgets);
 
-		TArray<TSharedPtr<FJsonValue>> TextLabels;
 		TInlineComponentArray<UTextRenderComponent*> TextComponents(Actor);
 		for (const UTextRenderComponent* TextComponent : TextComponents)
 		{
