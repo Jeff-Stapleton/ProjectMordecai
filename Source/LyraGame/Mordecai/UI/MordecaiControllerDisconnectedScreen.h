@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "CommonInputTypeEnum.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "UI/Foundation/LyraControllerDisconnectedScreen.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -97,26 +98,31 @@ public:
 	virtual void Deinitialize() override;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Dialog")
-	bool IsDisconnectScreenShown() const { return bScreenRequested || ActiveScreen.IsValid(); }
+	bool IsDisconnectScreenShown() const { return bScreenRequested && ActiveScreen.IsValid(); }
 
 	UMordecaiControllerDisconnectedScreen* GetActiveScreen() const { return ActiveScreen.Get(); }
 
 	void SetLayoutOverrideForTest(UPrimaryGameLayout* InLayout);
 
-	/** Deterministic state-machine hooks for Tier 1 tests. */
+	/** Deterministic state-machine hooks for Tier 1 tests (delegate to the same internal handlers as real delegates). */
 	void HandleInputTypeChangedForTest(ECommonInputType NewInputType, FInputDeviceId ActiveGamepadId = FInputDeviceId());
 	void HandleDeviceConnectionChangedForTest(EInputDeviceConnectionState NewState, FInputDeviceId DeviceId, bool bIsGamepad);
 
 private:
-	void BindCommonInput();
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void HandleInputDeviceConnectionChanged(EInputDeviceConnectionState NewState, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId);
-	void ShowDisconnectScreen();
+	void ProcessInputMethodChanged(ECommonInputType NewInputType, FInputDeviceId OptionalActiveGamepadId = FInputDeviceId());
+	void ProcessGamepadPresenceChanged(EInputDeviceConnectionState NewState, FInputDeviceId DeviceId, bool bHasConnectedGamepad);
+	void RequestShowDisconnectScreen();
+	bool TryPushDisconnectScreen();
+	void EnsureRetryTicker();
+	void StopRetryTicker();
 	void HideDisconnectScreen();
 	UPrimaryGameLayout* ResolveLayout() const;
 
 	ECommonInputType LastInputType = ECommonInputType::MouseAndKeyboard;
 	FInputDeviceId ActiveGamepadDeviceId;
+	bool bDisconnectPending = false;
 	bool bScreenRequested = false;
 
 	UPROPERTY(Transient)
@@ -125,4 +131,5 @@ private:
 	TWeakObjectPtr<UPrimaryGameLayout> LayoutOverride;
 	FDelegateHandle ConnectionChangedHandle;
 	FDelegateHandle InputMethodChangedHandle;
+	FTSTicker::FDelegateHandle RetryTickerHandle;
 };

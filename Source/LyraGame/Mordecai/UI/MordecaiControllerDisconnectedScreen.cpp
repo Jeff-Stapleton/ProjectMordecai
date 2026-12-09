@@ -275,15 +275,22 @@ void UMordecaiControllerDisconnectSubsystem::Initialize(FSubsystemCollectionBase
 {
 	Super::Initialize(Collection);
 
+	if (UCommonInputSubsystem* CommonInput = Collection.InitializeDependency<UCommonInputSubsystem>())
+	{
+		LastInputType = CommonInput->GetCurrentInputType();
+		InputMethodChangedHandle = CommonInput->OnInputMethodChangedNative.AddUObject(
+			this, &ThisClass::HandleInputMethodChanged);
+	}
+
 	IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
 	ConnectionChangedHandle = Mapper.GetOnInputDeviceConnectionChange().AddUObject(
 		this, &ThisClass::HandleInputDeviceConnectionChanged);
-
-	BindCommonInput();
 }
 
 void UMordecaiControllerDisconnectSubsystem::Deinitialize()
 {
+	StopRetryTicker();
+
 	if (ConnectionChangedHandle.IsValid())
 	{
 		IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(ConnectionChangedHandle);
@@ -308,30 +315,10 @@ void UMordecaiControllerDisconnectSubsystem::SetLayoutOverrideForTest(UPrimaryGa
 	LayoutOverride = InLayout;
 }
 
-void UMordecaiControllerDisconnectSubsystem::BindCommonInput()
-{
-	ULocalPlayer* LP = GetLocalPlayer();
-	if (!LP)
-	{
-		return;
-	}
-
-	if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LP))
-	{
-		LastInputType = CommonInput->GetCurrentInputType();
-		InputMethodChangedHandle = CommonInput->OnInputMethodChangedNative.AddUObject(
-			this, &ThisClass::HandleInputMethodChanged);
-	}
-}
-
 void UMordecaiControllerDisconnectSubsystem::HandleInputMethodChanged(ECommonInputType NewInputType)
 {
-	LastInputType = NewInputType;
-	if (NewInputType == ECommonInputType::MouseAndKeyboard || NewInputType == ECommonInputType::Touch)
-	{
-		HideDisconnectScreen();
-	}
-	else if (NewInputType == ECommonInputType::Gamepad)
+	FInputDeviceId DetectedGamepad;
+	if (NewInputType == ECommonInputType::Gamepad)
 	{
 		if (ULocalPlayer* LP = GetLocalPlayer())
 		{
@@ -347,7 +334,7 @@ void UMordecaiControllerDisconnectSubsystem::HandleInputMethodChanged(ECommonInp
 						const FHardwareDeviceIdentifier Info = DeviceSub->GetInputDeviceHardwareIdentifier(Dev);
 						if (Info.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad)
 						{
-							ActiveGamepadDeviceId = Dev;
+							DetectedGamepad = Dev;
 							break;
 						}
 					}
@@ -355,6 +342,8 @@ void UMordecaiControllerDisconnectSubsystem::HandleInputMethodChanged(ECommonInp
 			}
 		}
 	}
+
+	ProcessInputMethodChanged(NewInputType, DetectedGamepad);
 }
 
 void UMordecaiControllerDisconnectSubsystem::HandleInputDeviceConnectionChanged(
@@ -368,29 +357,83 @@ void UMordecaiControllerDisconnectSubsystem::HandleInputDeviceConnectionChanged(
 		return;
 	}
 
-	bool bIsGamepad = false;
+	// Classify by scanning remaining connected gamepads mapped to this player (matches ULyraHUDLayout),
+	// rather than querying the hardware identifier of a device that was just disconnected.
+	bool bHasConnectedGamepad = false;
+	const IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+	TArray<FInputDeviceId> MappedDevices;
+	DeviceMapper.GetAllInputDevicesForUser(PlatformUserId, MappedDevices);
 	if (UInputDeviceSubsystem* DeviceSub = UInputDeviceSubsystem::Get())
 	{
-		const FHardwareDeviceIdentifier Info = DeviceSub->GetInputDeviceHardwareIdentifier(DeviceId);
-		bIsGamepad = (Info.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad);
+		for (const FInputDeviceId MappedDevice : MappedDevices)
+		{
+			if (DeviceMapper.GetInputDeviceConnectionState(MappedDevice) == EInputDeviceConnectionState::Connected)
+			{
+				const FHardwareDeviceIdentifier HardwareInfo = DeviceSub->GetInputDeviceHardwareIdentifier(MappedDevice);
+				if (HardwareInfo.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad)
+				{
+					bHasConnectedGamepad = true;
+					break;
+				}
+			}
+		}
 	}
 
-	HandleDeviceConnectionChangedForTest(NewState, DeviceId, bIsGamepad);
+	ProcessGamepadPresenceChanged(NewState, DeviceId, bHasConnectedGamepad);
+}
+
+void UMordecaiControllerDisconnectSubsystem::ProcessInputMethodChanged(
+	ECommonInputType NewInputType,
+	FInputDeviceId OptionalActiveGamepadId)
+{
+	LastInputType = NewInputType;
+	if (NewInputType == ECommonInputType::MouseAndKeyboard || NewInputType == ECommonInputType::Touch)
+	{
+		HideDisconnectScreen();
+	}
+	else if (NewInputType == ECommonInputType::Gamepad)
+	{
+		if (OptionalActiveGamepadId.IsValid())
+		{
+			ActiveGamepadDeviceId = OptionalActiveGamepadId;
+		}
+		if (bDisconnectPending && !ActiveScreen.IsValid())
+		{
+			TryPushDisconnectScreen();
+		}
+	}
+}
+
+void UMordecaiControllerDisconnectSubsystem::ProcessGamepadPresenceChanged(
+	EInputDeviceConnectionState NewState,
+	FInputDeviceId DeviceId,
+	bool bHasConnectedGamepad)
+{
+	if (NewState == EInputDeviceConnectionState::Disconnected)
+	{
+		if (LastInputType == ECommonInputType::Gamepad && !bHasConnectedGamepad)
+		{
+			RequestShowDisconnectScreen();
+		}
+	}
+	else if (NewState == EInputDeviceConnectionState::Connected)
+	{
+		if (bHasConnectedGamepad)
+		{
+			if (DeviceId.IsValid())
+			{
+				ActiveGamepadDeviceId = DeviceId;
+			}
+			HideDisconnectScreen();
+		}
+	}
 }
 
 void UMordecaiControllerDisconnectSubsystem::HandleInputTypeChangedForTest(
 	ECommonInputType NewInputType,
 	FInputDeviceId ActiveGamepadId)
 {
-	LastInputType = NewInputType;
-	if (NewInputType == ECommonInputType::Gamepad && ActiveGamepadId.IsValid())
-	{
-		ActiveGamepadDeviceId = ActiveGamepadId;
-	}
-	else if (NewInputType == ECommonInputType::MouseAndKeyboard || NewInputType == ECommonInputType::Touch)
-	{
-		HideDisconnectScreen();
-	}
+	ProcessInputMethodChanged(NewInputType, ActiveGamepadId);
 }
 
 void UMordecaiControllerDisconnectSubsystem::HandleDeviceConnectionChangedForTest(
@@ -402,45 +445,90 @@ void UMordecaiControllerDisconnectSubsystem::HandleDeviceConnectionChangedForTes
 	{
 		return;
 	}
+	const bool bHasConnectedGamepad = (NewState == EInputDeviceConnectionState::Connected);
+	ProcessGamepadPresenceChanged(NewState, DeviceId, bHasConnectedGamepad);
+}
 
-	if (NewState == EInputDeviceConnectionState::Disconnected)
+void UMordecaiControllerDisconnectSubsystem::RequestShowDisconnectScreen()
+{
+	bDisconnectPending = true;
+	if (!TryPushDisconnectScreen())
 	{
-		const bool bMatchesActivePad = !ActiveGamepadDeviceId.IsValid() || DeviceId == ActiveGamepadDeviceId;
-		if (LastInputType == ECommonInputType::Gamepad && bMatchesActivePad)
-		{
-			ShowDisconnectScreen();
-		}
-	}
-	else if (NewState == EInputDeviceConnectionState::Connected)
-	{
-		const bool bMatchesActivePad = !ActiveGamepadDeviceId.IsValid() || DeviceId == ActiveGamepadDeviceId;
-		if (bMatchesActivePad)
-		{
-			ActiveGamepadDeviceId = DeviceId;
-			HideDisconnectScreen();
-		}
+		EnsureRetryTicker();
 	}
 }
 
-void UMordecaiControllerDisconnectSubsystem::ShowDisconnectScreen()
+bool UMordecaiControllerDisconnectSubsystem::TryPushDisconnectScreen()
 {
-	bScreenRequested = true;
 	if (ActiveScreen.IsValid())
+	{
+		bScreenRequested = true;
+		StopRetryTicker();
+		return true;
+	}
+
+	UPrimaryGameLayout* Layout = ResolveLayout();
+	if (!Layout)
+	{
+		return false;
+	}
+
+	UMordecaiControllerDisconnectedScreen* Pushed = Layout->PushWidgetToLayerStack<UMordecaiControllerDisconnectedScreen>(
+		TAG_Mordecai_Disconnect_Layer_Modal,
+		UMordecaiControllerDisconnectedScreen::StaticClass());
+	if (!Pushed)
+	{
+		return false;
+	}
+
+	ActiveScreen = Pushed;
+	bScreenRequested = true;
+	StopRetryTicker();
+	return true;
+}
+
+void UMordecaiControllerDisconnectSubsystem::EnsureRetryTicker()
+{
+	if (RetryTickerHandle.IsValid())
 	{
 		return;
 	}
+	TWeakObjectPtr<UMordecaiControllerDisconnectSubsystem> WeakThis(this);
+	RetryTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([WeakThis](float) -> bool
+		{
+			UMordecaiControllerDisconnectSubsystem* Self = WeakThis.Get();
+			if (!Self || !Self->bDisconnectPending)
+			{
+				if (Self)
+				{
+					Self->RetryTickerHandle.Reset();
+				}
+				return false;
+			}
+			if (Self->TryPushDisconnectScreen())
+			{
+				return false;
+			}
+			return true;
+		}));
+}
 
-	if (UPrimaryGameLayout* Layout = ResolveLayout())
+void UMordecaiControllerDisconnectSubsystem::StopRetryTicker()
+{
+	if (RetryTickerHandle.IsValid())
 	{
-		ActiveScreen = Layout->PushWidgetToLayerStack<UMordecaiControllerDisconnectedScreen>(
-			TAG_Mordecai_Disconnect_Layer_Modal,
-			UMordecaiControllerDisconnectedScreen::StaticClass());
+		FTSTicker::GetCoreTicker().RemoveTicker(RetryTickerHandle);
+		RetryTickerHandle.Reset();
 	}
 }
 
 void UMordecaiControllerDisconnectSubsystem::HideDisconnectScreen()
 {
+	bDisconnectPending = false;
 	bScreenRequested = false;
+	StopRetryTicker();
+
 	if (UMordecaiControllerDisconnectedScreen* Screen = ActiveScreen.Get())
 	{
 		ActiveScreen.Reset();
