@@ -11,12 +11,266 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
 #include "Mordecai/UI/TinTally/MordecaiUITypography.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SLeafWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiDeathScreenWidget)
+
+// ---------------------------------------------------------------------------
+// SMordecaiCountdownRing & UMordecaiCountdownRingWidget
+// ---------------------------------------------------------------------------
+
+class SMordecaiCountdownRing : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMordecaiCountdownRing)
+		: _Progress(1.f)
+		, _Theme(EMordecaiUITheme::Diorama)
+		, _Colors(FMordecaiUIThemeColors::MakeDiorama())
+	{}
+		SLATE_ARGUMENT(float, Progress)
+		SLATE_ARGUMENT(EMordecaiUITheme, Theme)
+		SLATE_ARGUMENT(FMordecaiUIThemeColors, Colors)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		Progress = FMath::Clamp(InArgs._Progress, 0.f, 1.f);
+		Theme = InArgs._Theme;
+		Colors = InArgs._Colors;
+	}
+
+	void SetProgress(float InProgress)
+	{
+		const float Clamped = FMath::Clamp(InProgress, 0.f, 1.f);
+		if (!FMath::IsNearlyEqual(Progress, Clamped, 1e-4f))
+		{
+			Progress = Clamped;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+
+	void SetTheme(EMordecaiUITheme InTheme, const FMordecaiUIThemeColors& InColors)
+	{
+		Theme = InTheme;
+		Colors = InColors;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override
+	{
+		return FVector2D(132.f, 132.f);
+	}
+
+	virtual int32 OnPaint(
+		const FPaintArgs& Args,
+		const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override
+	{
+		if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+		{
+			return LayerId;
+		}
+
+		const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+		if (!WhiteBrush)
+		{
+			return LayerId;
+		}
+		const FSlateResourceHandle ResourceHandle =
+			FSlateApplication::Get().GetRenderer()->GetResourceHandle(*WhiteBrush);
+
+		const FVector2f Size = AllottedGeometry.GetLocalSize();
+		const float Diameter = FMath::Min(Size.X, Size.Y);
+		if (Diameter <= 2.f)
+		{
+			return LayerId;
+		}
+
+		const FVector2f Center(Size.X * 0.5f, Size.Y * 0.5f);
+		const float OuterR = Diameter * 0.5f;
+		const float Scale = Diameter / 132.f;
+		const FSlateRenderTransform& Transform = AllottedGeometry.GetAccumulatedRenderTransform();
+
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		Verts.Reserve(1024);
+		Indices.Reserve(2048);
+
+		auto AddDisc = [&Verts, &Indices, &Transform](
+			const FVector2f& InCenter,
+			float Radius,
+			int32 Segments,
+			const FLinearColor& LinearColor)
+		{
+			if (Radius <= 0.f || Segments < 3 || LinearColor.A <= 0.f)
+			{
+				return;
+			}
+			const FColor Col = LinearColor.ToFColor(true);
+			const SlateIndex BaseIdx = static_cast<SlateIndex>(Verts.Num());
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, InCenter, FVector2f(0.5f, 0.5f), Col));
+			for (int32 i = 0; i <= Segments; ++i)
+			{
+				const float Angle = (static_cast<float>(i) / static_cast<float>(Segments)) * UE_TWO_PI;
+				const FVector2f Pt(InCenter.X + FMath::Cos(Angle) * Radius, InCenter.Y + FMath::Sin(Angle) * Radius);
+				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, Pt, FVector2f(0.5f, 0.5f), Col));
+			}
+			for (int32 i = 0; i < Segments; ++i)
+			{
+				Indices.Add(BaseIdx);
+				Indices.Add(BaseIdx + 1 + i);
+				Indices.Add(BaseIdx + 2 + i);
+			}
+		};
+
+		auto AddRingArc = [&Verts, &Indices, &Transform](
+			const FVector2f& InCenter,
+			float InnerR,
+			float OuterRad,
+			float StartRad,
+			float EndRad,
+			int32 Segments,
+			const FLinearColor& LinearColor)
+		{
+			if (OuterRad <= InnerR || Segments < 1 || LinearColor.A <= 0.f)
+			{
+				return;
+			}
+			const FColor Col = LinearColor.ToFColor(true);
+			const SlateIndex BaseIdx = static_cast<SlateIndex>(Verts.Num());
+			for (int32 i = 0; i <= Segments; ++i)
+			{
+				const float T = static_cast<float>(i) / static_cast<float>(Segments);
+				const float Angle = FMath::Lerp(StartRad, EndRad, T);
+				const float C = FMath::Cos(Angle);
+				const float S = FMath::Sin(Angle);
+				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+					Transform, FVector2f(InCenter.X + C * InnerR, InCenter.Y + S * InnerR), FVector2f(0.5f, 0.5f), Col));
+				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(
+					Transform, FVector2f(InCenter.X + C * OuterRad, InCenter.Y + S * OuterRad), FVector2f(0.5f, 0.5f), Col));
+			}
+			for (int32 i = 0; i < Segments; ++i)
+			{
+				const SlateIndex I0 = BaseIdx + i * 2;
+				Indices.Add(I0);
+				Indices.Add(I0 + 1);
+				Indices.Add(I0 + 3);
+				Indices.Add(I0);
+				Indices.Add(I0 + 3);
+				Indices.Add(I0 + 2);
+			}
+		};
+
+		const bool bHC = Theme == EMordecaiUITheme::HighContrast;
+		const float OuterOutlineW = (bHC ? 4.f : 3.f) * Scale;
+		const float LipW = 2.f * Scale;
+		const float BandW = 7.f * Scale;
+		const float InnerInkW = 2.f * Scale;
+
+		// 1. HUD print shadow (Colors.Ink, 4px drop)
+		FLinearColor PrintCol = Colors.Ink;
+		PrintCol.A = bHC ? 1.f : 0.55f;
+		AddDisc(Center + FVector2f(0.f, 4.f * Scale), OuterR, 64, PrintCol);
+
+		// 2. Outer 3px (4px HC) ink ring
+		AddDisc(Center, OuterR, 64, Colors.Ink);
+
+		// 3. 2px lip edge
+		const float LipOuter = OuterR - OuterOutlineW;
+		const float BandOuter = LipOuter - LipW;
+		AddRingArc(Center, BandOuter, LipOuter, 0.f, UE_TWO_PI, 64, Colors.Lip);
+
+		// 4. 7px progress band: well for spent, rim for remaining (12 o'clock clockwise, retreating anticlockwise)
+		const float BandInner = BandOuter - BandW;
+		AddRingArc(Center, BandInner, BandOuter, 0.f, UE_TWO_PI, 64, Colors.Well);
+		if (Progress > 0.001f)
+		{
+			const float StartRad = -UE_HALF_PI;
+			const float EndRad = StartRad + Progress * UE_TWO_PI;
+			const int32 ArcSegs = FMath::Max(6, FMath::CeilToInt(64.f * Progress));
+			AddRingArc(Center, BandInner, BandOuter, StartRad, EndRad, ArcSegs, Colors.Rim);
+		}
+
+		// 5. 2px inner ink ring + well center disc
+		const float WellR = BandInner - InnerInkW;
+		AddRingArc(Center, WellR, BandInner, 0.f, UE_TWO_PI, 64, Colors.Ink);
+		AddDisc(Center, WellR, 64, Colors.Well);
+
+		// 6. 2px dashed lip ring 18px in from outer edge
+		const float DashOuter = FMath::Max(4.f, OuterR - 18.f * Scale);
+		const float DashInner = FMath::Max(2.f, DashOuter - 2.f * Scale);
+		constexpr int32 NumDashes = 24;
+		const float Step = UE_TWO_PI / static_cast<float>(NumDashes);
+		for (int32 i = 0; i < NumDashes; ++i)
+		{
+			const float A0 = -UE_HALF_PI + static_cast<float>(i) * Step;
+			const float A1 = A0 + Step * 0.52f;
+			AddRingArc(Center, DashInner, DashOuter, A0, A1, 2, Colors.Lip);
+		}
+
+		FSlateDrawElement::MakeCustomVerts(
+			OutDrawElements,
+			LayerId,
+			ResourceHandle,
+			Verts,
+			Indices,
+			nullptr,
+			0,
+			0);
+
+		return LayerId;
+	}
+
+private:
+	float Progress = 1.f;
+	EMordecaiUITheme Theme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors Colors = FMordecaiUIThemeColors::MakeDiorama();
+};
+
+void UMordecaiCountdownRingWidget::SetProgress(float InProgress)
+{
+	Progress = FMath::Clamp(InProgress, 0.f, 1.f);
+	if (MyRingWidget.IsValid())
+	{
+		MyRingWidget->SetProgress(Progress);
+	}
+}
+
+void UMordecaiCountdownRingWidget::SetTheme(EMordecaiUITheme InTheme, const FMordecaiUIThemeColors& InColors)
+{
+	Theme = InTheme;
+	Colors = InColors;
+	if (MyRingWidget.IsValid())
+	{
+		MyRingWidget->SetTheme(Theme, Colors);
+	}
+}
+
+void UMordecaiCountdownRingWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+	MyRingWidget.Reset();
+}
+
+TSharedRef<SWidget> UMordecaiCountdownRingWidget::RebuildWidget()
+{
+	MyRingWidget = SNew(SMordecaiCountdownRing)
+		.Progress(Progress)
+		.Theme(Theme)
+		.Colors(Colors);
+	return MyRingWidget.ToSharedRef();
+}
 
 namespace MordecaiDeathScreen
 {
@@ -185,27 +439,12 @@ void UMordecaiDeathScreenWidget::BuildDefaultContent()
 	UOverlay* SealOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CountdownSealOverlay"));
 	CountdownSealSize->SetContent(SealOverlay);
 
-	CountdownRingOuter = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CountdownRingOuter"));
-	if (UOverlaySlot* OuterSlot = SealOverlay->AddChildToOverlay(CountdownRingOuter))
+	CountdownRing = WidgetTree->ConstructWidget<UMordecaiCountdownRingWidget>(
+		UMordecaiCountdownRingWidget::StaticClass(), TEXT("CountdownRing"));
+	if (UOverlaySlot* RingSlot = SealOverlay->AddChildToOverlay(CountdownRing))
 	{
-		OuterSlot->SetHorizontalAlignment(HAlign_Fill);
-		OuterSlot->SetVerticalAlignment(VAlign_Fill);
-	}
-
-	CountdownRingProgress = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CountdownRingProgress"));
-	if (UOverlaySlot* ProgSlot = SealOverlay->AddChildToOverlay(CountdownRingProgress))
-	{
-		ProgSlot->SetHorizontalAlignment(HAlign_Fill);
-		ProgSlot->SetVerticalAlignment(VAlign_Fill);
-		ProgSlot->SetPadding(FMargin(6.f));
-	}
-
-	CountdownRingInner = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CountdownRingInner"));
-	if (UOverlaySlot* InnerSlot = SealOverlay->AddChildToOverlay(CountdownRingInner))
-	{
-		InnerSlot->SetHorizontalAlignment(HAlign_Fill);
-		InnerSlot->SetVerticalAlignment(VAlign_Fill);
-		InnerSlot->SetPadding(FMargin(14.f));
+		RingSlot->SetHorizontalAlignment(HAlign_Fill);
+		RingSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 
 	USizeBox* CountdownBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CountdownBox"));
@@ -277,24 +516,15 @@ void UMordecaiDeathScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMorde
 
 	if (DeathDivider)
 	{
-		DeathDivider->SetBrushColor(Theme == EMordecaiUITheme::HighContrast ? Colors.Lip : Colors.Ink);
+		FLinearColor DividerColor = Colors.Rim;
+		DividerColor.A = 0.5f;
+		DeathDivider->SetBrushColor(DividerColor);
 	}
 
-	if (CountdownRingOuter)
+	if (CountdownRing)
 	{
-		CountdownRingOuter->SetBrush(MakeRoundedBrush(Colors.PlateRaised, SealSize * 0.5f, Colors.Ink, OutlineW + 1.f));
-	}
-
-	if (CountdownRingProgress)
-	{
-		const float Ratio = GetCountdownProgress();
-		const FLinearColor RingColor = Ratio > 0.f ? Colors.Foe : Colors.Rim;
-		CountdownRingProgress->SetBrush(MakeRoundedBrush(FLinearColor::Transparent, (SealSize - 12.f) * 0.5f, RingColor, 6.f));
-	}
-
-	if (CountdownRingInner)
-	{
-		CountdownRingInner->SetBrush(MakeRoundedBrush(Colors.Plate, (SealSize - 28.f) * 0.5f, Colors.Lip, 2.f));
+		CountdownRing->SetTheme(Theme, Colors);
+		CountdownRing->SetProgress(GetCountdownProgress());
 	}
 
 	if (DeathText)
@@ -309,8 +539,7 @@ void UMordecaiDeathScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMorde
 
 	if (KillCountText)
 	{
-		KillCountText->SetColorAndOpacity(FSlateColor(
-			Theme == EMordecaiUITheme::HighContrast ? Colors.Text : Colors.TextMuted));
+		KillCountText->SetColorAndOpacity(FSlateColor(Colors.Text));
 	}
 }
 
@@ -396,14 +625,8 @@ void UMordecaiDeathScreenWidget::UpdateCountdownDisplay()
 		CountdownText->SetText(FText::FromString(FormatRespawnCountdown(RemainingRespawnTime)));
 	}
 
-	if (CountdownRingProgress)
+	if (CountdownRing)
 	{
-		const float Ratio = GetCountdownProgress();
-		const FLinearColor RingColor = Ratio > 0.f ? CurrentThemeColors.Foe : CurrentThemeColors.Rim;
-		CountdownRingProgress->SetBrush(MordecaiDeathScreen::MakeRoundedBrush(
-			FLinearColor::Transparent,
-			(MordecaiDeathScreen::SealSize - 12.f) * 0.5f,
-			RingColor,
-			6.f));
+		CountdownRing->SetProgress(GetCountdownProgress());
 	}
 }

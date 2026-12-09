@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/Widget.h"
 #include "UI/LyraActivatableWidget.h"
 #include "GameplayTagContainer.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -11,10 +12,43 @@
 
 class UAbilitySystemComponent;
 class UBorder;
+class UMordecaiCountdownRingWidget;
 class UMordecaiUIThemeSubsystem;
 class UOverlay;
 class USizeBox;
 class UTextBlock;
+
+/**
+ * UMordecaiCountdownRingWidget
+ *
+ * Circular Tin Tally seal countdown ring (DeathScreen/README.md).
+ * Draws the outer print shadow, ink outline, lip edge, 7px progress band
+ * (rim over well, retreating anticlockwise back to 12 o'clock), inner ink ring,
+ * well disc, and 2px dashed inner lip ring using Slate custom vertices without
+ * allocating brushes per tick.
+ */
+UCLASS()
+class LYRAGAME_API UMordecaiCountdownRingWidget : public UWidget
+{
+	GENERATED_BODY()
+
+public:
+	void SetProgress(float InProgress);
+	float GetProgress() const { return Progress; }
+
+	void SetTheme(EMordecaiUITheme InTheme, const FMordecaiUIThemeColors& InColors);
+
+	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+	float Progress = 1.f;
+	EMordecaiUITheme Theme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors Colors = FMordecaiUIThemeColors::MakeDiorama();
+	TSharedPtr<class SMordecaiCountdownRing> MyRingWidget;
+};
 
 /**
  * UMordecaiDeathScreenWidget
@@ -101,13 +135,7 @@ private:
 	TObjectPtr<USizeBox> CountdownSealSize;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBorder> CountdownRingOuter;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> CountdownRingProgress;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> CountdownRingInner;
+	TObjectPtr<UMordecaiCountdownRingWidget> CountdownRing;
 
 	float TotalRespawnTime = 0.f;
 	float RemainingRespawnTime = 0.f;
