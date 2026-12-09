@@ -53,7 +53,15 @@ namespace MordecaiWorldUITestHelpers
 		Def->DisplayName = FText::FromString(DisplayName);
 		Def->ItemType = EMordecaiItemType::Consumable;
 		Def->Rarity = Rarity;
-		Def->bStartsUnidentified = bStartsUnidentified;
+		Def->UsesIdentification = bStartsUnidentified;
+		Def->DefaultIdentificationState = bStartsUnidentified
+			? EMordecaiIdentificationState::Unidentified
+			: EMordecaiIdentificationState::Identified;
+		if (bStartsUnidentified)
+		{
+			Def->ItemType = EMordecaiItemType::MagicalItem;
+			Def->Subtype = FName(TEXT("Amulet"));
+		}
 		return Def;
 	}
 
