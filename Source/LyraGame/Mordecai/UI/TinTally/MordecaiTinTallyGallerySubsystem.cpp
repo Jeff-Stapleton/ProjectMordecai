@@ -1623,8 +1623,8 @@ namespace
 		// Two representative world floors: light (WorldSand) and dark (WorldNight)
 		AddBox(Tree, Canvas, Colors.WorldSand, 24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
 		AddBox(Tree, Canvas, Colors.WorldNight, 492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("caption"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("caption"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
 
 		auto PlaceTag = [Owner, Canvas, Theme, &Colors](
 			const TCHAR* Name,
@@ -1692,8 +1692,8 @@ namespace
 
 		AddBox(Tree, Canvas, Colors.WorldBlockout, 24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
 		AddBox(Tree, Canvas, Colors.WorldMire,     492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldBlockout)"), TEXT("caption"), Colors.Ink, 40.f, 62.f, 280.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldMire)"),      TEXT("caption"), Colors.Text, 508.f, 62.f, 280.f, 22.f);
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldBlockout)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 280.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldMire)"),      TEXT("kicker"), Colors.Text, 508.f, 62.f, 280.f, 22.f);
 
 		auto PlacePop = [Owner, Canvas, Theme, &Colors](
 			const TCHAR* Name, float X, float Y, const FMordecaiDamagePopEntry& Entry)
@@ -1770,8 +1770,8 @@ namespace
 
 		AddBox(Tree, Canvas, Colors.WorldSand,  24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
 		AddBox(Tree, Canvas, Colors.WorldNight, 492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("caption"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("caption"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
 
 		auto PlaceLabel = [Owner, Canvas](
 			const TCHAR* Name,

@@ -134,9 +134,8 @@ class Run(kit.PlaytestRun):
             before_pops = list((before_state.get("player") or {}).get("damage_pops") or [])
             before_max_t = max((float(p.get("spawn_world_time", 0.0)) for p in before_pops), default=-1.0)
 
-            b.axis({AIM_Y: -1.0}, hold_s=0.1)
-            b.mouse(640, 260)
-            b.click(640, 260)
+            kit.aim_world_positive_x(b)
+            b.click(640, 360, button="Left")
             b.wait(0.2)
 
             seen_pop_widget = False

@@ -187,7 +187,7 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	// Identification-aware display name
 	NameText = WidgetTree->ConstructWidget<UTextBlock>(
 		UTextBlock::StaticClass(), TEXT("NameText"));
-	MordecaiUITypography::Apply(NameText, TEXT("caption"));
+	MordecaiUITypography::Apply(NameText, TEXT("ui_label"));
 	if (UHorizontalBoxSlot* NameSlot = ContentRow->AddChildToHorizontalBox(NameText))
 	{
 		NameSlot->SetVerticalAlignment(VAlign_Center);

@@ -115,7 +115,7 @@ class Run(kit.PlaytestRun):
         self.check(
             "unidentified_label",
             "PASS" if ok_unid else "FAIL",
-            f"TestPickup_PurpleAmulet text={amulet_text!r}")
+            f"{AMULET_LABEL} text={amulet_text!r}")
 
         # --- Walk to Health Potion & verify Focused state + prompt agreement ---
         ok_focus = False
