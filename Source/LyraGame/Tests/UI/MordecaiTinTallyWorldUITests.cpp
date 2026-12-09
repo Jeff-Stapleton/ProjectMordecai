@@ -10,6 +10,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
@@ -21,6 +22,7 @@
 #include "Components/WidgetComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/CommandLine.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
@@ -28,6 +30,7 @@
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
 #include "Mordecai/UI/MordecaiDamagePopWidget.h"
@@ -294,6 +297,10 @@ bool FMordecai_UI_DamageNumber_PoolCapAndFormatting::RunTest(const FString& Para
 	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
 	UMordecaiDamagePopComponent* PopComp = NewObject<UMordecaiDamagePopComponent>(Env.PC);
 	PopComp->RegisterComponent();
+	if (HUD)
+	{
+		HUD->BindToDamagePopComponent(PopComp);
+	}
 
 	TestNotNull("UMordecaiDamagePopComponent exposes MaxPopsPerTarget",
 		UMordecaiDamagePopComponent::StaticClass()->FindPropertyByName(TEXT("MaxPopsPerTarget")));
@@ -313,6 +320,7 @@ bool FMordecai_UI_DamageNumber_PoolCapAndFormatting::RunTest(const FString& Para
 		PopComp->HealingColor.Equals(Diorama.Heal, 0.01f));
 
 	// Firing 30 hits recycles oldest deterministically and constructs 0 new widgets in DamagePopCanvas
+	Env.World->TimeSeconds = 1.0;
 	for (int32 i = 1; i <= 30; ++i)
 	{
 		PopComp->RequestDamagePop(i * 10, MordecaiGameplayTags::Damage_Physical, FVector(300.f, 0.f, 50.f), (i % 5) == 0);
@@ -323,19 +331,63 @@ bool FMordecai_UI_DamageNumber_PoolCapAndFormatting::RunTest(const FString& Para
 		TestEqual("Oldest retained pop after 30 hits is hit #11 (110)", PopComp->GetActivePops()[0].DamageAmount, 110);
 		TestEqual("Newest retained pop after 30 hits is hit #30 (300)", PopComp->GetActivePops().Last().DamageAmount, 300);
 	}
+
+	// Tick the HUD so UpdateDamagePops ACTUALLY runs and binds the 20 preallocated widgets
+	if (HUD)
+	{
+		HUD->TakeWidget()->Tick(FGeometry(), 0.0, 0.016f);
+	}
+
 	if (DamagePopCanvas && InitialPoolWidgets.Num() == 20)
 	{
 		TestEqual("DamagePopCanvas child count remains 20 after 30 hits", DamagePopCanvas->GetChildrenCount(), 20);
 		bool bSameInstances = true;
+		int32 VisiblePopWidgets = 0;
 		for (int32 i = 0; i < 20; ++i)
 		{
-			if (DamagePopCanvas->GetChildAt(i) != InitialPoolWidgets[i])
+			UWidget* Child = DamagePopCanvas->GetChildAt(i);
+			if (Child != InitialPoolWidgets[i])
 			{
 				bSameInstances = false;
-				break;
+			}
+			if (UMordecaiDamagePopWidget* PopWidget = Cast<UMordecaiDamagePopWidget>(Child))
+			{
+				if (PopWidget->GetVisibility() == ESlateVisibility::HitTestInvisible)
+				{
+					++VisiblePopWidgets;
+				}
 			}
 		}
 		TestTrue("No damage pop widget was constructed or replaced per hit", bSameInstances);
+		TestEqual("UpdateDamagePops activated all 20 pooled widgets", VisiblePopWidgets, 20);
+		if (UMordecaiDamagePopWidget* FirstPop = Cast<UMordecaiDamagePopWidget>(DamagePopCanvas->GetChildAt(0)))
+		{
+			TestEqual("Slot 0 renders oldest retained pop (110)",
+				FirstPop->GetDigitsText() ? FirstPop->GetDigitsText()->GetText().ToString() : FString(),
+				FString(TEXT("110")));
+		}
+		if (UMordecaiDamagePopWidget* LastPop = Cast<UMordecaiDamagePopWidget>(DamagePopCanvas->GetChildAt(19)))
+		{
+			TestEqual("Slot 19 renders newest retained crit pop (300!)",
+				LastPop->GetDigitsText() ? LastPop->GetDigitsText()->GetText().ToString() : FString(),
+				FString(TEXT("300!")));
+		}
+
+		// Advancing past lifespan collapses all pooled widgets without destroying them
+		Env.World->TimeSeconds = 10.0;
+		if (HUD)
+		{
+			HUD->TakeWidget()->Tick(FGeometry(), 0.0, 0.016f);
+		}
+		int32 VisibleAfterExpiry = 0;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			if (DamagePopCanvas->GetChildAt(i)->GetVisibility() != ESlateVisibility::Collapsed)
+			{
+				++VisibleAfterExpiry;
+			}
+		}
+		TestEqual("Expired pops collapse all 20 pooled widgets", VisibleAfterExpiry, 0);
 	}
 
 	Env.TeardownWithController();
@@ -406,7 +458,7 @@ bool FMordecai_UI_PickupLabel_FocusAndFacing::RunTest(const FString& Parameters)
 		}
 	}
 
-	// AC-110.6: Bridge actors[].text_labels reads the widget NameText (and NOT actors[].widgets)
+	// AC-110.6: Bridge actors[].text_labels reads the widget NameText honestly (and NOT actors[].widgets)
 	const FVector Origin = FVector::ZeroVector;
 	const FRotator DioramaView(-50.0, 0.0, 0.0);
 	const TSharedRef<FJsonObject> ActorEntry = MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView);
@@ -417,20 +469,27 @@ bool FMordecai_UI_PickupLabel_FocusAndFacing::RunTest(const FString& Parameters)
 	{
 		const TSharedPtr<FJsonObject> LabelObj = Labels[0]->AsObject();
 		TestEqualSensitive("text_labels component is NameTag", JsonString(LabelObj, TEXT("component")), FString(TEXT("NameTag")));
-		TestEqualSensitive("text_labels text matches GetItemDisplayName()",
+		TestEqualSensitive("text_labels text matches widget NameText",
 			JsonString(LabelObj, TEXT("text")), Pickup->GetItemDisplayName().ToString());
-		TestEqual("Screen-space NameTag facing is 1.0", JsonNumber(LabelObj, TEXT("facing")), 1.0, 0.001);
-		TestEqual("Screen-space NameTag upright is 1.0", JsonNumber(LabelObj, TEXT("upright")), 1.0, 0.001);
+		TestEqualSensitive("Screen-space NameTag declares space=screen",
+			JsonString(LabelObj, TEXT("space")), FString(TEXT("screen")));
+		TestTrue("Screen-space NameTag omits fabricated facing", JsonIsNull(LabelObj, TEXT("facing")));
+		TestTrue("Screen-space NameTag omits fabricated upright", JsonIsNull(LabelObj, TEXT("upright")));
 	}
 
-	// Without camera view, facing/upright remain null
-	const TSharedRef<FJsonObject> NoViewEntry = MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, nullptr);
-	const TArray<TSharedPtr<FJsonValue>> NoViewLabels = JsonArray(NoViewEntry, TEXT("text_labels"));
-	if (NoViewLabels.Num() == 1)
+	// Missing widget MUST report visible:false and empty text (no fallback to GetItemDisplayName)
+	if (NameTag)
 	{
-		const TSharedPtr<FJsonObject> LabelObj = NoViewLabels[0]->AsObject();
-		TestTrue("facing is null without camera view", JsonIsNull(LabelObj, TEXT("facing")));
-		TestTrue("upright is null without camera view", JsonIsNull(LabelObj, TEXT("upright")));
+		NameTag->SetWidget(nullptr);
+		const TSharedRef<FJsonObject> MissingEntry = MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView);
+		const TArray<TSharedPtr<FJsonValue>> MissingLabels = JsonArray(MissingEntry, TEXT("text_labels"));
+		if (TestEqual("Missing widget still emits component entry", MissingLabels.Num(), 1))
+		{
+			const TSharedPtr<FJsonObject> LabelObj = MissingLabels[0]->AsObject();
+			TestFalse("Missing widget reports visible=false", LabelObj.IsValid() && LabelObj->GetBoolField(TEXT("visible")));
+			TestEqualSensitive("Missing widget reports empty text (no GetItemDisplayName fallback)",
+				JsonString(LabelObj, TEXT("text")), FString());
+		}
 	}
 
 	Env.TeardownWithController();
@@ -713,21 +772,219 @@ bool FMordecai_UI_PickupLabel_StatesRaritiesAndUnidentified::RunTest(const FStri
 	TestEqual("Far collapses UnknownMark", Tag->GetUnknownMark()->GetVisibility(), ESlateVisibility::Collapsed);
 	TestEqual("Far collapses InteractKey", Tag->GetInteractKey()->GetVisibility(), ESlateVisibility::Collapsed);
 
-	// Interaction focus drives AMordecaiItemPickup::SetLabelFocused automatically
+	// Interaction focus on the local player's pawn drives AMordecaiItemPickup::SetLabelFocused automatically
 	AMordecaiItemPickup* Pickup = Env.World->SpawnActor<AMordecaiItemPickup>(
 		AMordecaiItemPickup::StaticClass(), FVector(200.f, 0.f, 30.f), FRotator::ZeroRotator);
 	Pickup->ItemDefinition = MakePickupDef(TEXT("TestItem_Potion"), TEXT("Health Potion"), EMordecaiItemRarity::Common, false);
 	Pickup->DispatchBeginPlay();
 
-	AActor* Collector = Env.World->SpawnActor<AActor>(AActor::StaticClass(), FVector(210.f, 0.f, 30.f), FRotator::ZeroRotator);
+	APawn* Collector = Env.World->SpawnActor<APawn>(APawn::StaticClass(), FVector(210.f, 0.f, 30.f), FRotator::ZeroRotator);
+	Env.PC->Possess(Collector);
 	UMordecaiPickupInteractionComponent* Interaction = NewObject<UMordecaiPickupInteractionComponent>(Collector);
 	Interaction->RegisterComponent();
 
 	Interaction->RegisterPickup(Pickup);
-	TestEqual("Interaction focus transitions PickupLabel to Focused", Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+	TestEqual("Local pawn interaction focus transitions PickupLabel to Focused", Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
 
 	Interaction->UnregisterPickup(Pickup);
 	TestEqual("Clearing focus returns PickupLabel to Near", Pickup->GetLabelState(), EMordecaiPickupLabelState::Near);
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 8. Mordecai.UI.EnemyTag.MarketingCaptureSuppressed (US-125 AC8 / Review #2)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_MarketingCaptureSuppressed,
+	"Mordecai.UI.EnemyTag.MarketingCaptureSuppressed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_MarketingCaptureSuppressed::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	const FString SavedCmdLine(FCommandLine::Get());
+	struct FRestoreCmdLine
+	{
+		FString Saved;
+		~FRestoreCmdLine() { FCommandLine::Set(*Saved); }
+	} Guard{ SavedCmdLine };
+
+	FCommandLine::Set(*(SavedCmdLine + TEXT(" -MordecaiMarketingCapture")));
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	ULyraIndicatorManagerComponent* Manager = NewObject<ULyraIndicatorManagerComponent>(
+		Env.PC, ULyraIndicatorManagerComponent::StaticClass(), TEXT("MarketingCheckManager"));
+	if (Manager)
+	{
+		Manager->RegisterComponent();
+	}
+
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 0.f, 0.f), { MakeStubProfile() });
+	UMordecaiEnemyIndicatorComponent* Comp = Enemy
+		? Enemy->FindComponentByClass<UMordecaiEnemyIndicatorComponent>()
+		: nullptr;
+	if (TestNotNull("indicator component present", Comp))
+	{
+		TestTrue("EnemyTag is suppressed under -MordecaiMarketingCapture", Comp->IsSuppressedForMarketingCapture());
+		TestFalse("EnemyTag does not register on spawn under -MordecaiMarketingCapture", Comp->IsIndicatorRegistered());
+		Comp->NotifyDamageReceived();
+		TestFalse("EnemyTag stays suppressed after damage under -MordecaiMarketingCapture", Comp->IsIndicatorRegistered());
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 9. Mordecai.UI.EnemyTag.NoBracketsOnLowHealthAndUniqueRebuildNames (Review)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_NoBracketsOnLowHealthAndUniqueRebuildNames,
+	"Mordecai.UI.EnemyTag.NoBracketsOnLowHealthAndUniqueRebuildNames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_NoBracketsOnLowHealthAndUniqueRebuildNames::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	const TArray<FGameplayTag> FiveStatuses = {
+		MordecaiGameplayTags::Status_Burning,
+		MordecaiGameplayTags::Status_Bleeding,
+		MordecaiGameplayTags::Status_Frostbitten,
+		MordecaiGameplayTags::Status_Poisoned,
+		MordecaiGameplayTags::Status_Shocked,
+	};
+
+	// Low health (<=25%) with intact posture must NOT show CriticalBrackets (brackets are for riposte window only)
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Summon, FText::FromString(TEXT("Echo Clone")),
+		0.18f, 0.18f, 0.90f, /*bBroken=*/false, /*bKnockedDown=*/false,
+		FiveStatuses, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	UWidget* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("CriticalBrackets")) : nullptr;
+	if (TestNotNull("CriticalBrackets widget exists", CriticalBrackets))
+	{
+		TestEqual("CriticalBrackets stays collapsed at <=25% HP when posture is intact",
+			CriticalBrackets->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+
+	// Rebuild dynamically constructed children with NAME_None (never fixed colliding names)
+	if (UHorizontalBox* TierMarks = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UHorizontalBox>(TEXT("TierMarks")) : nullptr)
+	{
+		if (TestTrue("Summon TierMarks has a child glyph", TierMarks->GetChildrenCount() == 1))
+		{
+			TestNotEqual("Summon glyph does not hardcode fixed name SummonTierGlyph",
+				TierMarks->GetChildAt(0)->GetFName(), FName(TEXT("SummonTierGlyph")));
+		}
+	}
+	if (UHorizontalBox* StatusBox = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UHorizontalBox>(TEXT("StatusIconContainer")) : nullptr)
+	{
+		if (TestEqual("5 statuses produce 3 tokens + 1 overflow chip", StatusBox->GetChildrenCount(), 4))
+		{
+			TestNotEqual("Overflow chip does not hardcode fixed name StatusOverflowChip",
+				StatusBox->GetChildAt(3)->GetFName(), FName(TEXT("StatusOverflowChip")));
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 10. Mordecai.UI.DamageNumber.StampSpecAndColorOverride (Review)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_StampSpecAndColorOverride,
+	"Mordecai.UI.DamageNumber.StampSpecAndColorOverride",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_StampSpecAndColorOverride::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiDamagePopWidget* Pop = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	const FMordecaiUIThemeColors HC = FMordecaiUIThemeColors::MakeHighContrast();
+
+	// 1. Normal Fire stamp: ink capsule fill + Fire-colored 22px type glyph
+	FMordecaiDamagePopEntry FireEntry;
+	FireEntry.DamageAmount = 25;
+	FireEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	Pop->ApplyPopEntry(FireEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestTrue("Normal stamp fill is Colors.Ink (not FaceColor)",
+		Pop->GetStampBorder()->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.01f));
+	TestTrue("Normal type glyph is tinted FaceColor (DamageFire)",
+		Pop->GetTypeGlyphImage()->GetColorAndOpacity().Equals(Diorama.DamageFire, 0.01f));
+	TestEqual("Normal type glyph size is 22px",
+		Pop->GetTypeGlyphImage()->GetBrush().ImageSize.X, 22.f);
+
+	// 2. Blocked Fire pop: keeps Fire face color (not TextMuted), 20px modifier glyph in Colors.Text
+	FMordecaiDamagePopEntry BlockedEntry;
+	BlockedEntry.DamageAmount = 8;
+	BlockedEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	BlockedEntry.bBlocked = true;
+	Pop->ApplyPopEntry(BlockedEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestTrue("Blocked pop preserves damage-type face color (DamageFire)",
+		Pop->GetDigitsText()->GetColorAndOpacity().GetSpecifiedColor().Equals(Diorama.DamageFire, 0.01f));
+	TestTrue("Modifier glyph in ink stamp is Colors.Text",
+		Pop->GetModifierGlyphImage()->GetColorAndOpacity().Equals(Diorama.Text, 0.01f));
+
+	// 3. Immune Fire pop: keeps attempted Fire type glyph alongside immune glyph
+	FMordecaiDamagePopEntry ImmuneEntry;
+	ImmuneEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	ImmuneEntry.bImmune = true;
+	Pop->ApplyPopEntry(ImmuneEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Immune preserves attempted Fire type glyph",
+		Pop->GetTypeGlyphImage()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual("Immune shows immune modifier glyph",
+		Pop->GetModifierGlyphImage()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	// 4. Shadow inverted print: outline 3 (4 HC) in DamageShadowEdge, Digits drops shadow, Halo carries (0,3), stamp fill is DamageShadowEdge
+	FMordecaiDamagePopEntry ShadowEntry;
+	ShadowEntry.DamageAmount = 16;
+	ShadowEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Shadow;
+	Pop->ApplyPopEntry(ShadowEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Shadow Digits outline is 3 in Diorama", Pop->GetDigitsText()->GetFont().OutlineSettings.OutlineSize, 3);
+	TestEqual("Shadow Digits drops its own shadow", Pop->GetDigitsText()->GetShadowOffset(), FVector2D::ZeroVector);
+	TestEqual("Shadow HaloText carries (0,3) print shadow", Pop->GetHaloText()->GetShadowOffset(), FVector2D(0.f, 3.f));
+	TestTrue("Shadow stamp fill is DamageShadowEdge",
+		Pop->GetStampBorder()->Background.TintColor.GetSpecifiedColor().Equals(Diorama.DamageShadowEdge, 0.01f));
+	TestTrue("Shadow type glyph is DamageShadow",
+		Pop->GetTypeGlyphImage()->GetColorAndOpacity().Equals(Diorama.DamageShadow, 0.01f));
+
+	Pop->ApplyPopEntry(ShadowEntry, EMordecaiUITheme::HighContrast, HC);
+	TestEqual("Shadow Digits outline is 4 in High Contrast", Pop->GetDigitsText()->GetFont().OutlineSettings.OutlineSize, 4);
+
+	// 5. Custom Entry.Color override from DamageTypeColors is honored
+	FMordecaiDamagePopEntry CustomEntry;
+	CustomEntry.DamageAmount = 19;
+	CustomEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	const FLinearColor CustomMagenta(0.92f, 0.10f, 0.85f, 1.0f);
+	CustomEntry.Color = CustomMagenta;
+	Pop->ApplyPopEntry(CustomEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestTrue("Custom Entry.Color overrides default theme damage color",
+		Pop->GetDigitsText()->GetColorAndOpacity().GetSpecifiedColor().Equals(CustomMagenta, 0.01f));
 
 	Env.TeardownWithController();
 	return true;

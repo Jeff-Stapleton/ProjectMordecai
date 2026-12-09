@@ -428,22 +428,32 @@ bool FMordecai_Playtest_AgentBridge_State_PickupEntries::RunTest(const FString& 
 	{
 		const TSharedPtr<FJsonObject> Label = Labels[0]->AsObject();
 		TestEqualSensitive("component", StringAt(Label, TEXT("component")), FString(TEXT("NameTag")));
-		TestEqualSensitive("text is the rendered display name", StringAt(Label, TEXT("text")), FString(TEXT("Health Potion")));
+		TestEqualSensitive("text is the rendered widget text", StringAt(Label, TEXT("text")), FString(TEXT("Health Potion")));
 		TestEqualSensitive("state defaults to near", StringAt(Label, TEXT("state")), FString(TEXT("near")));
+		TestEqualSensitive("screen-space widget declares space=screen", StringAt(Label, TEXT("space")), FString(TEXT("screen")));
 		TestTrue("visible", Label.IsValid() && Label->GetBoolField(TEXT("visible")));
-		TestTrue("facing is null without a camera", IsNullField(Label, TEXT("facing")));
-		TestTrue("upright is null without a camera", IsNullField(Label, TEXT("upright")));
+		TestTrue("screen-space widget omits fake facing", IsNullField(Label, TEXT("facing")));
+		TestTrue("screen-space widget omits fake upright", IsNullField(Label, TEXT("upright")));
 	}
 
-	// Screen-space NameTag always faces the camera square and reads left to right when a view is present.
+	// Screen-space NameTag still reports space=screen and does not fabricate facing/upright even with a camera view.
 	const FRotator DioramaView(-50.0, 0.0, 0.0);
 	TSharedPtr<FJsonObject> Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
-	TestEqual("screen-space NameTag facing", Number(Measured, TEXT("facing")), 1.0, 0.001);
-	TestEqual("screen-space NameTag upright", Number(Measured, TEXT("upright")), 1.0, 0.001);
+	TestEqualSensitive("screen-space NameTag space", StringAt(Measured, TEXT("space")), FString(TEXT("screen")));
+	TestTrue("screen-space NameTag facing omitted", IsNullField(Measured, TEXT("facing")));
+	TestTrue("screen-space NameTag upright omitted", IsNullField(Measured, TEXT("upright")));
 
 	Pickup->SetLabelFocused(true);
 	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
 	TestEqualSensitive("focused state reported", StringAt(Measured, TEXT("state")), FString(TEXT("focused")));
+	Pickup->SetLabelFocused(false);
+
+	// Missing widget MUST honestly report visible:false and empty text (never fall back to GetItemDisplayName)
+	Pickup->GetNameTag()->SetWidget(nullptr);
+	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
+	TestFalse("missing widget reports visible=false", Measured.IsValid() && Measured->GetBoolField(TEXT("visible")));
+	TestEqualSensitive("missing widget reports empty text", StringAt(Measured, TEXT("text")), FString());
+	Pickup->GetNameTag()->InitWidget();
 	Pickup->SetLabelFocused(false);
 
 	// UTextRenderComponent dot-product math remains intact for any actor that still owns a TextRender.
@@ -987,12 +997,21 @@ bool FMordecai_Playtest_AgentBridge_State_ActorsMeasureLabelsAgainstTheLocalCame
 		Env.Teardown();
 		return true;
 	}
+	Pickup->ItemDefinition = MakeDef(TEXT("TestItem_CameraCheck"), TEXT("Health Potion"), EMordecaiItemType::Consumable);
+	Pickup->DispatchBeginPlay();
+
+	// Also attach a controlled world-space UTextRenderComponent to prove GatherSection('actors')
+	// measures real dot-product facing/upright against the local PlayerCameraManager's cached view.
+	UTextRenderComponent* WorldText = NewObject<UTextRenderComponent>(Pickup, TEXT("WorldCheckText"));
+	WorldText->RegisterComponent();
+	WorldText->SetText(FText::FromString(TEXT("World Check")));
+	WorldText->SetWorldRotation(FRotator(45.0, 90.0, 0.0));
 
 	FMordecaiAgentBridgeStateContext Context;
 	Context.World = Env.World;
 	Context.PlayerController = Env.PC;
 
-	auto PickupLabel = [&Context]() -> TSharedPtr<FJsonObject>
+	auto FindLabelByComponent = [&Context](const TCHAR* ComponentName) -> TSharedPtr<FJsonObject>
 	{
 		const TSharedPtr<FJsonValue> Actors = MordecaiAgentBridge::State::GatherSection(Context, TEXT("actors"), 1500.0, false);
 		const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
@@ -1003,36 +1022,46 @@ bool FMordecai_Playtest_AgentBridge_State_ActorsMeasureLabelsAgainstTheLocalCame
 				const TSharedPtr<FJsonObject> Entry = Value.IsValid() && Value->Type == EJson::Object ? Value->AsObject() : nullptr;
 				if (Entry.IsValid() && StringAt(Entry, TEXT("kind")) == TEXT("pickup"))
 				{
-					return FirstTextLabel(Entry);
+					for (const TSharedPtr<FJsonValue>& LblVal : ArrayAt(Entry, TEXT("text_labels")))
+					{
+						const TSharedPtr<FJsonObject> Lbl = LblVal.IsValid() ? LblVal->AsObject() : nullptr;
+						if (Lbl.IsValid() && StringAt(Lbl, TEXT("component")) == ComponentName)
+						{
+							return Lbl;
+						}
+					}
 				}
 			}
 		}
 		return nullptr;
 	};
 
-	// The camera has never updated: no view, so nothing is measured (never a default camera)
-	TSharedPtr<FJsonObject> Label = PickupLabel();
-	TestTrue("label reported", Label.IsValid());
-	TestEqualSensitive("pickup label component is NameTag", StringAt(Label, TEXT("component")), FString(TEXT("NameTag")));
+	// The camera has never updated: no view, so world-space TextRender facing/upright are null (never a default camera)
+	TSharedPtr<FJsonObject> NameTagLabel = FindLabelByComponent(TEXT("NameTag"));
+	TestTrue("NameTag reported", NameTagLabel.IsValid());
+	TestEqualSensitive("NameTag declares space=screen", StringAt(NameTagLabel, TEXT("space")), FString(TEXT("screen")));
+
+	TSharedPtr<FJsonObject> Label = FindLabelByComponent(TEXT("WorldCheckText"));
+	TestTrue("WorldCheckText label reported", Label.IsValid());
 	TestTrue("facing null before the camera's first update", IsNullField(Label, TEXT("facing")));
 	TestTrue("upright null before the camera's first update", IsNullField(Label, TEXT("upright")));
 
-	// Once the local camera caches a view, screen-space NameTag always reads facing=1.0, upright=1.0
+	// The camera's view as last computed (what APlayerCameraManager::UpdateCamera caches each frame)
 	Env.World->TimeSeconds = 1.0;
 	FMinimalViewInfo View;
 	View.Rotation = FRotator(-50.0, 0.0, 0.0);
 	Env.PC->PlayerCameraManager->FillCameraCache(View);
-	Label = PickupLabel();
-	TestEqual("screen-space facing against the local camera", Number(Label, TEXT("facing")), 1.0, 0.001);
-	TestEqual("screen-space upright against the local camera", Number(Label, TEXT("upright")), 1.0, 0.001);
+	Label = FindLabelByComponent(TEXT("WorldCheckText"));
+	TestEqual("facing against the local camera", Number(Label, TEXT("facing")), 0.542, 0.001);
+	TestEqual("upright against the local camera", Number(Label, TEXT("upright")), 0.0, 0.001);
 
-	// Moving the camera preserves screen-space facing=1.0, upright=1.0
+	// Another camera, the same label: the bridge follows the real local camera, not a fixed default.
 	Env.World->TimeSeconds = 2.0;
 	View.Rotation = FRotator(-45.0, -90.0, 0.0);
 	Env.PC->PlayerCameraManager->FillCameraCache(View);
-	Label = PickupLabel();
-	TestEqual("screen-space facing against the moved camera", Number(Label, TEXT("facing")), 1.0, 0.001);
-	TestEqual("screen-space upright against the moved camera", Number(Label, TEXT("upright")), 1.0, 0.001);
+	Label = FindLabelByComponent(TEXT("WorldCheckText"));
+	TestEqual("facing against the moved camera", Number(Label, TEXT("facing")), 1.0, 0.001);
+	TestEqual("upright against the moved camera", Number(Label, TEXT("upright")), 1.0, 0.001);
 
 	Env.Teardown();
 	return true;

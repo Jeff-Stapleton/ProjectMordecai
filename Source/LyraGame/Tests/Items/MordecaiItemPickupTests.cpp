@@ -20,6 +20,7 @@
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
+#include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Items/MordecaiResourceLedger.h"
 
 // ---------------------------------------------------------------------------
@@ -405,6 +406,57 @@ bool FMordecai_Items_ItemPickup_ScreenSpaceNameTagNeedsNoActorTick::RunTest(cons
 	TestFalse("screen-space NameTag needs no per-frame actor tick", CDO->PrimaryActorTick.bCanEverTick);
 	TestEqual("PM call far threshold constant matches design card (1400 cm)",
 		AMordecaiItemPickup::PickupLabelFarThresholdCm, 1400.0f);
+	return true;
+}
+
+// ===========================================================================
+// 9. Mordecai.Items.ItemPickup.FocusIsLocalPlayerOnly (Review #5)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Items_ItemPickup_FocusIsLocalPlayerOnly,
+	"Mordecai.Items.ItemPickup.FocusIsLocalPlayerOnly",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Items_ItemPickup_FocusIsLocalPlayerOnly::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiItemPickupTestHelpers;
+	FLocalCameraTestEnv Env;
+	if (!Env.Setup()) { AddError(TEXT("Failed to set up local/remote player world")); Env.Teardown(); return false; }
+
+	UMordecaiItemDefinition* Def = MakeDef(FName("Potion_Local"), EMordecaiItemType::Consumable, TEXT("Health Potion"));
+	AMordecaiItemPickup* Pickup = Env.World->SpawnActor<AMordecaiItemPickup>(
+		AMordecaiItemPickup::StaticClass(), FVector(300.0, 200.0, 30.0), FRotator::ZeroRotator, FActorSpawnParameters());
+	if (!TestNotNull("pickup spawned", Pickup)) { Env.Teardown(); return false; }
+	Pickup->ItemDefinition = Def;
+	Pickup->DispatchBeginPlay();
+
+	APawn* RemotePawn = Env.World->SpawnActor<APawn>(APawn::StaticClass(), FVector(310.0, 200.0, 30.0), FRotator::ZeroRotator);
+	APawn* LocalPawn = Env.World->SpawnActor<APawn>(APawn::StaticClass(), FVector(310.0, 200.0, 30.0), FRotator::ZeroRotator);
+	Env.RemotePC->Possess(RemotePawn);
+	Env.PC->Possess(LocalPawn);
+
+	UMordecaiPickupInteractionComponent* RemoteInteraction = NewObject<UMordecaiPickupInteractionComponent>(RemotePawn);
+	RemoteInteraction->RegisterComponent();
+	UMordecaiPickupInteractionComponent* LocalInteraction = NewObject<UMordecaiPickupInteractionComponent>(LocalPawn);
+	LocalInteraction->RegisterComponent();
+
+	// Remote player focusing the pickup must NOT flip the local client's PickupLabel visual focus
+	RemoteInteraction->RegisterPickup(Pickup);
+	TestEqual("Remote pawn tracks FocusedPickup for server authority", RemoteInteraction->GetFocusedPickup(), Pickup);
+	TestNotEqual("Remote pawn does NOT set PickupLabel visual focus", Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+
+	// Local player focusing the pickup DOES flip the visual focus, and remote unregister does NOT clear it
+	LocalInteraction->RegisterPickup(Pickup);
+	TestEqual("Local pawn sets PickupLabel visual focus", Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+
+	RemoteInteraction->UnregisterPickup(Pickup);
+	TestEqual("Remote pawn unregister does NOT clear local player's PickupLabel visual focus",
+		Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+
+	LocalInteraction->UnregisterPickup(Pickup);
+	TestNotEqual("Local pawn unregister clears PickupLabel visual focus",
+		Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+
+	Env.Teardown();
 	return true;
 }
 
