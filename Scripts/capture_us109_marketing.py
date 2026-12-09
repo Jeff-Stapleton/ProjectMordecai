@@ -130,6 +130,7 @@ def _marketing_extra_args(movie_dir=None, respawn_delay=None, theme="Diorama"):
             "-BENCHMARK",
             f"-FPS={FPS}",
             "-MarketingFrameCapture",
+            "-MordecaiMarketingFreezeAIUntilFrames",
             f"-MarketingFrameDir={ab.pb.quote_value(movie_dir)}",
             "-MarketingFrameLimit=1500",
         ])
@@ -154,15 +155,41 @@ def _blackdetect(video_path):
     return {"black_segments": hits, "passed": len(hits) == 0}
 
 
+def _detect_death_span(frames):
+    """Find the exact 1-based (death_frame, respawn_frame) where the death veil lands and lifts."""
+    dark = []
+    for idx, path in enumerate(frames, start=1):
+        with Image.open(path) as im:
+            mean_r = ImageStat.Stat(im.convert("RGB")).mean[0]
+        if mean_r < 95.0:
+            dark.append(idx)
+    if not dark:
+        return None, None
+    # Longest contiguous dark run (the death screen veil)
+    best_start = best_end = cur_start = cur_end = dark[0]
+    for f in dark[1:]:
+        if f <= cur_end + 2:
+            cur_end = f
+        else:
+            if (cur_end - cur_start) > (best_end - best_start):
+                best_start, best_end = cur_start, cur_end
+            cur_start = cur_end = f
+    if (cur_end - cur_start) > (best_end - best_start):
+        best_start, best_end = cur_start, cur_end
+    return best_start, best_end + 1
+
+
 def capture_death_clip(out_dir):
     """Capture one continuous 10-15s clip on DevTestMap: combat -> death (~middle) -> >=4s ring drain -> respawn."""
     movie_dir = os.path.join(out_dir, "_tmp_frames")
     session_dir = os.path.join(out_dir, "_tmp_clip_session")
+    shutil.rmtree(movie_dir, ignore_errors=True)
+    shutil.rmtree(session_dir, ignore_errors=True)
     os.makedirs(movie_dir, exist_ok=True)
     os.makedirs(session_dir, exist_ok=True)
 
     bridge = None
-    death_frame = None
+    saw_death = False
     respawn_frame = None
     proof = None
     try:
@@ -182,6 +209,11 @@ def capture_death_clip(out_dir):
         if not proof["passed"]:
             raise RuntimeError(f"marketing presentation check failed: {proof}")
 
+        # Wait until numbered frame capture begins and AI unfreezes
+        frame_wait_deadline = time.monotonic() + 30.0
+        while _count_frames(movie_dir) < 1 and time.monotonic() < frame_wait_deadline:
+            time.sleep(0.05)
+
         # Walk toward the center arena Frontliners so combat starts immediately
         # in the center third with no pickup prompt and continuous camera motion.
         bridge.hold("W", 0.6)
@@ -199,7 +231,7 @@ def capture_death_clip(out_dir):
             st = bridge.state(["player"])
             pl = st.get("player") or {}
             if pl.get("is_dead") is True:
-                death_frame = _count_frames(movie_dir)
+                saw_death = True
                 break
             hp = float((pl.get("attributes") or {}).get("health") or 100.0)
             bridge.hold(move_keys[move_idx % len(move_keys)], 0.25)
@@ -207,7 +239,7 @@ def capture_death_clip(out_dir):
             if hp > 30.0:
                 bridge.click(960.0, 540.0, button="Left")
 
-        if death_frame is None:
+        if not saw_death:
             raise RuntimeError("player did not die within timeout on DevTestMap")
 
         # Wait through the full >=4.5s death screen countdown ring drain until respawn
@@ -223,9 +255,9 @@ def capture_death_clip(out_dir):
         if respawn_frame is None:
             raise RuntimeError("player did not respawn after death screen")
 
-        # Capture ~1.5s of continuous live movement after the death screen clears
+        # Capture ~1.8s of continuous live movement after the death screen clears
         bridge.hold("W", 1.8)
-        target_end = respawn_frame + int(FPS * 1.5)
+        target_end = respawn_frame + int(FPS * 1.8)
         tail_deadline = time.monotonic() + 30.0
         while _count_frames(movie_dir) < target_end and time.monotonic() < tail_deadline:
             time.sleep(0.05)
@@ -238,16 +270,21 @@ def capture_death_clip(out_dir):
 
     frames = sorted(glob.glob(os.path.join(movie_dir, "frame_*.png")))
     total = len(frames)
+    death_frame, exact_respawn_frame = _detect_death_span(frames)
+    if death_frame is None or exact_respawn_frame is None:
+        raise RuntimeError(f"could not detect death screen span across {total} captured frames")
+    respawn_frame = min(total, exact_respawn_frame)
     death_hold_frames = max(0, respawn_frame - death_frame)
     death_hold_s = death_hold_frames / float(FPS)
     if death_hold_s < MIN_DEATH_HOLD_S:
         raise RuntimeError(
-            f"death screen held only {death_hold_s:.2f}s (< {MIN_DEATH_HOLD_S}s)"
+            f"death screen held only {death_hold_s:.2f}s (< {MIN_DEATH_HOLD_S}s; "
+            f"death_frame={death_frame}, respawn_frame={respawn_frame}, total={total})"
         )
 
-    # Cut ONE contiguous 12.0s slice with death landing near the middle (~5.5-6.0s in)
-    pre_frames = int(FPS * 5.8)
-    post_frames = int(FPS * 1.5)
+    # Cut ONE contiguous ~12s slice with death landing near the middle (~5.5-5.8s in)
+    pre_frames = int(FPS * 5.6)
+    post_frames = int(FPS * 1.6)
     start_idx = max(1, death_frame - pre_frames)
     end_idx = min(total, respawn_frame + post_frames)
     # Clamp total duration into [10.5s, 14.5s]
