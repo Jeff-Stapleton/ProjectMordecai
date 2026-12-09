@@ -25,13 +25,13 @@ Native fallback trees use existing Tin Tally foundation assets; no new WBP or ne
 - `Scripts/verify_pie_pause_menu.py`
 
 ## Acceptance Criteria
-- [ ] AC-242.1: Tab focus ring follows `:focus-visible`: shows on keyboard/gamepad-caused focus and when the pause menu opens via keyboard/gamepad, and hides after mouse clicks; Tier 1 test proves both, and a superseding PM call is logged replacing the 2026-12-08 mouse-focus exception.
-- [ ] AC-242.2: All five pause tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) display their Tin Tally foundation 24x24 glyphs (`T_UI_Glyph_<id>`, 8 px gap, themed tint) without new art; `RefreshTabBarStyles` works with glyph+label content and preserves the bridge's `FirstTextChild(Button)` label contract.
-- [ ] AC-242.3: Inactive tabs lift to 53 px on hover and sink to 47 px on press (50 px idle, 56 px selected); the open-bottom focus ring's top edge comes from measured button geometry rather than the hardcoded 6 px model inset.
-- [ ] AC-242.4: Spike rail placement at 4:3 (and nameplate hanging strings across 16:9 / 16:10 / 4:3) stay aligned and within viewport bounds with no overlap or off-screen clipping per the PauseShell card.
-- [ ] AC-242.5: Tests and tooling are hardened: Tier 1 tests verify the focus ring's open bottom (negative bottom padding + `ClipToBounds`) and gamepad-only focus branches (after clearing user focus); `Scripts/capture_us108_pause_shell.py` explains/fixes the focus-ring pixel coverage check, verifies keyboard-focus AND post-mouse-click close-ups, uses real `hud_present_under_veil` and tightened theme-diff thresholds, and has an offline unit test; `Scripts/playtests/us108_pause_shell.py` drives keyboard and gamepad through every tab with an offline unit test.
-- [ ] AC-242.6: Pause menu code health is cleaned up: remove the `NativePaint` re-prepass/repaint workaround; make `SyncTabChromeGeometry` non-`const`; `MoveFocusToTab` resolves the owning player's Slate user index and does not set `FocusedTabId` when `SetUserFocus` fails; full-rebuild path resets `FocusedTabId`; anonymous-namespace helpers are moved into a unique namespace to prevent unity-build collisions.
-- [ ] AC-242.7: All branch commit messages are free of UTF-8 BOMs (verified via `git log --format=%s | od`).
+- [x] AC-242.1: Tab focus ring follows `:focus-visible`: shows on keyboard/gamepad-caused focus and when the pause menu opens via keyboard/gamepad, and hides after mouse clicks; Tier 1 test proves both, and a superseding PM call is logged replacing the 2026-12-08 mouse-focus exception.
+- [x] AC-242.2: All five pause tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) display their Tin Tally foundation 24x24 glyphs (`T_UI_Glyph_<id>`, 8 px gap, themed tint) without new art; `RefreshTabBarStyles` works with glyph+label content and preserves the bridge's `FirstTextChild(Button)` label contract.
+- [x] AC-242.3: Inactive tabs lift to 53 px on hover and sink to 47 px on press (50 px idle, 56 px selected); the open-bottom focus ring's top edge comes from measured button geometry rather than the hardcoded 6 px model inset.
+- [x] AC-242.4: Spike rail placement at 4:3 (and nameplate hanging strings across 16:9 / 16:10 / 4:3) stay aligned and within viewport bounds with no overlap or off-screen clipping per the PauseShell card.
+- [x] AC-242.5: Tests and tooling are hardened: Tier 1 tests verify the focus ring's open bottom (negative bottom padding + `ClipToBounds`) and gamepad-only focus branches (after clearing user focus); `Scripts/capture_us108_pause_shell.py` explains/fixes the focus-ring pixel coverage check, verifies keyboard-focus AND post-mouse-click close-ups, uses real `hud_present_under_veil` and tightened theme-diff thresholds, and has an offline unit test; `Scripts/playtests/us108_pause_shell.py` drives keyboard and gamepad through every tab with an offline unit test.
+- [x] AC-242.6: Pause menu code health is cleaned up: remove the `NativePaint` re-prepass/repaint workaround; make `SyncTabChromeGeometry` non-`const`; `MoveFocusToTab` resolves the owning player's Slate user index and does not set `FocusedTabId` when `SetUserFocus` fails; full-rebuild path resets `FocusedTabId`; anonymous-namespace helpers are moved into a unique namespace to prevent unity-build collisions.
+- [x] AC-242.7: All branch commit messages are free of UTF-8 BOMs (verified via `git log --format=%s | od`).
 
 ## Technical Notes
 - Parallel-work fence: do NOT edit inventory/character-sheet/death/dialog/card/tooltip/gallery/bridge-state/fake_bridge/Config/us079/HUD/damage-pop/enemy-indicator files.
@@ -66,13 +66,39 @@ Native fallback trees use existing Tin Tally foundation assets; no new WBP or ne
 - **Playable alone:** YES
 
 ## Definition of Done
-- [ ] All ACs checked; RED tests committed and verified failing before implementation
-- [ ] Tier 1: Development Editor and full Shipping builds exit 0; ALL `Mordecai.*` automation tests pass (`matched == run`); full Python test suite passes
-- [ ] Tier 2: `py Scripts/run_pie_verify.py` passes twice back to back
-- [ ] `playtest_story.py --lint` clean and `check_content_committed.py` exits 0
-- [ ] Clean Development package built from final HEAD; Tier 3 boots (`MovementTestMap`, `DevTestMap`, `--frontend`), both-theme `capture_us108_pause_shell.py`, `us108_pause_shell.py`, `US-001`, `US-069`, `US-079`, `US-095`, `US-104` (both), and full `--all` sweep pass with empty `pass_to_fail` vs PC2 baseline
-- [ ] Marketing capture (`-MordecaiMarketingCapture`, 1080p preflight) verified numerically and stored in agent-store bundle
-- [ ] Closing commit `[US-242] ...` touches only `stories/`; story moves to `stories/done/` only after all checks pass
+- [x] All ACs checked; RED tests committed and verified failing before implementation (`ffc204ba`)
+- [x] Tier 1: Development Editor and full Shipping builds exit 0; ALL `Mordecai.*` automation tests pass (`1060 matched / 1060 run / 0 failed`); full Python test suite passes (`908 run, 0 failed, 0 errors, 1 skipped`)
+- [x] Tier 2: `py Scripts/run_pie_verify.py` passes twice back to back (`24/24` Run 1, `24/24` Run 2)
+- [x] `playtest_story.py --lint` clean (`19/19` stories exit 0) and `check_content_committed.py` exits 0
+- [x] Clean Development package built from final code HEAD (`4f94695d`); Tier 3 boots (`MovementTestMap`, `DevTestMap`, `--frontend`), both-theme `capture_us108_pause_shell.py`, `us108_pause_shell.py`, `US-001`, `US-069` (covers `US-095`), `US-079`, `US-104` (both), and full `--all` sweep pass with empty `pass_to_fail` vs PC2 baseline
+- [x] Marketing capture (`-MordecaiMarketingCapture`, 1080p preflight) verified numerically and stored in agent-store bundle
+- [x] Closing commit `[US-242] ...` touches only `stories/`; story moved to `stories/done/` after all checks passed
 
 ## Completion Notes
-Pending verification ladder.
+- **Final code/content HEAD packaged & verified:** `4f94695d52fd1f12a51f0fc94358a4696a8216f2` (`dirty=false`, `source_changed_during_build=false`, Development Win64).
+- **PM call logged:** `Specs/design_decisions_log.md:757-763` and `stories/PLANNER_LOG.md:3166-3168` superseding the 2026-12-08 mouse-focus ring exception (`stories/PLANNER_LOG.md:3164`).
+- **RED evidence (`ffc204ba`):**
+  - C++ `Mordecai.UI.PauseShell`: 7 matched / 7 run — 3/3 new tests RED (`FocusVisibleBehavior`, `TabGlyphsAndHoverPressGeometry`, `Responsive4x3AndCodeHealth`); extended `FocusAndSelection` GREEN on main (existing behavior previously untested).
+  - Python `test_capture_us108_pause_shell`: 4/4 RED (2 FAIL, 2 ERROR).
+- **Tier 1 (`4f94695d`):** Dev Editor build PASS (exit 0); Shipping Win64 build PASS (exit 0); `Mordecai.*` automation PASS (`1060 matched / 1060 started / 1060 completed / 1060 passed / 0 failed`); Python tests PASS (`908 run, 0 failed, 0 errors, 1 skipped`); `playtest_story.py --lint` 19/19 PASS; `check_content_committed.py` PASS (exit 0).
+- **Tier 2 PIE smoke (`4f94695d`):** Run 1 PASS (24/24, exit 0); Run 2 PASS (24/24, exit 0).
+- **Tier 3 boots (`4f94695d`, fresh package, no `--allow-stale`):**
+  - `MovementTestMap`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003356-boot` (PASS, exit 0)
+  - `DevTestMap`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003416-boot` (PASS, exit 0)
+  - `--frontend`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003435-boot` (PASS, exit 0)
+- **Both-theme pause captures (`4f94695d`, fresh package):** `capture_us108_pause_shell.py` PASS (exit 0):
+  - Diorama keyboard focus close-up: `144/144` cols (`100.0%` coverage, `focus_ring_detected=True`); mouse click close-up: `0/121` cols (`0.0%`, `focus_ring_detected=False`); HUD under veil darkened `84.55 -> 36.62` luma (`hud_visible_under_veil=True`).
+  - HighContrast keyboard focus close-up: `144/144` cols (`100.0%` coverage, `focus_ring_detected=True`); mouse click close-up: `0/121` cols (`0.0%`, `focus_ring_detected=False`); HUD under veil darkened `72.23 -> 9.73` luma (`hud_visible_under_veil=True`).
+  - Theme diffs (6/6 pairs `distinct=True`): `changed_pixel_pct` 99.79%–99.91%, `rms_avg` 37.77–40.00.
+- **Tier 4 targeted runs (`4f94695d`, fresh package):**
+  - `us108_pause_shell.py`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003542-us108` (PASS, 31/31, exit 0)
+  - `us001_movement.py`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003555-us001` (PASS, 41/41, exit 0)
+  - `us069_pause_menu.py` (covers `US-095`): `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003624-us069` (PASS, 41/41, exit 0)
+  - `us079_inventory.py`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003714-us079` (PASS, 56/56, exit 0)
+  - `us104_device_keycaps.py`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003732-us104` (PASS, 17/17, exit 0)
+  - `us104_frontend_keycaps.py`: `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003745-us104_frontend` (PASS, 12/12, exit 0)
+- **Full sweep (`4f94695d`):** `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-003946-sweep` vs PC2 baseline `C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261208-161439-sweep` (`8245965458`):
+  - Tier 3: 7/7 PASS.
+  - Tier 4: 26/28 initial PASS; 1 transient flake on `us001_movement` (`player_hygiene_debug_text`, known flake class #135/#141) passed 41/41 on single retry (`C:\Users\jeffd\Documents\ProjectMordecai\Saved\Playtests\20261209-005316-us001`, exit 0) -> 27/28 effective PASS. Only remaining failure is known PC2-only baseline failure `us120_vw_tiles` (`us123_posture` and `issue092_melee_debug_draw` both passed). New script `us108_pause_shell.py` passed 31/31 (`20261209-004848-us108`). `pass_to_fail = []`.
+- **Media verification:** Verified numerically per the 2026-11-26 media-viewing decision (`Specs/design_decisions_log.md`); all capture paths and marketing media (`DevTestMap`, `1920x1080`, `30/1` fps, `14.53s`, `mpdecimate` 396/436 = `90.83%`, `blackdetect` 0, 3 stills `1920x1080` PASS) are packaged in the agent-store bundle for coordinator visual review.
+- **Playable status:** `pause_menu` — PLAYABLE (input) (Tier 4 `Saved/Playtests/20261209-003542-us108/report.md`, `Saved/Playtests/20261209-004848-us108/report.md`, `Saved/Playtests/20261209-003624-us069/report.md` + Tier 3 `Saved/Playtests/20261209-003356-boot/report.md` @ `4f94695d52`).
