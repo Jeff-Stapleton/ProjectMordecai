@@ -109,6 +109,25 @@ def _dialog_ready(state):
     return len(dlg.get("buttons") or []) >= 2 and dlg.get("focused_index") is not None
 
 
+def verify_dialog_hint_bar_geometry(dlg):
+    """Assert that the multi-button dialog hint bar rect lies strictly inside the dialog plate rect."""
+    plate = dlg.get("plate_rect")
+    hint = dlg.get("hint_bar_rect")
+    if not (isinstance(plate, list) and len(plate) == 4 and plate[2] > 0 and plate[3] > 0):
+        return False, f"dialog.plate_rect missing or invalid: {plate!r}"
+    if not (isinstance(hint, list) and len(hint) == 4 and hint[2] > 0 and hint[3] > 0):
+        return False, f"dialog.hint_bar_rect missing or invalid: {hint!r}"
+    px, py, pw, ph = [float(v) for v in plate]
+    hx, hy, hw, hh = [float(v) for v in hint]
+    tol = 1.0
+    if hx < px - tol or hy < py - tol or (hx + hw) > (px + pw + tol) or (hy + hh) > (py + ph + tol):
+        return False, (
+            f"dialog hint_bar_rect {hint} lies outside plate_rect {plate} "
+            f"(hint_bottom={hy + hh:.1f} vs plate_bottom={py + ph:.1f})"
+        )
+    return True, f"hint_bar_rect={[round(v, 1) for v in hint]} inside plate_rect={[round(v, 1) for v in plate]}"
+
+
 def _verify_dialog_layout(dlg_widget):
     dlg = dlg_widget.get("dialog") or {}
     title = dlg.get("title")
@@ -134,9 +153,12 @@ def _verify_dialog_layout(dlg_widget):
         return False, f"expected safe_button_index={len(buttons) - 1}, got {safe_idx}"
     if focused_idx != safe_idx:
         return False, f"expected safe default focus index={safe_idx}, got focused_index={focused_idx}"
+    geom_ok, geom_detail = verify_dialog_hint_bar_geometry(dlg)
+    if not geom_ok:
+        return False, geom_detail
     return True, (
         f"title={title!r}, layer={layer!r}, buttons=[{left_btn.get('label')!r} (x={left_cx:.0f}) | "
-        f"{right_btn.get('label')!r} (x={right_cx:.0f}, primary)], focused_index={focused_idx}"
+        f"{right_btn.get('label')!r} (x={right_cx:.0f}, primary)], focused_index={focused_idx}, {geom_detail}"
     )
 
 

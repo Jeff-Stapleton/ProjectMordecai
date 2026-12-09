@@ -22,6 +22,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
+#include "Containers/Ticker.h"
 #include "Engine/DataTable.h"
 #include "Engine/LocalPlayer.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -427,8 +428,11 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 	}
 
 	// Round-2 item #10: Hint bar copy matches Dialog README ("Move" / "Select", not "Confirm" / "Back")
+	// Round-3 item #7: Hint bar lives INSIDE the dialog plate's footer hint bar (descendant of DialogPlateOverlay)
 	if (UHorizontalBox* HintBar = Dialog->WidgetTree->FindWidget<UHorizontalBox>(TEXT("DialogHintBar")))
 	{
+		TestTrue("DialogHintBar is inside DialogPlateOverlay footer (not outside below plate)",
+			IsAncestorOf(PlateOverlay, HintBar));
 		TArray<FString> HintTexts;
 		for (int32 i = 0; i < HintBar->GetChildrenCount(); ++i)
 		{
@@ -447,6 +451,71 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 	// Safe cancel returns Cancelled
 	Dialog->TriggerSafeCancel();
 	TestEqual("Safe cancel invokes Cancelled result", ReceivedResult, ECommonMessagingResult::Cancelled);
+
+	// Round-3 item #6: EntryBox_Buttons Reset lambda clears triggering input action so a pooled
+	// button that was previously Cancelled does NOT retain CancelAction when reused as Confirmed.
+	{
+		UCommonGameDialogDescriptor* SingleCancelDesc = NewObject<UCommonGameDialogDescriptor>();
+		SingleCancelDesc->Header = FText::FromString(TEXT("First Dialog"));
+		FConfirmationDialogAction OnlyCancel;
+		OnlyCancel.Result = ECommonMessagingResult::Cancelled;
+		OnlyCancel.OptionalDisplayText = FText::FromString(TEXT("Stay"));
+		SingleCancelDesc->ButtonActions = { OnlyCancel };
+		Dialog->SetupDialog(SingleCancelDesc, FCommonMessagingResultDelegate());
+
+		const TArray<UMordecaiDialogButton*> FirstBtns = Dialog->GetOrderedButtons();
+		TestEqual("First pooled dialog has 1 button", FirstBtns.Num(), 1);
+		if (FirstBtns.Num() == 1)
+		{
+			FDataTableRowHandle FirstBound;
+			TestTrue("First pooled Cancelled button binds CancelAction",
+				FirstBtns[0]->GetInputAction(FirstBound) && FirstBound.RowName == FName(TEXT("TestCancelRow")));
+		}
+
+		// Re-setup the SAME dialog with Confirmed (left) + Declined (right); pooled button #0 is reused for Confirmed
+		UCommonGameDialogDescriptor* ReusedDesc = NewObject<UCommonGameDialogDescriptor>();
+		ReusedDesc->Header = FText::FromString(TEXT("Reused Dialog"));
+		FConfirmationDialogAction ReuseConfirm;
+		ReuseConfirm.Result = ECommonMessagingResult::Confirmed;
+		ReuseConfirm.OptionalDisplayText = FText::FromString(TEXT("Quit"));
+		FConfirmationDialogAction ReuseDecline;
+		ReuseDecline.Result = ECommonMessagingResult::Declined;
+		ReuseDecline.OptionalDisplayText = FText::FromString(TEXT("Stay"));
+		ReusedDesc->ButtonActions = { ReuseConfirm, ReuseDecline };
+		Dialog->SetupDialog(ReusedDesc, FCommonMessagingResultDelegate());
+
+		const TArray<UMordecaiDialogButton*> ReusedBtns = Dialog->GetOrderedButtons();
+		TestEqual("Reused dialog has 2 buttons", ReusedBtns.Num(), 2);
+		if (ReusedBtns.Num() == 2)
+		{
+			FDataTableRowHandle StaleAction;
+			const bool bStillBound = ReusedBtns[0]->GetInputAction(StaleAction);
+			TestFalse("Pooled Confirmed button clears stale CancelAction on EntryBox_Buttons Reset",
+				bStillBound && !StaleAction.IsNull());
+		}
+	}
+
+	// Round-3 item #7: Empty ButtonActions fallback OK button is styled primary and shows Back keycap
+	{
+		UMordecaiConfirmationDialog* FallbackDialog = Env.MakeWidget<UMordecaiConfirmationDialog>();
+		TestNotNull("fallback dialog created", FallbackDialog);
+		if (FallbackDialog && FallbackDialog->WidgetTree)
+		{
+			UCommonGameDialogDescriptor* EmptyActionsDesc = NewObject<UCommonGameDialogDescriptor>();
+			EmptyActionsDesc->Header = FText::FromString(TEXT("Notice"));
+			EmptyActionsDesc->Body = FText::FromString(TEXT("No actions provided."));
+			FallbackDialog->SetupDialog(EmptyActionsDesc, FCommonMessagingResultDelegate());
+			const TArray<UMordecaiDialogButton*> FallbackBtns = FallbackDialog->GetOrderedButtons();
+			TestEqual("Empty ButtonActions creates 1 fallback OK button", FallbackBtns.Num(), 1);
+			if (FallbackBtns.Num() == 1)
+			{
+				TestTrue("Fallback OK button is styled primary", FallbackBtns[0]->IsPrimaryStyle());
+				UWidget* LeadingCap = FallbackBtns[0]->WidgetTree ? FallbackBtns[0]->WidgetTree->FindWidget(TEXT("LeadingKeycap")) : nullptr;
+				TestTrue("Fallback OK single-button dialog shows Back keycap",
+					LeadingCap != nullptr && LeadingCap->GetVisibility() != ESlateVisibility::Collapsed);
+			}
+		}
+	}
 
 	// Round-2 item #10: Non-error confirmation with EMPTY body collapses body (no "Something went wrong.")
 	UMordecaiConfirmationDialog* EmptyBodyConfirm = Env.MakeWidget<UMordecaiConfirmationDialog>();
@@ -479,6 +548,16 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		if (ErrorBand)
 		{
 			TestTrue("ErrorBand is visible on error dialog", ErrorBand->GetVisibility() != ESlateVisibility::Collapsed);
+		}
+		// Round-3 item #7: Single-button error dialog shows Back keycap per Dialog README one-button case
+		const TArray<UMordecaiDialogButton*> ErrBtns = ErrorDialog->GetOrderedButtons();
+		TestEqual("Error dialog has 1 button", ErrBtns.Num(), 1);
+		if (ErrBtns.Num() == 1)
+		{
+			TestTrue("Single error dialog button is styled primary", ErrBtns[0]->IsPrimaryStyle());
+			UWidget* ErrKeycap = ErrBtns[0]->WidgetTree ? ErrBtns[0]->WidgetTree->FindWidget(TEXT("LeadingKeycap")) : nullptr;
+			TestTrue("Single-button error dialog shows leading Back keycap",
+				ErrKeycap != nullptr && ErrKeycap->GetVisibility() != ESlateVisibility::Collapsed);
 		}
 	}
 
@@ -543,11 +622,10 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 			TestFalse("Disconnect without ready layout does not falsely report screen shown",
 				DisconnectSub->IsDisconnectScreenShown());
 
-			// 2. Once layout becomes ready, retry pushes the widget on UI.Layer.Modal
+			// 2. Once layout becomes ready, FTSTicker retry (NOT a second input-method broadcast) pushes widget on UI.Layer.Modal
 			DisconnectSub->SetLayoutOverrideForTest(TestLayout);
-			// Re-trigger via real input method delegate (or ticker retry)
-			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);
-			TestTrue("Deferred disconnect pushes screen once layout is ready",
+			FTSTicker::GetCoreTicker().Tick(0.016f);
+			TestTrue("Deferred disconnect pushes screen via FTSTicker retry once layout is ready",
 				DisconnectSub->IsDisconnectScreenShown() && DisconnectSub->GetActiveScreen() != nullptr);
 
 			// 3. Keyboard/mouse input through real OnInputMethodChangedNative delegate dismisses screen
@@ -564,12 +642,13 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 			TestTrue("Real device-disconnect delegate pushes screen via remaining-gamepad scan",
 				DisconnectSub->IsDisconnectScreenShown() && DisconnectSub->GetActiveScreen() != nullptr);
 
-			// 5. Reconnect test hook calls same internal handler and dismisses screen
-			DisconnectSub->HandleDeviceConnectionChangedForTest(
+			// 5. Round-3 item #5: Real Connected delegate with NO hardware identifier hides the disconnect screen
+			IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(
 				EInputDeviceConnectionState::Connected,
-				FInputDeviceId::CreateFromInternalId(101),
-				true);
-			TestFalse("Reconnect dismisses disconnect screen", DisconnectSub->IsDisconnectScreenShown());
+				Env.LocalPlayer->GetPlatformUserId(),
+				FInputDeviceId::CreateFromInternalId(101));
+			TestFalse("Real Connected delegate with no hardware identifier dismisses disconnect screen",
+				DisconnectSub->IsDisconnectScreenShown());
 		}
 	}
 
@@ -788,7 +867,73 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 	const FString CompactUnidTexts = JoinVisibleTexts(Card);
 	TestFalse("Compact mode hides Mage Tower note text", CompactUnidTexts.Contains(TEXT("Mage Tower")));
 	TestTrue("Compact mode keeps 'Properties ???'", CompactUnidTexts.Contains(TEXT("Properties ???")));
+
+	// Round-3 item #8: Explicit WrapTextAt so auto-sized cards never clip multi-line flavour text in gallery or live
+	UTextBlock* DescTextBlock = Card->WidgetTree->FindWidget<UTextBlock>(TEXT("DescriptionText"));
+	UTextBlock* UnidNoteBlock = Card->WidgetTree->FindWidget<UTextBlock>(TEXT("UnidentifiedNote"));
+	TestTrue("Compact ItemCard sets explicit WrapTextAt on DescriptionText",
+		DescTextBlock != nullptr && DescTextBlock->GetWrapTextAt() > 100.f && DescTextBlock->GetWrapTextAt() <= 290.f);
 	Card->SetCompactMode(false);
+	TestTrue("Full ItemCard sets explicit WrapTextAt on DescriptionText",
+		DescTextBlock != nullptr && DescTextBlock->GetWrapTextAt() > 290.f && DescTextBlock->GetWrapTextAt() <= 350.f);
+	TestTrue("Full ItemCard sets explicit WrapTextAt on UnidentifiedNote",
+		UnidNoteBlock != nullptr && UnidNoteBlock->GetWrapTextAt() > 100.f && UnidNoteBlock->GetWrapTextAt() <= 310.f);
+
+	// Round-3 item #8: bShowPartialInfoBeforeIdentify == false shows ONLY rarity and type tags ("Unknown Item", no subtype/stamp/note/stats/description)
+	{
+		UMordecaiItemDefinition* PartialOffDef = NewObject<UMordecaiItemDefinition>();
+		PartialOffDef->ItemId = TEXT("Amulet_PartialOff");
+		PartialOffDef->DisplayName = FText::FromString(TEXT("Secret Amulet"));
+		PartialOffDef->ShortDescription = FText::FromString(TEXT("Should not leak when partial info is off."));
+		PartialOffDef->Description = FText::FromString(TEXT("Full secret description."));
+		PartialOffDef->ItemType = EMordecaiItemType::MagicalItem;
+		PartialOffDef->Subtype = TEXT("Amulet");
+		PartialOffDef->Rarity = EMordecaiItemRarity::Purple;
+		PartialOffDef->UsesIdentification = true;
+		PartialOffDef->DefaultIdentificationState = EMordecaiIdentificationState::Unidentified;
+		PartialOffDef->ShowPartialInfoBeforeIdentify = false;
+
+		FMordecaiItemInstance PartialOffInst;
+		PartialOffInst.InstanceId = FGuid::NewGuid();
+		PartialOffInst.ItemDefinition = PartialOffDef;
+		PartialOffInst.Quantity = 1;
+		PartialOffInst.IdentificationState = EMordecaiIdentificationState::Unidentified;
+
+		FMordecaiItemCardData PartialOffData = UMordecaiItemCardWidget::BuildCardDataFromInstance(PartialOffInst, nullptr, nullptr);
+		// Also test resilience if synthetic data passes extra text while bShowPartialInfoBeforeIdentify == false
+		PartialOffData.Description = FText::FromString(TEXT("Must be suppressed"));
+		Card->SetItemData(PartialOffData);
+
+		if (RarityBandText)
+		{
+			TestEqual("Partial-off band uses ItemType rather than leaking Subtype ('PURPLE · Magical Item')",
+				RarityBandText->GetText().ToString(), FString(TEXT("PURPLE · Magical Item")));
+		}
+		if (ItemNameText)
+		{
+			TestEqual("Partial-off title is 'Unknown Item'",
+				ItemNameText->GetText().ToString(), FString(TEXT("Unknown Item")));
+		}
+		UTextBlock* TypeTextBlock = Card->WidgetTree->FindWidget<UTextBlock>(TEXT("ItemTypeText"));
+		TestTrue("Partial-off shows ItemTypeText",
+			TypeTextBlock != nullptr && TypeTextBlock->GetVisibility() != ESlateVisibility::Collapsed
+			&& TypeTextBlock->GetText().ToString() == TEXT("Magical Item"));
+		UBorder* StampWidget = Card->WidgetTree->FindWidget<UBorder>(TEXT("UnidentifiedStamp"));
+		UBorder* StatBorder = Card->WidgetTree->FindWidget<UBorder>(TEXT("StatStripBorder"));
+		TestTrue("Partial-off collapses UnidentifiedStamp",
+			StampWidget != nullptr && StampWidget->GetVisibility() == ESlateVisibility::Collapsed);
+		TestTrue("Partial-off collapses UnidentifiedNoteRow",
+			NoteRow != nullptr && NoteRow->GetVisibility() == ESlateVisibility::Collapsed);
+		TestTrue("Partial-off collapses StatStripBorder (no Properties ???)",
+			StatBorder != nullptr && StatBorder->GetVisibility() == ESlateVisibility::Collapsed);
+		TestTrue("Partial-off collapses DescriptionText",
+			DescTextBlock != nullptr && DescTextBlock->GetVisibility() == ESlateVisibility::Collapsed);
+		const FString PartialOffTexts = JoinVisibleTexts(Card);
+		TestFalse("Partial-off hides Subtype 'Amulet'", PartialOffTexts.Contains(TEXT("Amulet")));
+		TestFalse("Partial-off hides 'Properties ???'", PartialOffTexts.Contains(TEXT("Properties ???")));
+		TestFalse("Partial-off hides Mage Tower note", PartialOffTexts.Contains(TEXT("Mage Tower")));
+		TestFalse("Partial-off hides suppressed description", PartialOffTexts.Contains(TEXT("Must be suppressed")));
+	}
 
 	// #242 folds on UMordecaiInventoryWidget: 8/8 filter padding + centered ListEmptyTag inside ListAreaOverlay
 	UMordecaiInventoryWidget* Inv = Env.MakeWidget<UMordecaiInventoryWidget>();

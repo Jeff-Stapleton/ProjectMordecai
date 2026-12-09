@@ -160,6 +160,56 @@ class TestUs109Playtests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("horizontal padding", detail)
 
+    def test_dialog_hint_bar_inside_plate_geometry(self):
+        good_dlg = {
+            "plate_rect": [320, 220, 640, 320],
+            "hint_bar_rect": [460, 485, 360, 34],
+        }
+        ok, _ = us109_dialogs.verify_dialog_hint_bar_geometry(good_dlg)
+        self.assertTrue(ok)
+
+        outside_dlg = {
+            "plate_rect": [320, 220, 640, 280],
+            "hint_bar_rect": [460, 524, 360, 34],
+        }
+        ok, detail = us109_dialogs.verify_dialog_hint_bar_geometry(outside_dlg)
+        self.assertFalse(ok)
+        self.assertIn("outside plate_rect", detail)
+
+        missing_dlg = {"plate_rect": [320, 220, 640, 280]}
+        ok, detail = us109_dialogs.verify_dialog_hint_bar_geometry(missing_dlg)
+        self.assertFalse(ok)
+        self.assertIn("hint_bar_rect missing", detail)
+
+    def test_item_card_last_text_inside_card_geometry(self):
+        good_card = {
+            "item_card": {
+                "card_rect": [740, 220, 320, 400],
+                "last_text": "An amulet of unknown power.",
+                "last_text_rect": [762, 550, 276, 48],
+                "all_texts_inside_card": True,
+            }
+        }
+        ok, _ = us109_inventory_cards.verify_item_card_text_bounds(good_card)
+        self.assertTrue(ok)
+
+        clipped_card = {
+            "item_card": {
+                "card_rect": [740, 220, 320, 360],
+                "last_text": "A humming charm sealed with arcane wax.",
+                "last_text_rect": [762, 550, 276, 52],
+                "all_texts_inside_card": False,
+            }
+        }
+        ok, detail = us109_inventory_cards.verify_item_card_text_bounds(clipped_card)
+        self.assertFalse(ok)
+        self.assertIn("clipped outside card_rect", detail)
+
+        missing_meta = {"rect": [740, 220, 320, 400]}
+        ok, detail = us109_inventory_cards.verify_item_card_text_bounds(missing_meta)
+        self.assertFalse(ok)
+        self.assertIn("missing item_card geometry", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

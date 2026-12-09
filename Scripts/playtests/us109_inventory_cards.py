@@ -117,6 +117,33 @@ def _all_buttons(state):
     return out
 
 
+def verify_item_card_text_bounds(card_widget):
+    """Assert that the ItemCard's bottom-most text block rect lies strictly inside the card rect."""
+    meta = card_widget.get("item_card") if isinstance(card_widget, dict) else None
+    if not isinstance(meta, dict):
+        return False, f"MordecaiItemCardWidget missing item_card geometry metadata: {card_widget!r}"
+    card_rect = meta.get("card_rect")
+    last_rect = meta.get("last_text_rect")
+    if not (isinstance(card_rect, list) and len(card_rect) == 4 and card_rect[2] > 0 and card_rect[3] > 0):
+        return False, f"item_card.card_rect missing or invalid: {card_rect!r}"
+    if not (isinstance(last_rect, list) and len(last_rect) == 4 and last_rect[2] > 0 and last_rect[3] > 0):
+        return False, f"item_card.last_text_rect missing or invalid: {last_rect!r}"
+    cx, cy, cw, ch = [float(v) for v in card_rect]
+    tx, ty, tw, th = [float(v) for v in last_rect]
+    tol = 1.0
+    if tx < cx - tol or ty < cy - tol or (tx + tw) > (cx + cw + tol) or (ty + th) > (cy + ch + tol):
+        return False, (
+            f"item_card last_text_rect {last_rect} ({meta.get('last_text')!r}) clipped outside card_rect {card_rect} "
+            f"(text_bottom={ty + th:.1f} vs card_bottom={cy + ch:.1f})"
+        )
+    if meta.get("all_texts_inside_card") is False:
+        return False, f"item_card.all_texts_inside_card is False (card_rect={card_rect}, last_text_rect={last_rect})"
+    return True, (
+        f"last_text={meta.get('last_text')!r} rect={[round(v, 1) for v in last_rect]} "
+        f"inside card_rect={[round(v, 1) for v in card_rect]}"
+    )
+
+
 def verify_empty_inventory_geometry(inv_tab, viewport_h=720.0):
     """Verify ListEmptyTag centering inside ListAreaOverlay and 8/8 design-px filter padding from bridge rects."""
     scale = max(float(viewport_h) / 1080.0, 0.1)
@@ -335,11 +362,14 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
             ]
             if bad_btns:
                 missing.append(f"forbidden buttons present: {bad_btns}")
+            bounds_ok, bounds_detail = verify_item_card_text_bounds(card)
+            if not bounds_ok:
+                missing.append(bounds_detail)
             if missing:
                 return "FAIL", f"ItemCard unidentified check failed ({'; '.join(missing)}); texts={joined}", None
 
             self.shot("card_unidentified")
-            return "PASS", f"Compact ItemCard renders unidentified amulet with colour rarity word, '?' stamp, '{PROPERTIES_UNKNOWN}', Mage Tower note hidden in compact mode, and no Equip/Use ({joined})", None
+            return "PASS", f"Compact ItemCard renders unidentified amulet with colour rarity word, '?' stamp, '{PROPERTIES_UNKNOWN}', Mage Tower note hidden in compact mode, no Equip/Use, and {bounds_detail} ({joined})", None
 
         self.attempt(
             "item_card_unidentified",
@@ -379,9 +409,12 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
             ]
             if bad_btns:
                 return "FAIL", f"forbidden Equip/Use buttons appeared after Identify: {bad_btns}", None
+            bounds_ok, bounds_detail = verify_item_card_text_bounds(card)
+            if not bounds_ok:
+                return "FAIL", bounds_detail, None
             self.amulet_identified = True
             self.shot("card_identified")
-            return "PASS", f"ItemCard updated to '{IDENTIFIED_NAME}' with '{PROPERTIES_UNKNOWN}' cleared and no Equip/Use", None
+            return "PASS", f"ItemCard updated to '{IDENTIFIED_NAME}' with '{PROPERTIES_UNKNOWN}' cleared, no Equip/Use, and {bounds_detail}", None
 
         self.attempt(
             "item_card_identified",
