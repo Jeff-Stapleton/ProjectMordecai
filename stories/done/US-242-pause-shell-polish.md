@@ -27,8 +27,9 @@ Native fallback trees use existing Tin Tally foundation assets; no new WBP or ne
 ## Acceptance Criteria
 - [x] AC-242.1: Tab focus ring follows `:focus-visible`: shows on keyboard/gamepad-caused focus and when the pause menu opens via keyboard/gamepad, and hides after mouse clicks; Tier 1 test proves both, and a superseding PM call is logged replacing the 2026-12-08 mouse-focus exception.
 - [x] AC-242.2: All five pause tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) display their Tin Tally foundation 24x24 glyphs (`T_UI_Glyph_<id>`, 8 px gap, themed tint) without new art; `RefreshTabBarStyles` works with glyph+label content and preserves the bridge's `FirstTextChild(Button)` label contract.
-- [x] AC-242.3: Inactive tabs lift to 53 px on hover and sink to 47 px on press (50 px idle, 56 px selected); the open-bottom focus ring's top edge comes from measured button geometry rather than the hardcoded 6 px model inset.
-- [x] AC-242.4: Spike rail placement at 4:3 (and nameplate hanging strings across 16:9 / 16:10 / 4:3) stay aligned and within viewport bounds with no overlap or off-screen clipping per the PauseShell card.
+- [x] AC-242.3: Inactive tabs lift to 53 px on hover (center Y ~251 -> ~249.5, verified at Tier 4 via `mouse X Y`) and the open-bottom focus ring's top edge comes from measured button geometry rather than the hardcoded 6 px model inset; press sink moves only visuals (without shrinking the hit rect so clicks near design y=225 select the hovered tab, verified at Tier 1).
+- [ ] AC-242.3b: Inactive tabs visually sink to 47 px during press-and-hold in the packaged build — PENDING TIER 4 (bridge cannot drive press-and-hold: `click` is atomic down+up and cannot hold a mouse button while capturing a frame; verified at Tier 1 in `TabGlyphsAndHoverPressGeometry`).
+- [x] AC-242.4: Nameplate hanging strings across 16:9 / 16:10 / 4:3 stay aligned and within viewport bounds with no overlap or off-screen clipping, and the Spike header renders uppercase letter-spaced `"THE SPIKE"` matching the preview. *(2026-12-09 coordinator decision S3: removed unreachable 4:3 spike collapse/re-centre branch under `UIScaleRule=ScaleToFit` and its synthetic 1440x1080 assertion; logged in `Specs/design_decisions_log.md`.)*
 - [x] AC-242.5: Tests and tooling are hardened: Tier 1 tests verify the focus ring's open bottom (negative bottom padding + `ClipToBounds`) and gamepad-only focus branches (after clearing user focus); `Scripts/capture_us108_pause_shell.py` explains/fixes the focus-ring pixel coverage check, verifies keyboard-focus AND post-mouse-click close-ups, uses real `hud_present_under_veil` and tightened theme-diff thresholds, and has an offline unit test; `Scripts/playtests/us108_pause_shell.py` drives keyboard and gamepad through every tab with an offline unit test.
 - [x] AC-242.6: Pause menu code health is cleaned up: remove the `NativePaint` re-prepass/repaint workaround; make `SyncTabChromeGeometry` non-`const`; `MoveFocusToTab` resolves the owning player's Slate user index and does not set `FocusedTabId` when `SetUserFocus` fails; full-rebuild path resets `FocusedTabId`; anonymous-namespace helpers are moved into a unique namespace to prevent unity-build collisions.
 - [x] AC-242.7: All branch commit messages are free of UTF-8 BOMs (verified via `git log --format=%s | od`).
@@ -59,10 +60,37 @@ Native fallback trees use existing Tin Tally foundation assets; no new WBP or ne
 
 ## Playtest
 - **Launch path:** MovementTestMap (`B_MordecaiArenaExperience`)
-- **Player steps:** Escape opens pause shell on Character; keyboard arrows + Enter step through all five tabs; mouse click switches tab and hides focus ring; gamepad RB/LB step through all five tabs with wrap; gamepad B / Start / Escape close and reopen.
-- **Visible on screen:** Tin Tally pause shell with tab glyphs, hover lift (53 px) / press sink (47 px), `:focus-visible` open-bottom focus ring on keyboard/gamepad focus only, HUD visible under veil, spike rail aligned.
-- **Proof:** `Scripts/playtests/us108_pause_shell.py` + `Scripts/capture_us108_pause_shell.py` (Diorama & HighContrast).
+- **Player steps:** Escape opens pause shell on Character with `.tt-focus--own` ring visible on open; keyboard arrows + Enter step through all five tabs with ring tracking active tab; `mouse X Y` over inactive Feats lifts tab center Y (~251 -> ~249.5); mouse click switches to Feats and hides `:focus-visible` ring across all 5 tabs; Escape close + reopen restores focus ring on Feats; gamepad RB switches Feats -> Inventory with ring on active Inventory (not previous Feats) and cycles through all tabs; gamepad B / Start / Escape close and reopen.
+- **Visible on screen:** Tin Tally pause shell with tab glyphs, hover lift (53 px) / press sink (47 px visual-only), `:focus-visible` open-bottom focus ring on keyboard/gamepad focus only, HUD visible under veil, uppercase `"THE SPIKE"` header, nameplate strings aligned.
+- **Proof:** `Scripts/playtests/us108_pause_shell.py` (`COVERS = ("US-242",)`) + `Scripts/capture_us108_pause_shell.py` (Diorama & HighContrast).
 - **Tier 4 script:** `Scripts/playtests/us108_pause_shell.py`
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `hud_ready` | boot MovementTestMap; combat HUD is on screen | AC-108.6 |
+| 2 | `escape_open_shell` | press Escape; pause shell opens on Character with Paused title, 5 tabs in 1920x1080 band, and HUD under veil | AC-108.1, AC-108.2, AC-108.6 |
+| 3 | `ring_on_open` | bridge frame on Escape open shows .tt-focus--own ring on active Character tab | US-242:AC-242.1 |
+| 4 | `kb_tab_skills` | keyboard Right + Enter switches to Skills tab | AC-108.3, AC-108.4 |
+| 5 | `kb_tab_feats` | keyboard Right + Enter switches to Feats tab | AC-108.3, AC-108.4 |
+| 6 | `kb_tab_inventory` | keyboard Right + Enter switches to Inventory tab; verify 8 filters and exact empty copy | AC-108.3, AC-108.4, AC-108.5 |
+| 7 | `ring_after_kb_nav` | bridge frame after keyboard navigation shows .tt-focus--own ring on active Inventory tab | US-242:AC-242.1 |
+| 8 | `kb_tab_settings` | keyboard Right + Enter switches to Settings tab; verify 'Coming Soon' | AC-108.3, AC-108.5 |
+| 9 | `kb_left_inventory` | keyboard Left + Enter returns to Inventory tab | AC-108.3 |
+| 10 | `hover_lift_feats` | move mouse over inactive Feats tab via `mouse X Y`; center Y lifts ~251 -> ~249.5 | US-242:AC-242.3 |
+| 11 | `mouse_click_feats` | mouse click on Feats tab switches tab cleanly | AC-108.3 |
+| 12 | `ring_hidden_after_mouse` | bridge frame after mouse click hides :focus-visible ring across all 5 tabs | US-242:AC-242.1 |
+| 13 | `esc_reopen_ring` | Escape close + Escape reopen on Feats restores .tt-focus--own ring in bridge frame | AC-108.3, US-242:AC-242.1 |
+| 14 | `gp_rb_inventory` | gamepad RB switches Feats -> Inventory | AC-108.3 |
+| 15 | `ring_after_gp_rb` | bridge frame after gamepad RB shows focus ring on active Inventory tab, not previous Feats tab | US-242:AC-242.1 |
+| 16 | `gp_rb_settings` | gamepad RB switches Inventory -> Settings | AC-108.3 |
+| 17 | `gp_rb_character` | gamepad RB wraps Settings -> Character | AC-108.3 |
+| 18 | `gp_rb_skills` | gamepad RB switches Character -> Skills | AC-108.3 |
+| 19 | `gp_rb_feats` | gamepad RB switches Skills -> Feats | AC-108.3 |
+| 20 | `gp_lb_skills` | gamepad LB switches Feats -> Skills | AC-108.3 |
+| 21 | `gp_b_close` | gamepad B closes the pause menu back to gameplay | AC-108.3 |
+| 22 | `gp_start_reopen` | gamepad Start reopens the pause menu on the remembered Skills tab | AC-108.3 |
+| 23 | `escape_close` | press Escape to close the pause menu cleanly | AC-108.3 |
+
 - **Playable alone:** YES
 
 ## Definition of Done

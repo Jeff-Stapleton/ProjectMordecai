@@ -117,8 +117,8 @@ class PauseShellFakeWorld(fb.FakeWorld):
             self.focus_visible = False
             self.hovered_tab_id = None
 
-    def mouse_move(self, x, y):
-        super().mouse_move(x, y)
+    def move_cursor(self, x, y):
+        super().move_cursor(x, y)
         self.hovered_tab_id = None
         if self.menu_painted:
             for idx, tid in enumerate(TAB_IDS):

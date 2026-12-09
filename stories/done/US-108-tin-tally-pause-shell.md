@@ -60,21 +60,27 @@ Native fallback trees use foundation assets; no new WBP is required.
 |---|---|---|---|
 | 1 | `hud_ready` | boot MovementTestMap; combat HUD is on screen | AC-108.6 |
 | 2 | `escape_open_shell` | press Escape; pause shell opens on Character with Paused title, 5 tabs in 1920x1080 band, and HUD under veil | AC-108.1, AC-108.2, AC-108.6 |
-| 3 | `kb_tab_skills` | keyboard Right + Enter switches to Skills tab | AC-108.3, AC-108.4 |
-| 4 | `kb_tab_feats` | keyboard Right + Enter switches to Feats tab | AC-108.3, AC-108.4 |
-| 5 | `kb_tab_inventory` | keyboard Right + Enter switches to Inventory tab; verify 8 filters and exact empty copy | AC-108.3, AC-108.4, AC-108.5 |
-| 6 | `kb_tab_settings` | keyboard Right + Enter switches to Settings tab; verify 'Coming Soon' | AC-108.3, AC-108.5 |
-| 7 | `kb_left_inventory` | keyboard Left + Enter returns to Inventory tab | AC-108.3 |
-| 8 | `mouse_click_feats` | mouse click on Feats tab switches tab cleanly | AC-108.3 |
-| 9 | `gp_rb_inventory` | gamepad RB switches Feats -> Inventory | AC-108.3 |
-| 10 | `gp_rb_settings` | gamepad RB switches Inventory -> Settings | AC-108.3 |
-| 11 | `gp_rb_character` | gamepad RB wraps Settings -> Character | AC-108.3 |
-| 12 | `gp_rb_skills` | gamepad RB switches Character -> Skills | AC-108.3 |
-| 13 | `gp_rb_feats` | gamepad RB switches Skills -> Feats | AC-108.3 |
-| 14 | `gp_lb_skills` | gamepad LB switches Feats -> Skills | AC-108.3 |
-| 15 | `gp_b_close` | gamepad B closes the pause menu back to gameplay | AC-108.3 |
-| 16 | `gp_start_reopen` | gamepad Start reopens the pause menu on the remembered Skills tab | AC-108.3 |
-| 17 | `escape_close` | press Escape to close the pause menu cleanly | AC-108.3 |
+| 3 | `ring_on_open` | bridge frame on Escape open shows .tt-focus--own ring on active Character tab | US-242:AC-242.1 |
+| 4 | `kb_tab_skills` | keyboard Right + Enter switches to Skills tab | AC-108.3, AC-108.4 |
+| 5 | `kb_tab_feats` | keyboard Right + Enter switches to Feats tab | AC-108.3, AC-108.4 |
+| 6 | `kb_tab_inventory` | keyboard Right + Enter switches to Inventory tab; verify 8 filters and exact empty copy | AC-108.3, AC-108.4, AC-108.5 |
+| 7 | `ring_after_kb_nav` | bridge frame after keyboard navigation shows .tt-focus--own ring on active Inventory tab | US-242:AC-242.1 |
+| 8 | `kb_tab_settings` | keyboard Right + Enter switches to Settings tab; verify 'Coming Soon' | AC-108.3, AC-108.5 |
+| 9 | `kb_left_inventory` | keyboard Left + Enter returns to Inventory tab | AC-108.3 |
+| 10 | `hover_lift_feats` | move mouse over inactive Feats tab via `mouse X Y`; center Y lifts ~251 -> ~249.5 | US-242:AC-242.3 |
+| 11 | `mouse_click_feats` | mouse click on Feats tab switches tab cleanly | AC-108.3 |
+| 12 | `ring_hidden_after_mouse` | bridge frame after mouse click hides :focus-visible ring across all 5 tabs | US-242:AC-242.1 |
+| 13 | `esc_reopen_ring` | Escape close + Escape reopen on Feats restores .tt-focus--own ring in bridge frame | AC-108.3, US-242:AC-242.1 |
+| 14 | `gp_rb_inventory` | gamepad RB switches Feats -> Inventory | AC-108.3 |
+| 15 | `ring_after_gp_rb` | bridge frame after gamepad RB shows focus ring on active Inventory tab, not previous Feats tab | US-242:AC-242.1 |
+| 16 | `gp_rb_settings` | gamepad RB switches Inventory -> Settings | AC-108.3 |
+| 17 | `gp_rb_character` | gamepad RB wraps Settings -> Character | AC-108.3 |
+| 18 | `gp_rb_skills` | gamepad RB switches Character -> Skills | AC-108.3 |
+| 19 | `gp_rb_feats` | gamepad RB switches Skills -> Feats | AC-108.3 |
+| 20 | `gp_lb_skills` | gamepad LB switches Feats -> Skills | AC-108.3 |
+| 21 | `gp_b_close` | gamepad B closes the pause menu back to gameplay | AC-108.3 |
+| 22 | `gp_start_reopen` | gamepad Start reopens the pause menu on the remembered Skills tab | AC-108.3 |
+| 23 | `escape_close` | press Escape to close the pause menu cleanly | AC-108.3 |
 
 - **Playable alone:** YES
 
