@@ -21,11 +21,11 @@ Native fallback widgets consume the foundation and existing gameplay data.
 
 ## Acceptance Criteria
 - [x] AC-109.1: DeathScreen keeps exact `"You Died"`, countdown and kills, uses World voice/family frame, remains on `UI.Layer.Game`, and preserves automatic arena respawn/layering.
-- [x] AC-109.2: Mordecai Dialog uses `UI.Layer.Modal`, risky action left/safe action right, safe default focus, exact button text, and real keyboard/gamepad focus/back behavior.
+- [x] AC-109.2: Mordecai Dialog uses `UI.Layer.Modal`, risky action left/safe action right, safe default focus, exact button text, and real keyboard/gamepad focus/back behavior. (Controller disconnect: PENDING TIER 4 (bridge cannot drive: device connect/disconnect))
 - [x] AC-109.3: ItemCard renders decided inventory fields, rarity word+badge+color, comparison redundancy and empty/unidentified states without enabling nonexistent actions.
 - [x] AC-109.4: SpellCard renders available spell fields and visibly omits undecided description/icon/role/live-state fields rather than fabricating copy.
 - [x] AC-109.5: StatusTooltip uses the same display-name/icon source as StatusChip and exposes tagline/counterplay only when approved data exists.
-- [x] AC-109.6: all five components pass packaged preview comparison in both themes.
+- [ ] AC-109.6: all five components pass packaged preview comparison in both themes (pending coordinator visual review).
 
 ## Technical Notes
 - Preserve `DeathText`, `CountdownText`, `KillCountText`.
@@ -61,23 +61,24 @@ Native fallback widgets consume the foundation and existing gameplay data.
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
 | 1 | `frontend_ready` | boot L_LyraFrontEnd -> experience==B_LyraFrontEnd_Experience, MouseAndKeyboard active | AC-109.2 |
-| 2 | `dialog_open_safe_default` | navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> MordecaiConfirmationDialog ('Exit Game') appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), and safe default focus | AC-109.2 |
+| 2 | `dialog_open_safe_default` | navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Exit Game', buttons ['Yes', 'No'] (risky LEFT plain, safe RIGHT primary), and safe default focus | AC-109.2 |
 | 3 | `dialog_focus_nav_kbm` | tap keyboard Left -> input_type switches to MouseAndKeyboard and focus moves to risky button (index 0); tap keyboard Right -> focus returns to safe button | AC-109.2 |
 | 4 | `dialog_back_cancels_kbm` | tap Escape -> MordecaiConfirmationDialog closes safely and front end remains running | AC-109.2 |
-| 5 | `dialog_open_gamepad` | reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> MordecaiConfirmationDialog opens in Gamepad mode with safe default focus | AC-109.2 |
+| 5 | `dialog_open_gamepad` | reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> input_type == Gamepad, layer == UI.Layer.Modal, exact title/buttons, safe default focus | AC-109.2 |
 | 6 | `dialog_focus_and_back_gamepad` | tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely | AC-109.2 |
+| 7 | `dialog_confirm_safe_gamepad` | reopen Quit Game via Gamepad -> press Gamepad_FaceButton_Bottom (A) on focused safe button ('No') -> dialog cancels safely and front end keeps running | AC-109.2 |
 
 <!-- Scripts/playtests/us109_inventory_cards.py -->
 
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
-| 1 | `empty_inventory_polish` | tap I -> Inventory empty state shows 'Inventory is empty.' centered (not bottom-pinned), 8 filter buttons with 8/8 padding, and no visible MordecaiItemCardWidget; tap Escape -> closes | AC-109.3 |
+| 1 | `empty_inventory_polish` | tap I -> Inventory empty state shows 'Inventory is empty.' centered in ListAreaOverlay, 8 filter buttons with 8/8 padding verified from bridge geometry, and hides MordecaiItemCardWidget; tap Escape -> closes | AC-109.3 |
 | 2 | `walk_amulet` | walk_to(-400, 0) -> within 60 cm of TestPickup_MysteriousAmulet | - |
 | 3 | `pickup_amulet` | focus TestPickup_MysteriousAmulet and tap F -> inventory.count >= 1 | - |
 | 4 | `walk_sword_waypoint` | walk_to(-250, -150) -> waypoint clear of Box_02 | - |
 | 5 | `walk_sword` | walk_to(-300, -300) -> within 60 cm of TestPickup_RustySword | - |
 | 6 | `pickup_sword` | focus TestPickup_RustySword and tap F -> inventory.count >= 2 | - |
-| 7 | `item_card_unidentified` | tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders rarity word, 'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button | AC-109.3 |
+| 7 | `item_card_unidentified` | tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders colour rarity word ('PURPLE'), 'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button | AC-109.3 |
 | 8 | `item_card_identified` | click amulet Identify button -> MordecaiItemCardWidget updates to 'Mysterious Amulet' without 'Properties ???' and with no Equip/Use button | AC-109.3 |
 | 9 | `item_card_filter_empty` | click Armor filter -> 'No items match this filter.' shown and ItemCard hidden; click All filter -> ItemCard reappears; tap Escape -> pause menu closes | AC-109.3 |
 
@@ -146,5 +147,5 @@ Native fallback widgets consume the foundation and existing gameplay data.
 - Campaign death / respawn button omitted (arena death only; `#222` remote-client death screen remains deferred).
 - `SpellCard` live cooldown state and undecided `Description`/`Icon`/`AbilityType` fields omitted; `SpellCard` hosted in Tin Tally design gallery and Tier 1 automation only (no live spell-book/loadout screen exists yet).
 - `StatusTooltip` codex placement, static `UMordecaiStatusDisplayDataAsset`, and counterplay copy (including Bleeding `"X sec"`) omitted.
-- Live hardware gamepad disconnect event cannot be injected via the Slate agent bridge (`UMordecaiControllerDisconnectedScreen` disconnect/reconnect/KBM-dismiss lifecycle is covered by Tier 1 and Tier 2).
+- Controller disconnect Tier 4 coverage: `PENDING TIER 4 (bridge cannot drive: device connect/disconnect)` (gap logged in `Specs/agent_playtest_plan_v1.md`).
 - Media viewing: per the 2026-11-26 media-viewing decision, all screenshots and marketing captures were verified numerically only; visual sign-off rests with the coordinator.

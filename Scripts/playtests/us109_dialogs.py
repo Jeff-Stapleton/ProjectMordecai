@@ -4,14 +4,17 @@
 Boots the real front end (--frontend -> B_LyraFrontEnd_Experience) and verifies UMordecaiConfirmationDialog
 via real Slate keyboard and gamepad input:
   1. Boot L_LyraFrontEnd on MouseAndKeyboard.
-  2. Press Escape to open the Quit confirmation dialog on UI.Layer.Modal:
-     verify MordecaiConfirmationDialog appears with 2 buttons, risky LEFT / safe RIGHT,
-     safe button marked primary, and safe default focus (focused_index == safe_button_index).
-  3. Navigate focus Left -> Right via keyboard arrow keys.
+  2. Navigate W_LyraFrontEnd to Quit Game: verify MordecaiConfirmationDialog appears on UI.Layer.Modal
+     with exact title 'Exit Game', exact buttons ['Yes', 'No'] (risky LEFT / safe RIGHT primary),
+     and safe default focus (focused_index == safe_button_index).
+  3. Navigate focus Left -> Right via keyboard arrow keys (MouseAndKeyboard).
   4. Press Escape (Back) -> dialog closes safely and front end stays alive (game did NOT quit).
-  5. Press Gamepad_FaceButton_Right (B) -> Quit confirmation opens in Gamepad mode with safe default focus.
+  5. Reopen Quit Game via Gamepad -> assert input_type == 'Gamepad', layer == 'UI.Layer.Modal',
+     exact title/button labels, and safe default focus.
   6. Navigate Gamepad_DPad_Left -> Gamepad_DPad_Right, then press Gamepad_FaceButton_Right (B)
      -> dialog closes safely without quitting.
+  7. Reopen Quit Game via Gamepad -> press Gamepad_FaceButton_Bottom (A) on the focused safe button ('No')
+     -> dialog closes safely and front end keeps running.
 """
 
 import os
@@ -34,12 +37,17 @@ EXPERIENCE = kit.FRONTEND_EXPERIENCE
 TIMEOUT_S = 5.0
 TAP_S = 0.1
 
+EXPECTED_TITLE = "Exit Game"
+EXPECTED_BUTTON_LABELS = ["Yes", "No"]
+EXPECTED_LAYER = "UI.Layer.Modal"
+
 SCREENSHOTS = {
     "frontend_start": "L_LyraFrontEnd before opening any dialog",
-    "dialog_open_kbm": "Tin Tally MordecaiConfirmationDialog on UI.Layer.Modal (KBM, risky left / safe right focused)",
+    "dialog_open_kbm": "Tin Tally MordecaiConfirmationDialog on UI.Layer.Modal (risky 'Yes' left, safe 'No' right focused)",
     "dialog_closed_kbm": "L_LyraFrontEnd after Escape safe-cancels the dialog without quitting",
-    "dialog_open_gamepad": "Tin Tally MordecaiConfirmationDialog opened via gamepad B with gamepad hints and safe focus",
+    "dialog_open_gamepad": "Tin Tally MordecaiConfirmationDialog opened in Gamepad mode with safe default focus",
     "dialog_closed_gamepad": "L_LyraFrontEnd after gamepad B safe-cancels the dialog without quitting",
+    "dialog_confirmed_safe_gamepad": "L_LyraFrontEnd after gamepad A activates the focused safe button ('No') without quitting",
 }
 
 PLAN = (
@@ -51,8 +59,8 @@ PLAN = (
     Step(
         "dialog_open_safe_default",
         "navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> "
-        "MordecaiConfirmationDialog ('Exit Game') appears on UI.Layer.Modal with risky LEFT, safe RIGHT (primary), "
-        "and safe default focus",
+        "MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Exit Game', buttons ['Yes', 'No'] "
+        "(risky LEFT plain, safe RIGHT primary), and safe default focus",
         proves=("AC-109.2",),
     ),
     Step(
@@ -69,12 +77,18 @@ PLAN = (
     Step(
         "dialog_open_gamepad",
         "reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> "
-        "MordecaiConfirmationDialog opens in Gamepad mode with safe default focus",
+        "input_type == Gamepad, layer == UI.Layer.Modal, exact title/buttons, safe default focus",
         proves=("AC-109.2",),
     ),
     Step(
         "dialog_focus_and_back_gamepad",
         "tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely",
+        proves=("AC-109.2",),
+    ),
+    Step(
+        "dialog_confirm_safe_gamepad",
+        "reopen Quit Game via Gamepad -> press Gamepad_FaceButton_Bottom (A) on focused safe button ('No') -> "
+        "dialog cancels safely and front end keeps running",
         proves=("AC-109.2",),
     ),
 )
@@ -97,9 +111,16 @@ def _dialog_ready(state):
 
 def _verify_dialog_layout(dlg_widget):
     dlg = dlg_widget.get("dialog") or {}
+    title = dlg.get("title")
+    if title != EXPECTED_TITLE:
+        return False, f"expected dialog.title=={EXPECTED_TITLE!r}, got {title!r}"
+    layer = dlg.get("layer")
+    if layer != EXPECTED_LAYER:
+        return False, f"expected dialog.layer=={EXPECTED_LAYER!r}, got {layer!r}"
     buttons = [b for b in (dlg.get("buttons") or []) if isinstance(b, dict)]
-    if len(buttons) < 2:
-        return False, f"expected >=2 buttons on confirmation dialog, got {buttons}"
+    labels = [b.get("label") for b in buttons]
+    if labels != EXPECTED_BUTTON_LABELS:
+        return False, f"expected exact button labels {EXPECTED_BUTTON_LABELS!r}, got {labels!r}"
     left_btn, right_btn = buttons[0], buttons[-1]
     left_cx = (left_btn.get("center") or [0])[0]
     right_cx = (right_btn.get("center") or [0])[0]
@@ -114,7 +135,7 @@ def _verify_dialog_layout(dlg_widget):
     if focused_idx != safe_idx:
         return False, f"expected safe default focus index={safe_idx}, got focused_index={focused_idx}"
     return True, (
-        f"title={dlg.get('title')!r}, buttons=[{left_btn.get('label')!r} (x={left_cx:.0f}) | "
+        f"title={title!r}, layer={layer!r}, buttons=[{left_btn.get('label')!r} (x={left_cx:.0f}) | "
         f"{right_btn.get('label')!r} (x={right_cx:.0f}, primary)], focused_index={focused_idx}"
     )
 
@@ -137,6 +158,8 @@ class Us109DialogsRun(kit.PlaytestRun):
         self.dialog_open_kbm = False
         self.dialog_closed_kbm = False
         self.dialog_open_pad = False
+        self.dialog_closed_pad = False
+        self.dialog_confirmed_safe_pad = False
         self.dialog_snapshots = {}
 
     def steps(self):
@@ -146,6 +169,7 @@ class Us109DialogsRun(kit.PlaytestRun):
         self.step_back_kbm()
         self.step_open_gamepad()
         self.step_focus_back_gamepad()
+        self.step_confirm_safe_gamepad()
 
     def step_frontend_ready(self):
         def check():
@@ -212,7 +236,12 @@ class Us109DialogsRun(kit.PlaytestRun):
         def check():
             b = self.bridge
             b.tap("Escape", hold_s=TAP_S)
-            b.wait_for(lambda s: _find_dialog(s) is None, timeout_s=TIMEOUT_S, sections=["widgets"])
+            try:
+                b.wait_for(lambda s: _find_dialog(s) is None, timeout_s=TIMEOUT_S, sections=["widgets"])
+            except ab.BridgeError as e:
+                if e.code != "wait_for_timeout":
+                    raise
+                return "FAIL", "Escape did not dismiss MordecaiConfirmationDialog", None
             ping = b.ping()
             self.dialog_closed_kbm = True
             return "PASS", f"Escape dismissed dialog safely; front end still alive (experience={ping.get('experience')!r})", None
@@ -228,6 +257,8 @@ class Us109DialogsRun(kit.PlaytestRun):
             dlg = _find_dialog(st)
             self.dialog_snapshots["gamepad_open"] = dlg
             input_type = kit.section(st, "focus").get("input_type")
+            if input_type != "Gamepad":
+                return "FAIL", f"expected focus.input_type=='Gamepad' on gamepad step, got {input_type!r}", None
             ok, detail = _verify_dialog_layout(dlg)
             if not ok:
                 return "FAIL", f"(input_type={input_type}) {detail}", None
@@ -254,12 +285,57 @@ class Us109DialogsRun(kit.PlaytestRun):
                 sections=["widgets"],
             )
             b.tap("Gamepad_FaceButton_Right", hold_s=TAP_S)
-            b.wait_for(lambda s: _find_dialog(s) is None, timeout_s=TIMEOUT_S, sections=["widgets"])
+            try:
+                b.wait_for(lambda s: _find_dialog(s) is None, timeout_s=TIMEOUT_S, sections=["widgets"])
+            except ab.BridgeError as e:
+                if e.code != "wait_for_timeout":
+                    raise
+                return "FAIL", "Gamepad B (Back) did not dismiss MordecaiConfirmationDialog", None
             ping = b.ping()
+            self.dialog_closed_pad = True
             return "PASS", f"gamepad D-pad Left/Right + B safe-cancelled dialog (experience={ping.get('experience')!r})", None
 
         self.attempt("dialog_focus_and_back_gamepad", check, needs=self.dialog_open_pad, needs_why="gamepad dialog did not open")
-        self.shot("dialog_closed_gamepad", needs=self.dialog_open_pad, needs_why="gamepad dialog did not open")
+        self.shot("dialog_closed_gamepad", needs=self.dialog_closed_pad, needs_why="gamepad dialog did not close")
+
+    def step_confirm_safe_gamepad(self):
+        def check():
+            b = self.bridge
+            self._trigger_quit_dialog()
+            st = b.wait_for(_dialog_ready, timeout_s=TIMEOUT_S, sections=["widgets", "focus"])
+            dlg = _find_dialog(st)
+            input_type = kit.section(st, "focus").get("input_type")
+            if input_type != "Gamepad":
+                return "FAIL", f"expected Gamepad input_type before A confirm, got {input_type!r}", None
+            ok, detail = _verify_dialog_layout(dlg)
+            if not ok:
+                return "FAIL", detail, None
+            # Safe button ('No') has default focus: pressing Gamepad A activates it and cancels safely
+            b.tap("Gamepad_FaceButton_Bottom", hold_s=TAP_S)
+            try:
+                b.wait_for(lambda s: _find_dialog(s) is None, timeout_s=TIMEOUT_S, sections=["widgets"])
+            except ab.BridgeError as e:
+                if e.code != "wait_for_timeout":
+                    raise
+                return "FAIL", "Gamepad A on focused safe button ('No') did not dismiss dialog", None
+            ping = b.ping()
+            exp = ping.get("experience")
+            if exp != EXPERIENCE:
+                return "FAIL", f"expected game to stay on {EXPERIENCE!r} after safe A confirm, got {exp!r}", None
+            self.dialog_confirmed_safe_pad = True
+            return "PASS", f"Gamepad A activated focused safe button ('No'), closed dialog, and kept front end running ({exp!r})", None
+
+        self.attempt(
+            "dialog_confirm_safe_gamepad",
+            check,
+            needs=self.dialog_closed_pad,
+            needs_why="gamepad Back cancel step did not pass",
+        )
+        self.shot(
+            "dialog_confirmed_safe_gamepad",
+            needs=self.dialog_confirmed_safe_pad,
+            needs_why="gamepad safe A confirm step did not pass",
+        )
 
     def report_extra(self):
         return {"dialog_snapshots": self.dialog_snapshots}

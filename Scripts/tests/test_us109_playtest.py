@@ -59,6 +59,7 @@ class TestUs109Playtests(unittest.TestCase):
         self.assertEqual(self._check_status(report, "dialog_back_cancels_kbm")[0], "PASS")
         self.assertEqual(self._check_status(report, "dialog_open_gamepad")[0], "PASS")
         self.assertEqual(self._check_status(report, "dialog_focus_and_back_gamepad")[0], "PASS")
+        self.assertEqual(self._check_status(report, "dialog_confirm_safe_gamepad")[0], "PASS")
 
     def test_dialogs_fails_when_dialog_does_not_open(self):
         world = fb.FakeWorld(
@@ -72,6 +73,36 @@ class TestUs109Playtests(unittest.TestCase):
         code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
         self.assertEqual(code, kit.EXIT_FAIL)
         self.assertEqual(self._check_status(report, "dialog_open_safe_default")[0], "FAIL")
+
+    def test_dialogs_fails_on_wrong_default_focus(self):
+        world = fb.FakeWorld(
+            map="L_LyraFrontEnd",
+            experience="B_LyraFrontEnd_Experience",
+            enemies=(),
+            pickups=(),
+        )
+        world.device_switching = True
+        world.simulate_frontend_dialog = True
+        world.frontend_dialog_initial_focus = 0
+        code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
+        self.assertEqual(code, kit.EXIT_FAIL)
+        status, detail = self._check_status(report, "dialog_open_safe_default")
+        self.assertEqual(status, "FAIL")
+        self.assertIn("focused_index=0", detail)
+
+    def test_dialogs_fails_when_back_does_not_cancel(self):
+        world = fb.FakeWorld(
+            map="L_LyraFrontEnd",
+            experience="B_LyraFrontEnd_Experience",
+            enemies=(),
+            pickups=(),
+        )
+        world.device_switching = True
+        world.simulate_frontend_dialog = True
+        world.frontend_dialog_back_cancels = False
+        code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
+        self.assertEqual(code, kit.EXIT_FAIL)
+        self.assertEqual(self._check_status(report, "dialog_back_cancels_kbm")[0], "FAIL")
 
     def test_inventory_cards_passes_on_fake_bridge(self):
         world = fb.FakeWorld(
@@ -97,6 +128,37 @@ class TestUs109Playtests(unittest.TestCase):
         code, report = self._run_script(us109_inventory_cards.Us109InventoryCardsRun, world)
         self.assertEqual(code, kit.EXIT_FAIL)
         self.assertEqual(self._check_status(report, "empty_inventory_polish")[0], "FAIL")
+
+    def test_inventory_geometry_helper_checks_centering_and_padding(self):
+        # 1080p scale = 1.0: centered tag & 8/8 filter padding -> PASS
+        good_tab = {
+            "list_area_rect": [100, 200, 400, 400],
+            "list_empty_tag_rect": [200, 380, 200, 40],
+            "filter_rects": [
+                [100, 100, 60, 30], [168, 100, 60, 30], [236, 100, 60, 30], [304, 100, 60, 30],
+                [100, 138, 60, 30], [168, 138, 60, 30], [236, 138, 60, 30], [304, 138, 60, 30],
+            ],
+        }
+        ok, _ = us109_inventory_cards.verify_empty_inventory_geometry(good_tab, viewport_h=1080.0)
+        self.assertTrue(ok)
+
+        # Bottom-pinned tag -> FAIL
+        low_tag = dict(good_tab, list_empty_tag_rect=[200, 540, 200, 40])
+        ok, detail = us109_inventory_cards.verify_empty_inventory_geometry(low_tag, viewport_h=1080.0)
+        self.assertFalse(ok)
+        self.assertIn("not centered", detail)
+
+        # Wrong horizontal filter padding (2dp instead of 8dp) -> FAIL
+        bad_pad = dict(
+            good_tab,
+            filter_rects=[
+                [100, 100, 60, 30], [162, 100, 60, 30], [224, 100, 60, 30], [286, 100, 60, 30],
+                [100, 138, 60, 30], [162, 138, 60, 30], [224, 138, 60, 30], [286, 138, 60, 30],
+            ],
+        )
+        ok, detail = us109_inventory_cards.verify_empty_inventory_geometry(bad_pad, viewport_h=1080.0)
+        self.assertFalse(ok)
+        self.assertIn("horizontal padding", detail)
 
 
 if __name__ == "__main__":

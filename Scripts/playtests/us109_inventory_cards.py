@@ -3,16 +3,15 @@
 
 Kept separate from the fenced Scripts/playtests/us079_inventory.py (PC2 parallel work on US-110).
 Drives the packaged game via real Slate keyboard/mouse events only:
-  1. Open empty Inventory: verify 'Inventory is empty.' is centered inside the list area (#242),
-     filter chips have >= 6px horizontal/vertical gap (#242 8/8 padding), and ItemCard is hidden.
+  1. Open empty Inventory: verify 'Inventory is empty.' is centered inside ListAreaOverlay (#242),
+     8 filter buttons have 8/8 design-px padding from bridge geometry (when emitted), and ItemCard is hidden.
   2. Walk to and pick up Unidentified Purple Amulet (-400, 0) and Rusty Sword (-300, -300).
-  3. Open Inventory: verify MordecaiItemCardWidget renders on screen with rarity word + no
-     Equip/Use action buttons (D24 / N22).
-  4. Select the unidentified amulet row: verify ItemCard shows 'Unidentified Purple Amulet',
-     'Properties ???', and 'Unidentified — the Mage Tower can read this.'.
-  5. Click Identify on the amulet row: verify ItemCard updates to 'Mysterious Amulet' with
+  3. Open Inventory: click the unidentified amulet row (FAIL if row button missing); verify
+     MordecaiItemCardWidget renders colour rarity word ('PURPLE'), 'Unidentified Purple Amulet',
+     'Properties ???', Mage Tower note, and no Equip/Use action buttons (D24 / N22).
+  4. Click Identify on the amulet row: verify ItemCard updates to 'Mysterious Amulet' with
      'Properties ???' gone.
-  6. Click Armor filter (empty): verify ItemCard hides and 'No items match this filter.' shows;
+  5. Click Armor filter (empty): verify ItemCard hides and 'No items match this filter.' shows;
      click All filter -> ItemCard reappears; Escape closes the pause menu.
 """
 
@@ -44,7 +43,7 @@ IDENTIFIED_NAME = "Mysterious Amulet"
 MAGE_TOWER_NOTE = "Unidentified — the Mage Tower can read this."
 PROPERTIES_UNKNOWN = "Properties ???"
 FORBIDDEN_ACTIONS = {"equip", "use"}
-RARITY_WORDS = ("COMMON", "UNCOMMON", "RARE", "EPIC", "MYTHIC", "LEGENDARY")
+RARITY_WORDS = ("COMMON", "GREEN", "BLUE", "PURPLE", "RED", "GOLD")
 
 AMULET_STOP = {
     "name": "MysteriousAmulet",
@@ -62,7 +61,7 @@ SWORD_STOP = {
 
 SCREENSHOTS = {
     "empty_inventory": "Empty Inventory tab showing 8/8 filter padding, centered 'Inventory is empty.' tag, and no ItemCard",
-    "card_unidentified": "Inventory tab with Unidentified Purple Amulet selected: ItemCard shows EPIC band, '?', 'Properties ???', Mage Tower note, and no Equip/Use buttons",
+    "card_unidentified": "Inventory tab with Unidentified Purple Amulet selected: ItemCard shows PURPLE band, '?', 'Properties ???', Mage Tower note, and no Equip/Use buttons",
     "card_identified": "Inventory tab after clicking Identify: ItemCard updates to 'Mysterious Amulet' with 'Properties ???' removed",
     "after_escape": "DevTestMap arena with combat HUD after closing pause menu via Escape",
 }
@@ -70,8 +69,8 @@ SCREENSHOTS = {
 PLAN = (
     Step(
         "empty_inventory_polish",
-        "tap I -> Inventory empty state shows 'Inventory is empty.' centered (not bottom-pinned), "
-        "8 filter buttons with 8/8 padding, and no visible MordecaiItemCardWidget; tap Escape -> closes",
+        "tap I -> Inventory empty state shows 'Inventory is empty.' centered in ListAreaOverlay, "
+        "8 filter buttons with 8/8 padding verified from bridge geometry, and hides MordecaiItemCardWidget; tap Escape -> closes",
         proves=("AC-109.3",),
     ),
     Step("walk_amulet", "walk_to(-400, 0) -> within 60 cm of TestPickup_MysteriousAmulet"),
@@ -81,7 +80,7 @@ PLAN = (
     Step("pickup_sword", "focus TestPickup_RustySword and tap F -> inventory.count >= 2"),
     Step(
         "item_card_unidentified",
-        "tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders rarity word, "
+        "tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders colour rarity word ('PURPLE'), "
         "'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button",
         proves=("AC-109.3",),
     ),
@@ -115,6 +114,64 @@ def _all_buttons(state):
                 if isinstance(b, dict):
                     out.append((w, b))
     return out
+
+
+def verify_empty_inventory_geometry(inv_tab, viewport_h=720.0):
+    """Verify ListEmptyTag centering inside ListAreaOverlay and 8/8 design-px filter padding from bridge rects."""
+    scale = max(float(viewport_h) / 1080.0, 0.1)
+    details = []
+
+    area_rect = inv_tab.get("list_area_rect")
+    tag_rect = inv_tab.get("list_empty_tag_rect")
+    if area_rect is not None or tag_rect is not None:
+        if not (isinstance(area_rect, list) and len(area_rect) == 4 and isinstance(tag_rect, list) and len(tag_rect) == 4):
+            return False, f"malformed empty-tag geometry: area={area_rect}, tag={tag_rect}"
+        area_cx = float(area_rect[0]) + float(area_rect[2]) * 0.5
+        area_cy = float(area_rect[1]) + float(area_rect[3]) * 0.5
+        tag_cx = float(tag_rect[0]) + float(tag_rect[2]) * 0.5
+        tag_cy = float(tag_rect[1]) + float(tag_rect[3]) * 0.5
+        dx_design = abs(tag_cx - area_cx) / scale
+        dy_design = abs(tag_cy - area_cy) / scale
+        if dx_design > 24.0 or dy_design > 24.0:
+            return False, (
+                f"ListEmptyTag not centered in ListAreaOverlay: "
+                f"dx={dx_design:.1f} design px, dy={dy_design:.1f} design px (area={area_rect}, tag={tag_rect})"
+            )
+        details.append(f"empty_tag_center_err=({dx_design:.1f},{dy_design:.1f})dp")
+
+    filter_rects = inv_tab.get("filter_rects")
+    if filter_rects is not None:
+        valid = [r for r in filter_rects if isinstance(r, list) and len(r) == 4 and r[2] > 0 and r[3] > 0]
+        if len(valid) < 8:
+            return False, f"expected 8 filter_rects, got {len(valid)}"
+        # Group into visual rows by y within 12px
+        rows = []
+        for r in sorted(valid, key=lambda x: (x[1], x[0])):
+            if not rows or abs(r[1] - rows[-1][0][1]) > 12.0:
+                rows.append([r])
+            else:
+                rows[-1].append(r)
+        h_gaps = []
+        for row in rows:
+            row.sort(key=lambda x: x[0])
+            for a, b in zip(row, row[1:]):
+                h_gaps.append((float(b[0]) - (float(a[0]) + float(a[2]))) / scale)
+        v_gaps = []
+        for r1, r2 in zip(rows, rows[1:]):
+            y1_bottom = max(float(x[1]) + float(x[3]) for x in r1)
+            y2_top = min(float(x[1]) for x in r2)
+            v_gaps.append((y2_top - y1_bottom) / scale)
+        if not h_gaps:
+            return False, "could not measure horizontal filter gaps"
+        if any(g < 6.0 or g > 10.5 for g in h_gaps):
+            return False, f"filter horizontal padding out of 8dp tolerance: {[round(g, 2) for g in h_gaps]}"
+        if v_gaps and any(g < 6.0 or g > 10.5 for g in v_gaps):
+            return False, f"filter vertical padding out of 8dp tolerance: {[round(g, 2) for g in v_gaps]}"
+        avg_h = sum(h_gaps) / len(h_gaps)
+        avg_v = (sum(v_gaps) / len(v_gaps)) if v_gaps else 8.0
+        details.append(f"filter_padding=({avg_h:.1f},{avg_v:.1f})dp")
+
+    return True, ", ".join(details) if details else "geometry_not_emitted"
 
 
 class Us109InventoryCardsRun(kit.PlaytestRun):
@@ -172,10 +229,17 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
             if len(fbtns) != 8:
                 return "FAIL", f"expected 8 filter buttons, found {len(fbtns)}", None
 
+            inv_tab = kit.section(kit.section(st, "pause_menu"), "inventory_tab")
+            vp = (kit.section(st, "game").get("viewport") or [1280, 720])
+            vp_h = float(vp[1]) if isinstance(vp, list) and len(vp) >= 2 else 720.0
+            geom_ok, geom_detail = verify_empty_inventory_geometry(inv_tab, viewport_h=vp_h)
+            if not geom_ok:
+                return "FAIL", geom_detail, None
+
             self.shot("empty_inventory")
             b.tap("Escape", hold_s=TAP_S)
             b.wait_until("pause_menu.open==false", timeout_s=4.0)
-            return "PASS", f"empty inventory shows '{EMPTY_PLACEHOLDER}', 8 filter buttons, and hides ItemCard", None
+            return "PASS", f"empty inventory shows '{EMPTY_PLACEHOLDER}', 8 filter buttons, hides ItemCard ({geom_detail})", None
 
         self.attempt("empty_inventory_polish", check)
 
@@ -234,11 +298,13 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
                 ),
                 None,
             )
-            if row_btn and isinstance(row_btn.get("center"), list) and len(row_btn["center"]) >= 2:
-                # Click left side of the row so we never hit the Identify button on the right
-                cx, cy = float(row_btn["center"][0]), float(row_btn["center"][1])
-                b.click(max(cx - 80.0, 20.0), cy, button="Left")
-                b.wait(0.25)
+            if not row_btn or not (isinstance(row_btn.get("center"), list) and len(row_btn["center"]) >= 2):
+                return "FAIL", f"row button {row_btn_id!r} not found (or missing center) in MordecaiInventoryWidget buttons", None
+
+            # Click left side of the row so we never hit the Identify button on the right
+            cx, cy = float(row_btn["center"][0]), float(row_btn["center"][1])
+            b.click(max(cx - 80.0, 20.0), cy, button="Left")
+            b.wait(0.25)
 
             st2 = b.state(["pause_menu", "widgets"])
             card = _find_widget(st2, "MordecaiItemCardWidget")
@@ -256,7 +322,7 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
             if not any(MAGE_TOWER_NOTE in t for t in texts):
                 missing.append(f"'{MAGE_TOWER_NOTE}'")
             if not any(any(rw in t.upper() for rw in RARITY_WORDS) for t in texts):
-                missing.append("rarity word")
+                missing.append(f"colour rarity word in {RARITY_WORDS}")
 
             # D24 / N22: no Equip or Use buttons anywhere in Inventory or ItemCard
             bad_btns = [
@@ -269,7 +335,7 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
                 return "FAIL", f"ItemCard unidentified check failed ({'; '.join(missing)}); texts={joined}", None
 
             self.shot("card_unidentified")
-            return "PASS", f"ItemCard renders unidentified amulet with rarity word, '{PROPERTIES_UNKNOWN}', Mage Tower note, and no Equip/Use ({joined})", None
+            return "PASS", f"ItemCard renders unidentified amulet with colour rarity word, '{PROPERTIES_UNKNOWN}', Mage Tower note, and no Equip/Use ({joined})", None
 
         self.attempt(
             "item_card_unidentified",

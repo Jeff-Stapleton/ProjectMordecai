@@ -8,9 +8,11 @@
 #include "CommonBorder.h"
 #include "CommonButtonBase.h"
 #include "CommonInputModeTypes.h"
+#include "CommonInputSubsystem.h"
 #include "CommonRichTextBlock.h"
 #include "CommonTextBlock.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/DynamicEntryBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
@@ -19,7 +21,9 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
+#include "Engine/DataTable.h"
 #include "Engine/LocalPlayer.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Messaging/CommonGameDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
@@ -38,6 +42,8 @@
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
+#include "NativeGameplayTags.h"
+#include "Subsystems/SubsystemCollection.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
 #include "Tests/Recovery/MordecaiRecoveryTestLayout.h"
 
@@ -51,21 +57,43 @@ namespace MordecaiMenuAuxiliariesTestHelpers
 			&& FMath::Abs(A.A - B.A) <= Tol;
 	}
 
-	TArray<FString> CollectVisibleTexts(const UUserWidget* Widget)
+	bool IsWidgetHidden(const UWidget* Widget)
 	{
-		TArray<FString> Out;
+		if (!Widget)
+		{
+			return true;
+		}
+		const ESlateVisibility Vis = Widget->GetVisibility();
+		return Vis == ESlateVisibility::Collapsed || Vis == ESlateVisibility::Hidden;
+	}
+
+	bool IsEffectivelyVisible(const UWidget* Widget)
+	{
+		const UWidget* Cur = Widget;
+		while (Cur)
+		{
+			if (IsWidgetHidden(Cur))
+			{
+				return false;
+			}
+			Cur = Cur->GetParent();
+		}
+		return Widget != nullptr;
+	}
+
+	void CollectTextsRecursiveImpl(const UUserWidget* Widget, bool bIncludeHidden, TArray<FString>& Out)
+	{
 		if (!Widget || !Widget->WidgetTree)
 		{
-			return Out;
+			return;
 		}
-		Widget->WidgetTree->ForEachWidget([&Out](UWidget* Child)
+		Widget->WidgetTree->ForEachWidget([bIncludeHidden, &Out](UWidget* Child)
 		{
 			if (!Child)
 			{
 				return;
 			}
-			const ESlateVisibility Vis = Child->GetVisibility();
-			if (Vis == ESlateVisibility::Collapsed || Vis == ESlateVisibility::Hidden)
+			if (!bIncludeHidden && !IsEffectivelyVisible(Child))
 			{
 				return;
 			}
@@ -77,13 +105,101 @@ namespace MordecaiMenuAuxiliariesTestHelpers
 					Out.Add(S);
 				}
 			}
+			else if (const UCommonRichTextBlock* Rich = Cast<UCommonRichTextBlock>(Child))
+			{
+				const FString S = Rich->GetText().ToString();
+				if (!S.IsEmpty())
+				{
+					Out.Add(S);
+				}
+			}
+			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
+			{
+				CollectTextsRecursiveImpl(Nested, bIncludeHidden, Out);
+			}
 		});
+	}
+
+	TArray<FString> CollectVisibleTexts(const UUserWidget* Widget)
+	{
+		TArray<FString> Out;
+		CollectTextsRecursiveImpl(Widget, /*bIncludeHidden=*/false, Out);
 		return Out;
 	}
 
 	FString JoinVisibleTexts(const UUserWidget* Widget)
 	{
 		return FString::Join(CollectVisibleTexts(Widget), TEXT(" | "));
+	}
+
+	void CollectButtonsRecursiveImpl(const UUserWidget* Widget, TArray<const UWidget*>& OutButtons)
+	{
+		if (!Widget || !Widget->WidgetTree)
+		{
+			return;
+		}
+		Widget->WidgetTree->ForEachWidget([&OutButtons](UWidget* Child)
+		{
+			if (!Child)
+			{
+				return;
+			}
+			if (Cast<UMordecaiDialogButton>(Child) || Cast<UCommonButtonBase>(Child) || Cast<UButton>(Child))
+			{
+				OutButtons.Add(Child);
+			}
+			if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
+			{
+				CollectButtonsRecursiveImpl(Nested, OutButtons);
+			}
+		});
+	}
+
+	TArray<const UWidget*> CollectAllButtonsRecursive(const UUserWidget* Widget)
+	{
+		TArray<const UWidget*> Out;
+		CollectButtonsRecursiveImpl(Widget, Out);
+		return Out;
+	}
+
+	FString ExtractButtonLabel(const UWidget* ButtonWidget)
+	{
+		if (const UMordecaiDialogButton* DlgBtn = Cast<UMordecaiDialogButton>(ButtonWidget))
+		{
+			return DlgBtn->GetButtonText().ToString();
+		}
+		if (const UUserWidget* UserBtn = Cast<UUserWidget>(ButtonWidget))
+		{
+			TArray<FString> Texts;
+			CollectTextsRecursiveImpl(UserBtn, /*bIncludeHidden=*/true, Texts);
+			return FString::Join(Texts, TEXT(" "));
+		}
+		if (const UButton* RawBtn = Cast<UButton>(ButtonWidget))
+		{
+			if (const UTextBlock* Txt = Cast<UTextBlock>(RawBtn->GetContent()))
+			{
+				return Txt->GetText().ToString();
+			}
+		}
+		return FString();
+	}
+
+	bool IsAncestorOf(const UWidget* PotentialAncestor, const UWidget* Child)
+	{
+		if (!PotentialAncestor || !Child)
+		{
+			return false;
+		}
+		const UWidget* Cur = Child->GetParent();
+		while (Cur)
+		{
+			if (Cur == PotentialAncestor)
+			{
+				return true;
+			}
+			Cur = Cur->GetParent();
+		}
+		return false;
 	}
 }
 
@@ -136,6 +252,18 @@ bool FMordecai_UI_DeathScreen_CopyAndTheme::RunTest(const FString& Parameters)
 	TestNotNull("DeathDivider exists", Divider);
 	TestNotNull("CountdownSealSize exists", CountdownSeal);
 
+	// Round-2 item #7: true circular progress ring widget (no per-tick UBorder brush rebuild)
+	UWidget* CountdownRing = Screen->WidgetTree->FindWidget(TEXT("CountdownRing"));
+	UBorder* LegacyProgressBorder = Screen->WidgetTree->FindWidget<UBorder>(TEXT("CountdownRingProgress"));
+	TestNotNull("Circular progress ring CountdownRing exists", CountdownRing);
+	TestNull("Legacy static UBorder CountdownRingProgress removed", LegacyProgressBorder);
+
+	Screen->TickCountdown(1.5f);
+	TestTrue("Countdown progress tracks remaining/RespawnDelay (~0.5)",
+		FMath::IsNearlyEqual(Screen->GetCountdownProgress(), 0.5f, 0.01f));
+	TestEqual("Countdown text updates to ceiling integer '2'",
+		CountdownText ? CountdownText->GetText().ToString() : FString(), FString(TEXT("2")));
+
 	// Theme token compliance (Diorama vs HighContrast)
 	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
 	const FMordecaiUIThemeColors HC = FMordecaiUIThemeColors::MakeHighContrast();
@@ -148,6 +276,19 @@ bool FMordecai_UI_DeathScreen_CopyAndTheme::RunTest(const FString& Parameters)
 	{
 		TestTrue("Diorama DeathText uses DangerText token",
 			ColorsClose(DeathText->GetColorAndOpacity().GetSpecifiedColor(), Diorama.DangerText));
+	}
+	// Round-2 item #7: Divider is 2px rim at 50% alpha; KillCountText uses Colors.Text per README
+	if (Divider)
+	{
+		FLinearColor ExpectedDivider = Diorama.Rim;
+		ExpectedDivider.A = 0.5f;
+		TestTrue("Diorama DeathDivider uses Rim at 50% alpha",
+			ColorsClose(Divider->GetBrushColor(), ExpectedDivider));
+	}
+	if (KillCountText)
+	{
+		TestTrue("Diorama KillCountText uses Colors.Text per README",
+			ColorsClose(KillCountText->GetColorAndOpacity().GetSpecifiedColor(), Diorama.Text));
 	}
 
 	if (UMordecaiUIThemeSubsystem* ThemeSub = UMordecaiUIThemeSubsystem::ResolveForWorld(Env.World))
@@ -162,6 +303,18 @@ bool FMordecai_UI_DeathScreen_CopyAndTheme::RunTest(const FString& Parameters)
 		{
 			TestTrue("HighContrast DeathText updates DangerText token",
 				ColorsClose(DeathText->GetColorAndOpacity().GetSpecifiedColor(), HC.DangerText));
+		}
+		if (Divider)
+		{
+			FLinearColor ExpectedHcDivider = HC.Rim;
+			ExpectedHcDivider.A = 0.5f;
+			TestTrue("HighContrast DeathDivider uses Rim at 50% alpha",
+				ColorsClose(Divider->GetBrushColor(), ExpectedHcDivider));
+		}
+		if (KillCountText)
+		{
+			TestTrue("HighContrast KillCountText uses Colors.Text",
+				ColorsClose(KillCountText->GetColorAndOpacity().GetSpecifiedColor(), HC.Text));
 		}
 		ThemeSub->SetActiveTheme(EMordecaiUITheme::Diorama);
 	}
@@ -213,10 +366,30 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	TestNotNull("Preserves Text_Title", Dialog->WidgetTree->FindWidget<UCommonTextBlock>(TEXT("Text_Title")));
-	TestNotNull("Preserves RichText_Description", Dialog->WidgetTree->FindWidget<UCommonRichTextBlock>(TEXT("RichText_Description")));
-	TestNotNull("Preserves EntryBox_Buttons", Dialog->WidgetTree->FindWidget<UDynamicEntryBox>(TEXT("EntryBox_Buttons")));
-	TestNotNull("Preserves Border_TapToCloseZone", Dialog->WidgetTree->FindWidget<UCommonBorder>(TEXT("Border_TapToCloseZone")));
+	UCommonTextBlock* TitleWidget = Dialog->WidgetTree->FindWidget<UCommonTextBlock>(TEXT("Text_Title"));
+	UCommonRichTextBlock* BodyWidget = Dialog->WidgetTree->FindWidget<UCommonRichTextBlock>(TEXT("RichText_Description"));
+	UDynamicEntryBox* ButtonsBox = Dialog->WidgetTree->FindWidget<UDynamicEntryBox>(TEXT("EntryBox_Buttons"));
+	UCommonBorder* TapZone = Dialog->WidgetTree->FindWidget<UCommonBorder>(TEXT("Border_TapToCloseZone"));
+	UOverlay* PlateOverlay = Dialog->WidgetTree->FindWidget<UOverlay>(TEXT("DialogPlateOverlay"));
+	TestNotNull("Preserves Text_Title", TitleWidget);
+	TestNotNull("Preserves RichText_Description", BodyWidget);
+	TestNotNull("Preserves EntryBox_Buttons", ButtonsBox);
+	TestNotNull("Preserves Border_TapToCloseZone", TapZone);
+
+	// Round-2 item #10: Border_TapToCloseZone is a background sibling of the plate, NOT an ancestor
+	TestFalse("Border_TapToCloseZone is a sibling behind DialogPlateOverlay (plate clicks do not cancel)",
+		IsAncestorOf(TapZone, PlateOverlay));
+
+	// Round-2 item #10: Bind CancelAction on Cancelled button actions
+	if (FStructProperty* CancelProp = CastField<FStructProperty>(
+		UMordecaiConfirmationDialog::StaticClass()->FindPropertyByName(TEXT("CancelAction"))))
+	{
+		UDataTable* DummyTable = NewObject<UDataTable>(GetTransientPackage());
+		FDataTableRowHandle Handle;
+		Handle.DataTable = DummyTable;
+		Handle.RowName = FName(TEXT("TestCancelRow"));
+		CancelProp->CopyCompleteValue_InContainer(Dialog, &Handle);
+	}
 
 	UCommonGameDialogDescriptor* Desc = NewObject<UCommonGameDialogDescriptor>();
 	Desc->Header = FText::FromString(TEXT("Quit the run?"));
@@ -224,10 +397,10 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 	FConfirmationDialogAction ConfirmAction;
 	ConfirmAction.Result = ECommonMessagingResult::Confirmed;
 	ConfirmAction.OptionalDisplayText = FText::FromString(TEXT("Quit"));
-	FConfirmationDialogAction DeclineAction;
-	DeclineAction.Result = ECommonMessagingResult::Declined;
-	DeclineAction.OptionalDisplayText = FText::FromString(TEXT("Stay"));
-	Desc->ButtonActions = { ConfirmAction, DeclineAction };
+	FConfirmationDialogAction CancelBtnAction;
+	CancelBtnAction.Result = ECommonMessagingResult::Cancelled;
+	CancelBtnAction.OptionalDisplayText = FText::FromString(TEXT("Stay"));
+	Desc->ButtonActions = { ConfirmAction, CancelBtnAction };
 
 	ECommonMessagingResult ReceivedResult = ECommonMessagingResult::Unknown;
 	Dialog->SetupDialog(Desc, FCommonMessagingResultDelegate::CreateLambda([&ReceivedResult](ECommonMessagingResult Res)
@@ -245,13 +418,51 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		TestTrue("Safe button IS primary style", Buttons[1]->IsPrimaryStyle());
 		TestEqual("Safe button is GetSafeDefaultButton", Dialog->GetSafeDefaultButton(), Buttons[1]);
 		TestEqual("GetDesiredFocusTarget returns safe button", Dialog->GetDesiredFocusTarget(), static_cast<UWidget*>(Buttons[1]));
+
+		// Verify CancelAction was bound to the Cancelled button (item #10)
+		FDataTableRowHandle BoundAction;
+		const bool bHasBoundAction = Buttons[1]->GetInputAction(BoundAction);
+		TestTrue("Cancelled button binds CancelAction row handle", bHasBoundAction && BoundAction.RowName == FName(TEXT("TestCancelRow")));
 	}
 
-	// Safe cancel returns Declined
-	Dialog->TriggerSafeCancel();
-	TestEqual("Safe cancel invokes Declined result", ReceivedResult, ECommonMessagingResult::Declined);
+	// Round-2 item #10: Hint bar copy matches Dialog README ("Move" / "Select", not "Confirm" / "Back")
+	if (UHorizontalBox* HintBar = Dialog->WidgetTree->FindWidget<UHorizontalBox>(TEXT("DialogHintBar")))
+	{
+		TArray<FString> HintTexts;
+		for (int32 i = 0; i < HintBar->GetChildrenCount(); ++i)
+		{
+			if (const UTextBlock* Txt = Cast<UTextBlock>(HintBar->GetChildAt(i)))
+			{
+				HintTexts.Add(Txt->GetText().ToString());
+			}
+		}
+		const FString JoinedHints = FString::Join(HintTexts, TEXT(" | "));
+		TestTrue("Dialog hint bar shows 'Move'", HintTexts.Contains(TEXT("Move")));
+		TestTrue("Dialog hint bar shows 'Select'", HintTexts.Contains(TEXT("Select")));
+		TestFalse("Dialog hint bar does not use legacy 'Confirm' copy", HintTexts.Contains(TEXT("Confirm")));
+		TestFalse("Dialog hint bar does not use legacy 'Back' copy", HintTexts.Contains(TEXT("Back")));
+	}
 
-	// Error dialog: empty body uses exact PM-call fallback "Something went wrong."
+	// Safe cancel returns Cancelled
+	Dialog->TriggerSafeCancel();
+	TestEqual("Safe cancel invokes Cancelled result", ReceivedResult, ECommonMessagingResult::Cancelled);
+
+	// Round-2 item #10: Non-error confirmation with EMPTY body collapses body (no "Something went wrong.")
+	UMordecaiConfirmationDialog* EmptyBodyConfirm = Env.MakeWidget<UMordecaiConfirmationDialog>();
+	TestNotNull("empty-body confirmation dialog created", EmptyBodyConfirm);
+	if (EmptyBodyConfirm && EmptyBodyConfirm->WidgetTree)
+	{
+		UCommonGameDialogDescriptor* EmptyDesc = UCommonGameDialogDescriptor::CreateConfirmationYesNo(
+			FText::FromString(TEXT("Exit Game")), FText::GetEmpty());
+		EmptyBodyConfirm->SetupDialog(EmptyDesc, FCommonMessagingResultDelegate());
+		TestTrue("Non-error confirmation with empty body keeps body empty (no error fallback)",
+			EmptyBodyConfirm->GetDisplayedBody().IsEmpty());
+		UCommonRichTextBlock* EmptyRich = EmptyBodyConfirm->WidgetTree->FindWidget<UCommonRichTextBlock>(TEXT("RichText_Description"));
+		TestTrue("Non-error confirmation collapses empty RichText_Description",
+			EmptyRich && EmptyRich->GetVisibility() == ESlateVisibility::Collapsed);
+	}
+
+	// Error dialog: empty body STILL uses exact PM-call fallback "Something went wrong."
 	UMordecaiErrorDialog* ErrorDialog = Env.MakeWidget<UMordecaiErrorDialog>();
 	TestNotNull("error dialog created", ErrorDialog);
 	if (ErrorDialog && ErrorDialog->WidgetTree)
@@ -271,6 +482,7 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 	}
 
 	// ControllerDisconnectedScreen: preserves HBox_SwitchUser & Button_ChangeUser, no "Continue" button
+	// Round-2 item #3: descend recursively into UMordecaiDialogButton child widget trees to inspect every button label
 	UMordecaiControllerDisconnectedScreen* DisconnectScreen = Env.MakeWidget<UMordecaiControllerDisconnectedScreen>();
 	TestNotNull("controller disconnected screen created", DisconnectScreen);
 	if (DisconnectScreen && DisconnectScreen->WidgetTree)
@@ -279,31 +491,86 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		TestNotNull("Preserves Button_ChangeUser", DisconnectScreen->GetChangeUserButton());
 		TestEqual("Controller disconnected title", DisconnectScreen->GetTitleText().ToString(), FString(TEXT("Controller disconnected")));
 		TestEqual("Controller disconnected body", DisconnectScreen->GetBodyText().ToString(), FString(TEXT("Reconnect it to keep playing.")));
-		const FString AllText = JoinVisibleTexts(DisconnectScreen);
-		TestFalse("No Continue button on controller disconnected screen (PM call)",
-			AllText.Contains(TEXT("Continue")));
+
+		const TArray<const UWidget*> DisconnectButtons = CollectAllButtonsRecursive(DisconnectScreen);
+		TestTrue("Recursive button walker descends into Button_ChangeUser", DisconnectButtons.Num() >= 1);
+		bool bFoundChangeUser = false;
+		for (const UWidget* Btn : DisconnectButtons)
+		{
+			const FString Label = ExtractButtonLabel(Btn);
+			TestFalse(FString::Printf(TEXT("Button '%s' must not be a Continue button"), *Label),
+				Label.Contains(TEXT("Continue")));
+			if (Label.Equals(TEXT("Change User"), ESearchCase::IgnoreCase))
+			{
+				bFoundChangeUser = true;
+			}
+		}
+		TestTrue("Recursive button walker found 'Change User' label inside UMordecaiDialogButton", bFoundChangeUser);
 	}
 
-	// ControllerDisconnectSubsystem state machine (PC gamepad disconnect -> show, reconnect / KBM -> dismiss)
-	UMordecaiControllerDisconnectSubsystem* DisconnectSub = Env.LocalPlayer
-		? NewObject<UMordecaiControllerDisconnectSubsystem>(Env.LocalPlayer)
-		: nullptr;
-	TestNotNull("ControllerDisconnectSubsystem exists on local player", DisconnectSub);
-	if (DisconnectSub)
+	// Round-2 item #2: ControllerDisconnectSubsystem Initialize + dependency + deferred layout push + remaining-gamepad scan
+	UMordecaiRecoveryTestLayout* TestLayout = Env.MakeWidget<UMordecaiRecoveryTestLayout>();
+	TestNotNull("test modal layout created", TestLayout);
+	UCommonActivatableWidgetContainerBase* ModalStack = nullptr;
+	if (TestLayout)
 	{
-		const FInputDeviceId PadId = FInputDeviceId::CreateFromInternalId(42);
-		DisconnectSub->HandleInputTypeChangedForTest(ECommonInputType::Gamepad, PadId);
-		DisconnectSub->HandleDeviceConnectionChangedForTest(EInputDeviceConnectionState::Disconnected, PadId, true);
-		TestTrue("Active gamepad disconnect on PC shows screen", DisconnectSub->IsDisconnectScreenShown());
+		ModalStack = TestLayout->AddTestLayer(FGameplayTag::RequestGameplayTag(FName(TEXT("UI.Layer.Modal")), false));
+		TestNotNull("UI.Layer.Modal stack registered on test layout", ModalStack);
+	}
 
-		DisconnectSub->HandleDeviceConnectionChangedForTest(EInputDeviceConnectionState::Connected, PadId, true);
-		TestFalse("Reconnecting active gamepad dismisses screen", DisconnectSub->IsDisconnectScreenShown());
+	if (Env.LocalPlayer && TestLayout)
+	{
+		FObjectSubsystemCollection<ULocalPlayerSubsystem> SubCollection;
+		SubCollection.Initialize(Env.LocalPlayer);
+		ON_SCOPE_EXIT { SubCollection.Deinitialize(); };
 
-		DisconnectSub->HandleDeviceConnectionChangedForTest(EInputDeviceConnectionState::Disconnected, PadId, true);
-		TestTrue("Second disconnect shows screen again", DisconnectSub->IsDisconnectScreenShown());
+		UMordecaiControllerDisconnectSubsystem* DisconnectSub =
+			SubCollection.GetSubsystem<UMordecaiControllerDisconnectSubsystem>();
+		UCommonInputSubsystem* CommonInput =
+			SubCollection.GetSubsystem<UCommonInputSubsystem>();
+		TestNotNull("ControllerDisconnectSubsystem initialized via subsystem collection", DisconnectSub);
+		TestNotNull("UCommonInputSubsystem dependency initialized via InitializeDependency", CommonInput);
 
-		DisconnectSub->HandleInputTypeChangedForTest(ECommonInputType::MouseAndKeyboard);
-		TestFalse("Keyboard/mouse input dismisses disconnect screen (PM call)", DisconnectSub->IsDisconnectScreenShown());
+		if (DisconnectSub && CommonInput)
+		{
+			// 1. Without a layout, disconnect must NOT report IsDisconnectScreenShown() == true
+			DisconnectSub->SetLayoutOverrideForTest(nullptr);
+			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);
+			IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(
+				EInputDeviceConnectionState::Disconnected,
+				Env.LocalPlayer->GetPlatformUserId(),
+				FInputDeviceId::CreateFromInternalId(99));
+			TestFalse("Disconnect without ready layout does not falsely report screen shown",
+				DisconnectSub->IsDisconnectScreenShown());
+
+			// 2. Once layout becomes ready, retry pushes the widget on UI.Layer.Modal
+			DisconnectSub->SetLayoutOverrideForTest(TestLayout);
+			// Re-trigger via real input method delegate (or ticker retry)
+			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);
+			TestTrue("Deferred disconnect pushes screen once layout is ready",
+				DisconnectSub->IsDisconnectScreenShown() && DisconnectSub->GetActiveScreen() != nullptr);
+
+			// 3. Keyboard/mouse input through real OnInputMethodChangedNative delegate dismisses screen
+			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::MouseAndKeyboard);
+			TestFalse("Real KBM OnInputMethodChangedNative delegate dismisses disconnect screen",
+				DisconnectSub->IsDisconnectScreenShown());
+
+			// 4. Real disconnect delegate with layout ready immediately pushes screen (remaining-gamepad scan, no hardware ID lookup on lost device)
+			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);
+			IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(
+				EInputDeviceConnectionState::Disconnected,
+				Env.LocalPlayer->GetPlatformUserId(),
+				FInputDeviceId::CreateFromInternalId(101));
+			TestTrue("Real device-disconnect delegate pushes screen via remaining-gamepad scan",
+				DisconnectSub->IsDisconnectScreenShown() && DisconnectSub->GetActiveScreen() != nullptr);
+
+			// 5. Reconnect test hook calls same internal handler and dismisses screen
+			DisconnectSub->HandleDeviceConnectionChangedForTest(
+				EInputDeviceConnectionState::Connected,
+				FInputDeviceId::CreateFromInternalId(101),
+				true);
+			TestFalse("Reconnect dismisses disconnect screen", DisconnectSub->IsDisconnectScreenShown());
+		}
 	}
 
 	return true;
@@ -338,6 +605,14 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 	// Non-focusable contract
 	TestFalse("ItemCard is not focusable", Card->IsFocusable());
 
+	// Round-2 item #8: no stray left-edge mid-card grommet layers on enamel card
+	TestNull("ItemCard has no stray mid-card GrommetInk layer",
+		Card->WidgetTree->FindWidget(TEXT("ItemCardTagOverlay_GrommetInk")));
+	TestNull("ItemCard has no stray mid-card GrommetShade layer",
+		Card->WidgetTree->FindWidget(TEXT("ItemCardTagOverlay_GrommetShade")));
+	TestNull("ItemCard has no stray mid-card GrommetWell layer",
+		Card->WidgetTree->FindWidget(TEXT("ItemCardTagOverlay_GrommetWell")));
+
 	// All documented named parts exist
 	TestNotNull("RarityBand exists", Card->WidgetTree->FindWidget<UBorder>(TEXT("RarityBand")));
 	TestNotNull("RarityBandText exists", Card->WidgetTree->FindWidget<UTextBlock>(TEXT("RarityBandText")));
@@ -345,12 +620,22 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 	TestNotNull("ItemNameText exists", Card->WidgetTree->FindWidget<UTextBlock>(TEXT("ItemNameText")));
 	TestNotNull("ItemTypeText exists", Card->WidgetTree->FindWidget<UTextBlock>(TEXT("ItemTypeText")));
 	TestNotNull("UnidentifiedNote exists", Card->WidgetTree->FindWidget<UTextBlock>(TEXT("UnidentifiedNote")));
+	TestNotNull("UnidentifiedNoteRow exists (bordered note row with icon)", Card->WidgetTree->FindWidget<UBorder>(TEXT("UnidentifiedNoteRow")));
+	TestNotNull("UnidentifiedNoteIcon exists", Card->WidgetTree->FindWidget<UImage>(TEXT("UnidentifiedNoteIcon")));
 	TestNotNull("StatList exists", Card->WidgetTree->FindWidget<UVerticalBox>(TEXT("StatList")));
 	TestNotNull("EffectList exists", Card->WidgetTree->FindWidget<UVerticalBox>(TEXT("EffectList")));
 	TestNotNull("DescriptionText exists", Card->WidgetTree->FindWidget<UTextBlock>(TEXT("DescriptionText")));
 	TestNotNull("ActionBar exists", Card->WidgetTree->FindWidget<UHorizontalBox>(TEXT("ActionBar")));
 
-	// Rarity badge stroke counts & words
+	// Round-2 item #5 (PM CALL): Rarity words match ItemCard README colour words
+	TestEqual("Common display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Common).ToString(), FString(TEXT("Common")));
+	TestEqual("Green display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Green).ToString(), FString(TEXT("Green")));
+	TestEqual("Blue display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Blue).ToString(), FString(TEXT("Blue")));
+	TestEqual("Purple display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Purple).ToString(), FString(TEXT("Purple")));
+	TestEqual("Red display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Red).ToString(), FString(TEXT("Red")));
+	TestEqual("Gold display word", UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity::Gold).ToString(), FString(TEXT("Gold")));
+
+	// Rarity badge stroke counts
 	TestEqual("Common strokes = 0", UMordecaiItemCardWidget::GetRarityBadgeStrokes(EMordecaiItemRarity::Common), 0);
 	TestEqual("Green strokes = 1", UMordecaiItemCardWidget::GetRarityBadgeStrokes(EMordecaiItemRarity::Green), 1);
 	TestEqual("Blue strokes = 2", UMordecaiItemCardWidget::GetRarityBadgeStrokes(EMordecaiItemRarity::Blue), 2);
@@ -387,9 +672,11 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 	UBorder* EquippedPill = Card->WidgetTree->FindWidget<UBorder>(TEXT("EquippedPill"));
 	if (RarityBandText)
 	{
-		TestTrue("RarityBandText includes rarity word",
-			RarityBandText->GetText().ToString().ToUpper().Contains(TEXT("RARE"))
-			|| RarityBandText->GetText().ToString().ToUpper().Contains(TEXT("BLUE")));
+		// Item #5: upper-cased colour word + subtype ("BLUE · Longsword"), subtype NOT upper-cased
+		TestEqual("RarityBandText formats 'BLUE · Longsword'",
+			RarityBandText->GetText().ToString(), FString(TEXT("BLUE · Longsword")));
+		TestEqual("RarityBandText does not force ToUpper on subtype",
+			RarityBandText->GetTextTransformPolicy(), ETextTransformPolicy::None);
 	}
 	if (ItemNameText)
 	{
@@ -399,16 +686,71 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 	}
 	TestTrue("Equipped pill is visible when equipped",
 		EquippedPill && EquippedPill->GetVisibility() != ESlateVisibility::Collapsed);
-	TestTrue("Blocked Equip/Use ActionBar is hidden (D24/N22)",
-		!ActionBar || ActionBar->GetVisibility() == ESlateVisibility::Collapsed || ActionBar->GetChildrenCount() == 0);
 
-	// Comparison delta redundancy: '+' and '-' signs present in StatList texts
-	const FString CardTexts = JoinVisibleTexts(Card);
+	// Round-2 item #3: direct ActionBar visibility/children + recursive button check (no buggy string Contains)
+	TestTrue("Blocked Equip/Use ActionBar is collapsed AND has 0 children (D24/N22)",
+		ActionBar != nullptr && ActionBar->GetVisibility() == ESlateVisibility::Collapsed && ActionBar->GetChildrenCount() == 0);
+	TestEqual("ItemCard contains zero interactive button widgets",
+		CollectAllButtonsRecursive(Card).Num(), 0);
+	const TArray<FString> CardTextList = CollectVisibleTexts(Card);
+	for (const FString& Token : CardTextList)
+	{
+		const FString Trimmed = Token.TrimStartAndEnd();
+		TestFalse("No standalone 'Equip' text on ItemCard", Trimmed.Equals(TEXT("Equip"), ESearchCase::IgnoreCase));
+		TestFalse("No standalone 'Use' text on ItemCard", Trimmed.Equals(TEXT("Use"), ESearchCase::IgnoreCase));
+	}
+
+	// Comparison delta redundancy + Round-2 item #8: filled DeltaUp/DeltaDown pills with Ink text
+	const FString CardTexts = FString::Join(CardTextList, TEXT(" | "));
 	TestTrue("Better comparison stat shows '+' sign", CardTexts.Contains(TEXT("+")));
 	TestTrue("Worse comparison stat shows '-' sign", CardTexts.Contains(TEXT("-")));
-	TestFalse("No Equip button text on card", CardTexts.Contains(TEXT("Equip")) && !CardTexts.Contains(TEXT("Equipped")));
 
-	// Unidentified state: shows "Properties ???" and Mage Tower note, hides affixes
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UVerticalBox* StatList = Card->WidgetTree->FindWidget<UVerticalBox>(TEXT("StatList"));
+	bool bFoundFilledUpPill = false;
+	bool bFoundFilledDownPill = false;
+	if (StatList)
+	{
+		for (int32 r = 0; r < StatList->GetChildrenCount(); ++r)
+		{
+			if (const UHorizontalBox* Row = Cast<UHorizontalBox>(StatList->GetChildAt(r)))
+			{
+				for (int32 c = 0; c < Row->GetChildrenCount(); ++c)
+				{
+					if (const UBorder* Pill = Cast<UBorder>(Row->GetChildAt(c)))
+					{
+						const FLinearColor Fill = Pill->Background.TintColor.GetSpecifiedColor();
+						const UHorizontalBox* PillRow = Cast<UHorizontalBox>(Pill->GetContent());
+						const UTextBlock* PillText = nullptr;
+						if (PillRow)
+						{
+							for (int32 k = 0; k < PillRow->GetChildrenCount(); ++k)
+							{
+								if (const UTextBlock* T = Cast<UTextBlock>(PillRow->GetChildAt(k)))
+								{
+									PillText = T;
+								}
+							}
+						}
+						if (ColorsClose(Fill, Diorama.DeltaUp) && PillText
+							&& ColorsClose(PillText->GetColorAndOpacity().GetSpecifiedColor(), Diorama.Ink))
+						{
+							bFoundFilledUpPill = true;
+						}
+						if (ColorsClose(Fill, Diorama.DeltaDown) && PillText
+							&& ColorsClose(PillText->GetColorAndOpacity().GetSpecifiedColor(), Diorama.Ink))
+						{
+							bFoundFilledDownPill = true;
+						}
+					}
+				}
+			}
+		}
+	}
+	TestTrue("Better delta pill is filled with DeltaUp and Ink text", bFoundFilledUpPill);
+	TestTrue("Worse delta pill is filled with DeltaDown and Ink text", bFoundFilledDownPill);
+
+	// Unidentified state: shows "PURPLE · Amulet", "Properties ???" and bordered Mage Tower note, hides affixes
 	UMordecaiItemDefinition* UnidDef = NewObject<UMordecaiItemDefinition>();
 	UnidDef->ItemId = TEXT("Amulet_Unknown");
 	UnidDef->DisplayName = FText::FromString(TEXT("Amulet of Vitality"));
@@ -428,10 +770,25 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 
 	FMordecaiItemCardData UnidData = UMordecaiItemCardWidget::BuildCardDataFromInstance(UnidInst, nullptr, nullptr);
 	Card->SetItemData(UnidData);
+	if (RarityBandText)
+	{
+		TestEqual("Unidentified amulet band reads 'PURPLE · Amulet'",
+			RarityBandText->GetText().ToString(), FString(TEXT("PURPLE · Amulet")));
+	}
 	const FString UnidTexts = JoinVisibleTexts(Card);
 	TestTrue("Unidentified card shows 'Properties ???'", UnidTexts.Contains(TEXT("Properties ???")));
-	TestTrue("Unidentified card shows Mage Tower note", UnidTexts.Contains(TEXT("Mage Tower")));
+	TestTrue("Unidentified card shows Mage Tower note in full mode", UnidTexts.Contains(TEXT("Mage Tower")));
 	TestFalse("Unidentified card hides true affixes", UnidTexts.Contains(TEXT("+20 Max Health")));
+
+	// Round-2 item #8: Mage Tower note is hidden in compact mode
+	Card->SetCompactMode(true);
+	UBorder* NoteRow = Card->WidgetTree->FindWidget<UBorder>(TEXT("UnidentifiedNoteRow"));
+	TestTrue("Compact mode collapses UnidentifiedNoteRow",
+		NoteRow && NoteRow->GetVisibility() == ESlateVisibility::Collapsed);
+	const FString CompactUnidTexts = JoinVisibleTexts(Card);
+	TestFalse("Compact mode hides Mage Tower note text", CompactUnidTexts.Contains(TEXT("Mage Tower")));
+	TestTrue("Compact mode keeps 'Properties ???'", CompactUnidTexts.Contains(TEXT("Properties ???")));
+	Card->SetCompactMode(false);
 
 	// #242 folds on UMordecaiInventoryWidget: 8/8 filter padding + centered ListEmptyTag inside ListAreaOverlay
 	UMordecaiInventoryWidget* Inv = Env.MakeWidget<UMordecaiInventoryWidget>();
@@ -447,6 +804,7 @@ bool FMordecai_UI_ItemCard_RarityAndUnavailableActions::RunTest(const FString& P
 		UOverlay* ListAreaOverlay = Inv->WidgetTree->FindWidget<UOverlay>(TEXT("ListAreaOverlay"));
 		UBorder* ListEmptyTag = Inv->WidgetTree->FindWidget<UBorder>(TEXT("ListEmptyTag"));
 		TestNotNull("ListAreaOverlay hosts ItemListBox and centered ListEmptyTag (#242)", ListAreaOverlay);
+		TestNotNull("ListEmptyTag exists (#242)", ListEmptyTag);
 		if (ListAreaOverlay && ListEmptyTag)
 		{
 			TestEqual("ListEmptyTag parent is ListAreaOverlay", ListEmptyTag->GetParent(), static_cast<UPanelWidget*>(ListAreaOverlay));
@@ -483,6 +841,14 @@ bool FMordecai_UI_SpellCard_AvailableDataOnly::RunTest(const FString& Parameters
 	}
 
 	TestFalse("SpellCard is not focusable", Card->IsFocusable());
+
+	// Round-2 item #9: no stray left-edge mid-card grommet layers on enamel spell card
+	TestNull("SpellCard has no stray mid-card GrommetInk layer",
+		Card->WidgetTree->FindWidget(TEXT("SpellCardTagOverlay_GrommetInk")));
+	TestNull("SpellCard has no stray mid-card GrommetShade layer",
+		Card->WidgetTree->FindWidget(TEXT("SpellCardTagOverlay_GrommetShade")));
+	TestNull("SpellCard has no stray mid-card GrommetWell layer",
+		Card->WidgetTree->FindWidget(TEXT("SpellCardTagOverlay_GrommetWell")));
 
 	// All documented named parts exist
 	TestNotNull("SpellBand exists", Card->WidgetTree->FindWidget<UBorder>(TEXT("SpellBand")));
@@ -540,11 +906,35 @@ bool FMordecai_UI_SpellCard_AvailableDataOnly::RunTest(const FString& Parameters
 		TestEqual("CostPips renders 4 pips for 4 SP", CostPips->GetChildrenCount(), 4);
 	}
 
+	// Round-2 item #9: Targeting row has separate columns with right-aligned wrapping value & concise README format
+	UVerticalBox* StatList = Card->WidgetTree->FindWidget<UVerticalBox>(TEXT("StatList"));
+	bool bCheckedTargetingRow = false;
+	if (StatList)
+	{
+		for (int32 i = 0; i < StatList->GetChildrenCount(); ++i)
+		{
+			if (const UHorizontalBox* Row = Cast<UHorizontalBox>(StatList->GetChildAt(i)))
+			{
+				const UTextBlock* LText = Row->GetChildrenCount() >= 1 ? Cast<UTextBlock>(Row->GetChildAt(0)) : nullptr;
+				const UTextBlock* VText = Row->GetChildrenCount() >= 2 ? Cast<UTextBlock>(Row->GetChildAt(1)) : nullptr;
+				if (LText && VText && LText->GetText().ToString() == TEXT("Targeting"))
+				{
+					bCheckedTargetingRow = true;
+					TestEqual("Targeting value is right-aligned",
+						VText->GetJustification(), ETextJustify::Right);
+					TestTrue("Targeting value wraps if narrow", VText->GetAutoWrapText());
+					TestEqual("Targeting value uses concise README format ('Projectile, 18 m')",
+						VText->GetText().ToString(), FString(TEXT("Projectile, 18 m")));
+				}
+			}
+		}
+	}
+	TestTrue("Targeting stat row inspected", bCheckedTargetingRow);
+
 	const FString Texts = JoinVisibleTexts(Card);
 	TestTrue("Shows SpellPointCost", Texts.Contains(TEXT("4 SP")));
 	TestTrue("Shows CooldownDuration", Texts.Contains(TEXT("2.0 s")));
 	TestTrue("Shows BasePower", Texts.Contains(TEXT("35")));
-	TestTrue("Shows Range in meters (1800 uu = 18.0 m)", Texts.Contains(TEXT("18.0 m")));
 
 	// Self-targeted buff spell with BasePower == 0: omits BasePower & Range, shows BuffDuration
 	UMordecaiSpellDataAsset* StoneSkin = NewObject<UMordecaiSpellDataAsset>();
