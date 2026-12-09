@@ -62,7 +62,7 @@ Native widgets/components use already-cooked foundation assets; no designer WBP 
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
 | 1 | `hud_ready` | wait_until player.pawn_class!=null -> MordecaiCombatHUDWidget visible and TestDummy/TestAttacker present on CombatTestMap | AC-110.1, AC-110.3 |
-| 2 | `walk_to_dummy` | walk_to(440.0, 600.0) -> within 30 cm of TestDummy | AC-110.1 |
+| 2 | `walk_to_dummy` | walk_to(460.0, 600.0) -> within 30 cm of TestDummy | AC-110.1 |
 | 3 | `kbm_hit_pop_and_tag` | aim +X (mouse right of center) and click LMB -> TestDummy health drops, player.damage_pops grows with actual health taken, UMordecaiEnemyIndicatorWidget is visible without internal actor name leak, and UMordecaiDamagePopWidget renders | AC-110.1, AC-110.3, AC-110.4 |
 | 4 | `gamepad_hit_pop` | aim +X (Gamepad_RightY=-1) and pull Gamepad_RightTriggerAxis -> additional damage pop fires and TestDummy health drops further | AC-110.3, AC-110.4 |
 | 5 | `walk_to_attacker` | walk_to(440.0, 0.0) -> walk_to(2000.0, 0.0) within 30 cm of TestAttacker | AC-110.4 |

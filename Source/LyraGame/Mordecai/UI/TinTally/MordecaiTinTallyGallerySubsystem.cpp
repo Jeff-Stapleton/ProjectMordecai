@@ -1620,11 +1620,11 @@ namespace
 		AddText(Tree, Canvas, TEXT("ENEMY TAG — LIGHT & DARK FLOORS"), TEXT("ui_label"),
 			Colors.Text, 24.f, 16.f, 600.f, 28.f);
 
-		// Two representative world floors: light (WorldSand) and dark (WorldNight)
-		AddBox(Tree, Canvas, Colors.WorldSand, 24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldNight, 492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
+		// Two representative world floors stacked light-over-dark (matching HTML preview bands)
+		AddBox(Tree, Canvas, Colors.WorldSand,  24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
+		AddBox(Tree, Canvas, Colors.WorldNight, 24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
 
 		auto PlaceTag = [Owner, Canvas, Theme, &Colors](
 			const TCHAR* Name,
@@ -1663,21 +1663,21 @@ namespace
 			MordecaiGameplayTags::Status_Poisoned,
 		};
 
-		// Light floor: Basic damaged, Elite + 4 statuses (3 + "+1"), Champion Broken, Miniboss Down, Far LOD
-		PlaceTag(TEXT("ET_Light_Basic"),    60.f, 100.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Crit"),    260.f, 100.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.18f, 0.34f, 0.40f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Elite"),    60.f, 220.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
-		PlaceTag(TEXT("ET_Light_Broken"),   60.f, 360.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Down"),     60.f, 490.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Far"),     280.f, 510.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.80f, 0.80f, 0.90f, false, false, true,  NoStatuses);
+		// Light floor: Basic damaged, Critical <=25%, Elite + 4 statuses (3 + "+1"), Champion Broken, Miniboss Down, Far LOD
+		PlaceTag(TEXT("ET_Light_Basic"),    44.f,  98.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Light_Crit"),    268.f,  98.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.18f, 0.34f, 0.40f, false, false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Light_Elite"),   492.f,  98.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
+		PlaceTag(TEXT("ET_Light_Far"),     740.f,  98.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.80f, 0.80f, 0.90f, false, false, true,  NoStatuses);
+		PlaceTag(TEXT("ET_Light_Broken"),   88.f, 226.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Light_Down"),    492.f, 226.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
 
-		// Dark floor: same states mirrored for high-value contrast verification
-		PlaceTag(TEXT("ET_Dark_Basic"),    528.f, 100.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Summon"),   728.f, 100.f, EMordecaiEnemyTier::Summon,   TEXT("Ash Hound"),         0.55f, 0.55f, 0.50f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Elite"),    528.f, 220.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
-		PlaceTag(TEXT("ET_Dark_Broken"),   528.f, 360.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Down"),     528.f, 490.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Far"),      748.f, 510.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.60f, 0.60f, 0.90f, false, false, true,  NoStatuses);
+		// Dark floor: same states + Summon mirrored for contrast verification
+		PlaceTag(TEXT("ET_Dark_Basic"),     44.f, 426.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Dark_Summon"),   268.f, 426.f, EMordecaiEnemyTier::Summon,   TEXT("Ash Hound"),         0.55f, 0.55f, 0.50f, false, false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Dark_Elite"),    492.f, 426.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
+		PlaceTag(TEXT("ET_Dark_Far"),      740.f, 426.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.60f, 0.60f, 0.90f, false, false, true,  NoStatuses);
+		PlaceTag(TEXT("ET_Dark_Broken"),    88.f, 556.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
+		PlaceTag(TEXT("ET_Dark_Down"),     492.f, 556.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
 	}
 
 	void BuildDamageNumberFixture(
@@ -1690,10 +1690,10 @@ namespace
 		AddText(Tree, Canvas, TEXT("DAMAGE NUMBER — 9 TYPES, CRIT, HEAL & MODIFIERS"), TEXT("ui_label"),
 			Colors.Text, 24.f, 16.f, 700.f, 28.f);
 
-		AddBox(Tree, Canvas, Colors.WorldBlockout, 24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldMire,     492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldBlockout)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 280.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldMire)"),      TEXT("kicker"), Colors.Text, 508.f, 62.f, 280.f, 22.f);
+		AddBox(Tree, Canvas, Colors.WorldBlockout, 24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
+		AddBox(Tree, Canvas, Colors.WorldMire,     24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldBlockout)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldMire)"),      TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
 
 		auto PlacePop = [Owner, Canvas, Theme, &Colors](
 			const TCHAR* Name, float X, float Y, const FMordecaiDamagePopEntry& Entry)
@@ -1747,13 +1747,13 @@ namespace
 
 		for (int32 i = 0; i < Samples.Num(); ++i)
 		{
-			const int32 Col = i % 3;
-			const int32 Row = i / 3;
-			const float BaseY = 104.f + Row * 112.f;
-			const float LightX = 48.f + Col * 136.f;
-			const float DarkX = 516.f + Col * 136.f;
-			PlacePop(*FString::Printf(TEXT("DN_L_%s"), *Samples[i].Key), LightX, BaseY, Samples[i].Value);
-			PlacePop(*FString::Printf(TEXT("DN_D_%s"), *Samples[i].Key), DarkX,  BaseY, Samples[i].Value);
+			const int32 Col = i % 5;
+			const int32 Row = i / 5;
+			const float X = 56.f + Col * 172.f;
+			const float LightY = 100.f + Row * 84.f;
+			const float DarkY  = 428.f + Row * 84.f;
+			PlacePop(*FString::Printf(TEXT("DN_L_%s"), *Samples[i].Key), X, LightY, Samples[i].Value);
+			PlacePop(*FString::Printf(TEXT("DN_D_%s"), *Samples[i].Key), X, DarkY,  Samples[i].Value);
 		}
 	}
 
@@ -1768,10 +1768,10 @@ namespace
 		AddText(Tree, Canvas, TEXT("PICKUP LABEL — RARITIES, FOCUS, FAR & UNIDENTIFIED"), TEXT("ui_label"),
 			Colors.Text, 24.f, 16.f, 700.f, 28.f);
 
-		AddBox(Tree, Canvas, Colors.WorldSand,  24.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldNight, 492.f, 52.f, 444.f, 644.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink, 40.f, 62.f, 260.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 508.f, 62.f, 260.f, 22.f);
+		AddBox(Tree, Canvas, Colors.WorldSand,  24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
+		AddBox(Tree, Canvas, Colors.WorldNight, 24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
+		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
+		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
 
 		auto PlaceLabel = [Owner, Canvas](
 			const TCHAR* Name,
@@ -1796,21 +1796,21 @@ namespace
 			}
 		};
 
-		// Light floor: Common Near, Green Near, Blue Focused, Purple Unidentified Near, Red Focused, Gold Far
-		PlaceLabel(TEXT("PL_L_Common"),  54.f, 100.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_Green"),   54.f, 190.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_BlueFoc"), 54.f, 280.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_L_Unid"),    54.f, 385.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_RedFoc"),  54.f, 475.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_L_GoldFar"), 54.f, 585.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
+		// Light floor: 6 rarities across Near, Focused, Unidentified, and Far
+		PlaceLabel(TEXT("PL_L_Common"),   48.f, 102.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_L_Green"),   340.f, 102.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_L_BlueFoc"), 632.f, 102.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
+		PlaceLabel(TEXT("PL_L_Unid"),     48.f, 226.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_L_RedFoc"),  412.f, 226.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
+		PlaceLabel(TEXT("PL_L_GoldFar"), 728.f, 226.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
 
 		// Dark floor: mirror all states & rarities
-		PlaceLabel(TEXT("PL_D_Common"),  522.f, 100.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_Green"),   522.f, 190.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_BlueFoc"), 522.f, 280.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_D_Unid"),    522.f, 385.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_RedFoc"),  522.f, 475.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_D_GoldFar"), 522.f, 585.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
+		PlaceLabel(TEXT("PL_D_Common"),   48.f, 430.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_D_Green"),   340.f, 430.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_D_BlueFoc"), 632.f, 430.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
+		PlaceLabel(TEXT("PL_D_Unid"),     48.f, 554.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
+		PlaceLabel(TEXT("PL_D_RedFoc"),  412.f, 554.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
+		PlaceLabel(TEXT("PL_D_GoldFar"), 728.f, 554.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
 	}
 
 	EMordecaiKeycapDeviceFamily ParseGalleryDeviceFamily(const FString& State)

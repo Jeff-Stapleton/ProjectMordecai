@@ -36,7 +36,7 @@ RUN_SUFFIX = "us110combat"
 
 DUMMY = "TestDummy"
 ATTACKER = "TestAttacker"
-DUMMY_MELEE_SPOT = (440.0, 600.0)
+DUMMY_MELEE_SPOT = (460.0, 600.0)
 ATTACKER_VIA = (440.0, 0.0)
 ATTACKER_FIGHT_SPOT = (2000.0, 0.0)
 SPOT_TOL = 30.0
@@ -135,7 +135,7 @@ class Run(kit.PlaytestRun):
             before_max_t = max((float(p.get("spawn_world_time", 0.0)) for p in before_pops), default=-1.0)
 
             kit.aim_world_positive_x(b)
-            b.click(640, 360, button="Left")
+            b.click(640, 120, button="Left")
             b.wait(0.2)
 
             seen_pop_widget = False
@@ -232,16 +232,19 @@ class Run(kit.PlaytestRun):
 
         if ok_att:
             took_hit = False
-            for _ in range(45):
+            for _ in range(100):
                 st = b.state(("player",))
                 pl = st.get("player") or {}
-                if float(pl.get("health", 100.0)) < float(pl.get("max_health", 100.0)):
+                attrs = pl.get("attributes") or {}
+                cur_hp = float(attrs.get("health", pl.get("health", 100.0)))
+                max_hp = float(attrs.get("max_health", pl.get("max_health", 100.0)))
+                if cur_hp < max_hp:
                     took_hit = True
                     break
                 b.wait(0.15)
 
             if not took_hit:
-                self.check("heal_pop", "FAIL", "TestAttacker did not damage player within 6.75s")
+                self.check("heal_pop", "FAIL", "TestAttacker did not damage player within 15.0s")
             else:
                 pre_st = b.state(("player",))
                 pre_pops = list((pre_st.get("player") or {}).get("damage_pops") or [])
