@@ -321,8 +321,9 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
                 missing.append(f"'{PROPERTIES_UNKNOWN}'")
             if not any(MAGE_TOWER_NOTE in t for t in texts):
                 missing.append(f"'{MAGE_TOWER_NOTE}'")
-            if not any(any(rw in t.upper() for rw in RARITY_WORDS) for t in texts):
-                missing.append(f"colour rarity word in {RARITY_WORDS}")
+            band_texts = [t.strip() for t in texts if UNIDENTIFIED_NAME not in t]
+            if not any(any(t.upper().startswith(rw) for rw in RARITY_WORDS) for t in band_texts):
+                missing.append(f"rarity band starting with colour word in {RARITY_WORDS}")
 
             # D24 / N22: no Equip or Use buttons anywhere in Inventory or ItemCard
             bad_btns = [
