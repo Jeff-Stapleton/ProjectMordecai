@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "CommonInputTypeEnum.h"
 #include "Containers/Ticker.h"
+#include "GameFramework/InputSettings.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "UI/Foundation/LyraControllerDisconnectedScreen.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -103,16 +104,13 @@ public:
 	UMordecaiControllerDisconnectedScreen* GetActiveScreen() const { return ActiveScreen.Get(); }
 
 	void SetLayoutOverrideForTest(UPrimaryGameLayout* InLayout);
-
-	/** Deterministic state-machine hooks for Tier 1 tests (delegate to the same internal handlers as real delegates). */
-	void HandleInputTypeChangedForTest(ECommonInputType NewInputType, FInputDeviceId ActiveGamepadId = FInputDeviceId());
-	void HandleDeviceConnectionChangedForTest(EInputDeviceConnectionState NewState, FInputDeviceId DeviceId, bool bIsGamepad);
+	void SetHardwareIdentifierResolverForTest(TFunction<FHardwareDeviceIdentifier(FInputDeviceId)> InResolver);
 
 private:
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void HandleInputDeviceConnectionChanged(EInputDeviceConnectionState NewState, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId);
-	void ProcessInputMethodChanged(ECommonInputType NewInputType, FInputDeviceId OptionalActiveGamepadId = FInputDeviceId());
-	void ProcessGamepadPresenceChanged(EInputDeviceConnectionState NewState, FInputDeviceId DeviceId, bool bHasConnectedGamepad);
+	bool HasConnectedGamepadForUser(FPlatformUserId PlatformUserId) const;
+	FHardwareDeviceIdentifier ResolveHardwareIdentifier(FInputDeviceId DeviceId) const;
 	void RequestShowDisconnectScreen();
 	bool TryPushDisconnectScreen();
 	void EnsureRetryTicker();
@@ -121,7 +119,6 @@ private:
 	UPrimaryGameLayout* ResolveLayout() const;
 
 	ECommonInputType LastInputType = ECommonInputType::MouseAndKeyboard;
-	FInputDeviceId ActiveGamepadDeviceId;
 	bool bDisconnectPending = false;
 	bool bScreenRequested = false;
 
@@ -129,6 +126,7 @@ private:
 	TWeakObjectPtr<UMordecaiControllerDisconnectedScreen> ActiveScreen;
 
 	TWeakObjectPtr<UPrimaryGameLayout> LayoutOverride;
+	TFunction<FHardwareDeviceIdentifier(FInputDeviceId)> HardwareIdentifierResolverForTest;
 	FDelegateHandle ConnectionChangedHandle;
 	FDelegateHandle InputMethodChangedHandle;
 	FTSTicker::FDelegateHandle RetryTickerHandle;

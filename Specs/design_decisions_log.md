@@ -766,3 +766,10 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 6. **Issue #242 folds (Round 1, 2026-12-08):** Fold in inventory filter padding `8/8` per the InventoryTab card and center the `"Inventory is empty."` tag inside the list area; reference #242 as partially addressed without closing it.
 7. **ItemCard rarity band text (Round 2, 2026-12-08):** Follow `Design/TinTally/ds/project/components/ItemCard/README.md` verbatim: the rarity band displays the colour word upper-cased (`COMMON`, `GREEN`, `BLUE`, `PURPLE`, `RED`, `GOLD`), e.g. `"PURPLE · Amulet"` (matching `"Unidentified Purple Amulet"`), rather than RPG tier synonyms.
 - Source: PM calls (2026-12-08, Round 1 and Round 2, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).
+
+---
+
+## 2026-12-09 — DECIDED (coordinator for Jeff): US-109 Round 3 controller-reconnect dismissal clarification (issue #108, PR #243)
+
+- Clarifies item 3 above (`UMordecaiControllerDisconnectSubsystem` reconnect wording, aligned with `stories/PLANNER_LOG.md`): when `UMordecaiControllerDisconnectedScreen` is up (or pending), **any** `EInputDeviceConnectionState::Connected` event for that player's `PlatformUserId` hides the screen immediately without requiring a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which can be absent for a freshly reconnected pad). Switching to keyboard/mouse also dismisses it.
+- Source: Round 3 review call (2026-12-09, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).

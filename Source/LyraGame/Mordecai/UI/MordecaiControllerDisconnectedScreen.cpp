@@ -315,35 +315,26 @@ void UMordecaiControllerDisconnectSubsystem::SetLayoutOverrideForTest(UPrimaryGa
 	LayoutOverride = InLayout;
 }
 
+void UMordecaiControllerDisconnectSubsystem::SetHardwareIdentifierResolverForTest(
+	TFunction<FHardwareDeviceIdentifier(FInputDeviceId)> InResolver)
+{
+	HardwareIdentifierResolverForTest = MoveTemp(InResolver);
+}
+
 void UMordecaiControllerDisconnectSubsystem::HandleInputMethodChanged(ECommonInputType NewInputType)
 {
-	FInputDeviceId DetectedGamepad;
-	if (NewInputType == ECommonInputType::Gamepad)
+	LastInputType = NewInputType;
+	if (NewInputType == ECommonInputType::MouseAndKeyboard || NewInputType == ECommonInputType::Touch)
 	{
-		if (ULocalPlayer* LP = GetLocalPlayer())
+		HideDisconnectScreen();
+	}
+	else if (NewInputType == ECommonInputType::Gamepad)
+	{
+		if (bDisconnectPending && !ActiveScreen.IsValid())
 		{
-			const FPlatformUserId UserId = LP->GetPlatformUserId();
-			TArray<FInputDeviceId> Devices;
-			IPlatformInputDeviceMapper::Get().GetAllInputDevicesForUser(UserId, Devices);
-			if (UInputDeviceSubsystem* DeviceSub = UInputDeviceSubsystem::Get())
-			{
-				for (const FInputDeviceId Dev : Devices)
-				{
-					if (IPlatformInputDeviceMapper::Get().GetInputDeviceConnectionState(Dev) == EInputDeviceConnectionState::Connected)
-					{
-						const FHardwareDeviceIdentifier Info = DeviceSub->GetInputDeviceHardwareIdentifier(Dev);
-						if (Info.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad)
-						{
-							DetectedGamepad = Dev;
-							break;
-						}
-					}
-				}
-			}
+			TryPushDisconnectScreen();
 		}
 	}
-
-	ProcessInputMethodChanged(NewInputType, DetectedGamepad);
 }
 
 void UMordecaiControllerDisconnectSubsystem::HandleInputDeviceConnectionChanged(
@@ -357,96 +348,60 @@ void UMordecaiControllerDisconnectSubsystem::HandleInputDeviceConnectionChanged(
 		return;
 	}
 
-	// Classify by scanning remaining connected gamepads mapped to this player (matches ULyraHUDLayout),
-	// rather than querying the hardware identifier of a device that was just disconnected.
-	bool bHasConnectedGamepad = false;
-	const IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-	TArray<FInputDeviceId> MappedDevices;
-	DeviceMapper.GetAllInputDevicesForUser(PlatformUserId, MappedDevices);
-	if (UInputDeviceSubsystem* DeviceSub = UInputDeviceSubsystem::Get())
+	if (NewState == EInputDeviceConnectionState::Connected)
 	{
-		for (const FInputDeviceId MappedDevice : MappedDevices)
+		// Hide the disconnect screen on any Connected event for this player's platform user
+		// without requiring a Gamepad hardware identifier (freshly reconnected pads may not yet
+		// have an identifier in UInputDeviceSubsystem, and gamepad input will not re-fire
+		// OnInputMethodChangedNative if the input type was already Gamepad).
+		if (bDisconnectPending || bScreenRequested || ActiveScreen.IsValid())
 		{
-			if (DeviceMapper.GetInputDeviceConnectionState(MappedDevice) == EInputDeviceConnectionState::Connected)
-			{
-				const FHardwareDeviceIdentifier HardwareInfo = DeviceSub->GetInputDeviceHardwareIdentifier(MappedDevice);
-				if (HardwareInfo.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad)
-				{
-					bHasConnectedGamepad = true;
-					break;
-				}
-			}
+			HideDisconnectScreen();
 		}
+		return;
 	}
 
-	ProcessGamepadPresenceChanged(NewState, DeviceId, bHasConnectedGamepad);
-}
-
-void UMordecaiControllerDisconnectSubsystem::ProcessInputMethodChanged(
-	ECommonInputType NewInputType,
-	FInputDeviceId OptionalActiveGamepadId)
-{
-	LastInputType = NewInputType;
-	if (NewInputType == ECommonInputType::MouseAndKeyboard || NewInputType == ECommonInputType::Touch)
-	{
-		HideDisconnectScreen();
-	}
-	else if (NewInputType == ECommonInputType::Gamepad)
-	{
-		if (OptionalActiveGamepadId.IsValid())
-		{
-			ActiveGamepadDeviceId = OptionalActiveGamepadId;
-		}
-		if (bDisconnectPending && !ActiveScreen.IsValid())
-		{
-			TryPushDisconnectScreen();
-		}
-	}
-}
-
-void UMordecaiControllerDisconnectSubsystem::ProcessGamepadPresenceChanged(
-	EInputDeviceConnectionState NewState,
-	FInputDeviceId DeviceId,
-	bool bHasConnectedGamepad)
-{
 	if (NewState == EInputDeviceConnectionState::Disconnected)
 	{
-		if (LastInputType == ECommonInputType::Gamepad && !bHasConnectedGamepad)
+		// Classify by scanning remaining connected gamepads mapped to this player (matches ULyraHUDLayout),
+		// rather than querying the hardware identifier of a device that was just disconnected.
+		if (LastInputType == ECommonInputType::Gamepad && !HasConnectedGamepadForUser(PlatformUserId))
 		{
 			RequestShowDisconnectScreen();
 		}
 	}
-	else if (NewState == EInputDeviceConnectionState::Connected)
+}
+
+bool UMordecaiControllerDisconnectSubsystem::HasConnectedGamepadForUser(FPlatformUserId PlatformUserId) const
+{
+	const IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+	TArray<FInputDeviceId> MappedDevices;
+	DeviceMapper.GetAllInputDevicesForUser(PlatformUserId, MappedDevices);
+	for (const FInputDeviceId MappedDevice : MappedDevices)
 	{
-		if (bHasConnectedGamepad)
+		if (DeviceMapper.GetInputDeviceConnectionState(MappedDevice) == EInputDeviceConnectionState::Connected)
 		{
-			if (DeviceId.IsValid())
+			const FHardwareDeviceIdentifier HardwareInfo = ResolveHardwareIdentifier(MappedDevice);
+			if (HardwareInfo.PrimaryDeviceType == EHardwareDevicePrimaryType::Gamepad)
 			{
-				ActiveGamepadDeviceId = DeviceId;
+				return true;
 			}
-			HideDisconnectScreen();
 		}
 	}
+	return false;
 }
 
-void UMordecaiControllerDisconnectSubsystem::HandleInputTypeChangedForTest(
-	ECommonInputType NewInputType,
-	FInputDeviceId ActiveGamepadId)
+FHardwareDeviceIdentifier UMordecaiControllerDisconnectSubsystem::ResolveHardwareIdentifier(FInputDeviceId DeviceId) const
 {
-	ProcessInputMethodChanged(NewInputType, ActiveGamepadId);
-}
-
-void UMordecaiControllerDisconnectSubsystem::HandleDeviceConnectionChangedForTest(
-	EInputDeviceConnectionState NewState,
-	FInputDeviceId DeviceId,
-	bool bIsGamepad)
-{
-	if (!bIsGamepad)
+	if (HardwareIdentifierResolverForTest)
 	{
-		return;
+		return HardwareIdentifierResolverForTest(DeviceId);
 	}
-	const bool bHasConnectedGamepad = (NewState == EInputDeviceConnectionState::Connected);
-	ProcessGamepadPresenceChanged(NewState, DeviceId, bHasConnectedGamepad);
+	if (UInputDeviceSubsystem* DeviceSub = UInputDeviceSubsystem::Get())
+	{
+		return DeviceSub->GetInputDeviceHardwareIdentifier(DeviceId);
+	}
+	return FHardwareDeviceIdentifier::Invalid;
 }
 
 void UMordecaiControllerDisconnectSubsystem::RequestShowDisconnectScreen()

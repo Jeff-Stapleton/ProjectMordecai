@@ -28,6 +28,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Messaging/CommonGameDialog.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeExit.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
@@ -633,20 +634,40 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 			TestFalse("Real KBM OnInputMethodChangedNative delegate dismisses disconnect screen",
 				DisconnectSub->IsDisconnectScreenShown());
 
-			// 4. Real disconnect delegate with layout ready immediately pushes screen (remaining-gamepad scan, no hardware ID lookup on lost device)
+			// 4. Round-3 item #1: Remaining-gamepad scan returning true suppresses disconnect screen
+			IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
+			const FPlatformUserId LocalUserId = Env.LocalPlayer->GetPlatformUserId();
+			const FInputDeviceId RemainingPad = Mapper.AllocateNewInputDeviceId();
+			DisconnectSub->SetHardwareIdentifierResolverForTest([RemainingPad](FInputDeviceId Id)
+			{
+				return Id == RemainingPad ? FHardwareDeviceIdentifier::DefaultGamepad : FHardwareDeviceIdentifier::Invalid;
+			});
+			ON_SCOPE_EXIT
+			{
+				DisconnectSub->SetHardwareIdentifierResolverForTest(nullptr);
+				Mapper.Internal_MapInputDeviceToUser(RemainingPad, LocalUserId, EInputDeviceConnectionState::Disconnected);
+			};
+
 			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);
-			IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(
+			Mapper.Internal_MapInputDeviceToUser(RemainingPad, LocalUserId, EInputDeviceConnectionState::Connected);
+			Mapper.GetOnInputDeviceConnectionChange().Broadcast(
 				EInputDeviceConnectionState::Disconnected,
-				Env.LocalPlayer->GetPlatformUserId(),
+				LocalUserId,
 				FInputDeviceId::CreateFromInternalId(101));
-			TestTrue("Real device-disconnect delegate pushes screen via remaining-gamepad scan",
+			TestFalse("Remaining connected gamepad in mapper scan suppresses disconnect screen",
+				DisconnectSub->IsDisconnectScreenShown());
+
+			// 5. Disconnecting that remaining gamepad causes scan to return false and pushes screen immediately
+			Mapper.Internal_MapInputDeviceToUser(RemainingPad, LocalUserId, EInputDeviceConnectionState::Disconnected);
+			TestTrue("Disconnecting last connected gamepad pushes screen via remaining-gamepad scan",
 				DisconnectSub->IsDisconnectScreenShown() && DisconnectSub->GetActiveScreen() != nullptr);
 
-			// 5. Round-3 item #5: Real Connected delegate with NO hardware identifier hides the disconnect screen
-			IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(
+			// 6. Round-3 item #5: Real Connected delegate with NO hardware identifier hides the disconnect screen
+			DisconnectSub->SetHardwareIdentifierResolverForTest(nullptr);
+			Mapper.GetOnInputDeviceConnectionChange().Broadcast(
 				EInputDeviceConnectionState::Connected,
-				Env.LocalPlayer->GetPlatformUserId(),
-				FInputDeviceId::CreateFromInternalId(101));
+				LocalUserId,
+				FInputDeviceId::CreateFromInternalId(102));
 			TestFalse("Real Connected delegate with no hardware identifier dismisses disconnect screen",
 				DisconnectSub->IsDisconnectScreenShown());
 		}
