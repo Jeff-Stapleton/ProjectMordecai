@@ -102,6 +102,14 @@ void UMordecaiDamagePopComponent::CleanupExpiredPops(float CurrentWorldTime)
 	{
 		return (CurrentWorldTime - Entry.SpawnWorldTime) >= PopLifespanSec;
 	});
+
+	for (auto It = TargetAlternatingSide.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UMordecaiDamagePopComponent::RecycleOldestPop()
@@ -141,6 +149,14 @@ void UMordecaiDamagePopComponent::EnforceTargetCap(AActor* TargetActor)
 
 float UMordecaiDamagePopComponent::NextDriftDirection(AActor* TargetActor)
 {
+	for (auto It = TargetAlternatingSide.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	if (TargetActor)
 	{
 		bool& bFlip = TargetAlternatingSide.FindOrAdd(TargetActor);

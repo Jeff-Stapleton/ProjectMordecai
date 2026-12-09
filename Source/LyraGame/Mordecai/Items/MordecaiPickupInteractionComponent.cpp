@@ -3,6 +3,7 @@
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiPickupInteractionComponent)
@@ -111,12 +112,15 @@ void UMordecaiPickupInteractionComponent::EvaluateFocus()
 	AMordecaiItemPickup* PreviousFocused = FocusedPickup.Get();
 	if (Nearest != PreviousFocused)
 	{
-		if (PreviousFocused && !PreviousFocused->IsActorBeingDestroyed())
+		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+		const bool bUpdateLocalLabelFocus = OwnerPawn && OwnerPawn->IsLocallyControlled();
+
+		if (bUpdateLocalLabelFocus && PreviousFocused && !PreviousFocused->IsActorBeingDestroyed())
 		{
 			PreviousFocused->SetLabelFocused(false);
 		}
 		FocusedPickup = Nearest;
-		if (Nearest && !Nearest->IsActorBeingDestroyed())
+		if (bUpdateLocalLabelFocus && Nearest && !Nearest->IsActorBeingDestroyed())
 		{
 			Nearest->SetLabelFocused(true);
 		}

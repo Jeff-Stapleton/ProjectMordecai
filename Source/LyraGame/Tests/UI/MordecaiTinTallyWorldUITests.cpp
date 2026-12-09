@@ -17,11 +17,13 @@
 #include "Components/Overlay.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/CommandLine.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
@@ -828,6 +830,14 @@ bool FMordecai_UI_EnemyTag_MarketingCaptureSuppressed::RunTest(const FString& Pa
 	}
 
 	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 0.f, 0.f), { MakeStubProfile() });
+	if (Enemy)
+	{
+		if (UStaticMeshComponent* Body = FindObject<UStaticMeshComponent>(Enemy, TEXT("BodyMesh")))
+		{
+			Body->SetStaticMesh(NewObject<UStaticMesh>(GetTransientPackage()));
+		}
+		FRecoveryTestEnv::BeginEnemyPlay(Enemy);
+	}
 	UMordecaiEnemyIndicatorComponent* Comp = Enemy
 		? Enemy->FindComponentByClass<UMordecaiEnemyIndicatorComponent>()
 		: nullptr;
@@ -987,6 +997,38 @@ bool FMordecai_UI_DamageNumber_StampSpecAndColorOverride::RunTest(const FString&
 		Pop->GetDigitsText()->GetColorAndOpacity().GetSpecifiedColor().Equals(CustomMagenta, 0.01f));
 
 	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 11. Mordecai.UI.DamageNumber.ClampClearsAllEnemyTags (Review #6)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_ClampClearsAllEnemyTags,
+	"Mordecai.UI.DamageNumber.ClampClearsAllEnemyTags",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_ClampClearsAllEnemyTags::RunTest(const FString& Parameters)
+{
+	// Pop size 84x40 with (0.5, 0.5) alignment -> HalfW=42, HalfH=20.
+	// Tag A: [400..550] x [100..160]. Tag B (different enemy directly below): [420..570] x [180..240].
+	const FVector2D PopSize(84.f, 40.f);
+	const TArray<FBox2D> Tags = {
+		FBox2D(FVector2D(400.f, 100.f), FVector2D(550.f, 160.f)),
+		FBox2D(FVector2D(420.f, 180.f), FVector2D(570.f, 240.f)),
+	};
+
+	// Pop center at (450, 150) overlaps Tag A, and pushing below Tag A (160+8+20=188) would overlap Tag B;
+	// multi-pass clamp must push its top edge cleanly below Tag B's bottom + 8px (240 + 8 = 248 -> center Y = 268).
+	const FVector2D Clamped = UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+		FVector2D(450.f, 150.f), PopSize, Tags, 8.f);
+	TestTrue("Pop top clears Tag B bottom + 8px clearance",
+		(Clamped.Y - PopSize.Y * 0.5f) >= 248.f - 0.01f);
+
+	// Pop horizontally clear of all tags is untouched
+	const FVector2D Clear = UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+		FVector2D(200.f, 130.f), PopSize, Tags, 8.f);
+	TestEqual("Unrelated X pop stays untouched", Clear.Y, 130.0);
+
 	return true;
 }
 

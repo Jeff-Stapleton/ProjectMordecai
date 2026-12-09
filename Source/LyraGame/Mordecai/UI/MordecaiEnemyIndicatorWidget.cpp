@@ -677,9 +677,10 @@ void UMordecaiEnemyIndicatorWidget::UpdateHealthDisplay(bool bSnapTrail)
 	}
 	if (CriticalBrackets)
 	{
-		const bool bCritical = Percent > 0.f && Percent <= MordecaiEnemyTagPrivate::CriticalThreshold;
+		// EnemyTag card: critical brackets belong to the riposte/vulnerable window, never <=25% HP.
+		const bool bShowBrackets = (bPostureBroken || bKnockedDown) && !bIsFarLOD;
 		CriticalBrackets->SetVisibility(
-			(bCritical && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			bShowBrackets ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -721,6 +722,11 @@ void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
 	{
 		HealthBarSize->SetHeightOverride(bVulnerable ? 30.f : 27.f);
 	}
+	if (CriticalBrackets)
+	{
+		CriticalBrackets->SetVisibility(
+			(bVulnerable && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
@@ -733,7 +739,7 @@ void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
 		if (EnemyTier == EMordecaiEnemyTier::Summon)
 		{
 			UImage* SummonIcon = WidgetTree->ConstructWidget<UImage>(
-				UImage::StaticClass(), TEXT("SummonTierGlyph"));
+				UImage::StaticClass(), NAME_None);
 			if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, SummonGlyphPath))
 			{
 				SummonIcon->SetBrushFromTexture(Tex);
@@ -939,13 +945,13 @@ void UMordecaiEnemyIndicatorWidget::RebuildStatusTokens()
 	if (OverflowCount > 0)
 	{
 		UBorder* OverflowChip = WidgetTree->ConstructWidget<UBorder>(
-			UBorder::StaticClass(), TEXT("StatusOverflowChip"));
+			UBorder::StaticClass(), NAME_None);
 		OverflowChip->SetPadding(FMargin(5.f, 2.f, 5.f, 2.f));
 		OverflowChip->SetBrush(MakeRoundedBrush(
 			CurrentThemeColors.Plate, 10.f, CurrentThemeColors.Ink, InkWidth));
 
 		UTextBlock* OverflowText = WidgetTree->ConstructWidget<UTextBlock>(
-			UTextBlock::StaticClass(), TEXT("StatusOverflowText"));
+			UTextBlock::StaticClass(), NAME_None);
 		OverflowText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), OverflowCount)));
 		MordecaiUITypography::Apply(OverflowText, TEXT("ui_label"));
 		OverflowText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Text));

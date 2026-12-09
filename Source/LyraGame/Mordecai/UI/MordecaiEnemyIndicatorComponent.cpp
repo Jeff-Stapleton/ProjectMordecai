@@ -2,6 +2,7 @@
 
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
 #include "UI/IndicatorSystem/LyraIndicatorManagerComponent.h"
 #include "UI/IndicatorSystem/IndicatorDescriptor.h"
@@ -26,11 +27,9 @@ void UMordecaiEnemyIndicatorComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Shipped Tin Tally EnemyTag never leaks internal actor GetName(), so it renders in
-	// normal gameplay and marketing captures alike.
-	bSuppressedForMarketingCapture = false;
-
-	if (!ShouldUseEnemyTag())
+	// US-125 AC8 / label-free marketing rule: suppress world enemy tags during marketing captures.
+	bSuppressedForMarketingCapture = FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
+	if (bSuppressedForMarketingCapture || !ShouldUseEnemyTag())
 	{
 		bIndicatorRequested = false;
 		return;
@@ -72,7 +71,7 @@ void UMordecaiEnemyIndicatorComponent::EndPlay(const EEndPlayReason::Type EndPla
 
 void UMordecaiEnemyIndicatorComponent::NotifyDamageReceived()
 {
-	if (!ShouldUseEnemyTag())
+	if (bSuppressedForMarketingCapture || !ShouldUseEnemyTag())
 	{
 		return;
 	}
@@ -82,7 +81,7 @@ void UMordecaiEnemyIndicatorComponent::NotifyDamageReceived()
 
 void UMordecaiEnemyIndicatorComponent::NotifyAggroActivated()
 {
-	if (!ShouldUseEnemyTag())
+	if (bSuppressedForMarketingCapture || !ShouldUseEnemyTag())
 	{
 		return;
 	}
@@ -92,7 +91,7 @@ void UMordecaiEnemyIndicatorComponent::NotifyAggroActivated()
 
 void UMordecaiEnemyIndicatorComponent::NotifyArenaReset()
 {
-	if (!ShouldUseEnemyTag())
+	if (bSuppressedForMarketingCapture || !ShouldUseEnemyTag())
 	{
 		UnregisterIndicator();
 		return;
@@ -162,7 +161,8 @@ bool UMordecaiEnemyIndicatorComponent::ShouldUseEnemyTag() const
 
 void UMordecaiEnemyIndicatorComponent::RegisterIndicator()
 {
-	if (bSuppressedForMarketingCapture || !bIndicatorRequested || bIndicatorRegistered || !ShouldUseEnemyTag())
+	if (bSuppressedForMarketingCapture || FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested()
+		|| !bIndicatorRequested || bIndicatorRegistered || !ShouldUseEnemyTag())
 	{
 		return;
 	}

@@ -147,7 +147,7 @@ void UMordecaiDamagePopWidget::BuildDefaultContent()
 
 	TypeGlyphImage = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("TypeGlyphImage"));
-	TypeGlyphImage->SetDesiredSizeOverride(FVector2D(16.f, 16.f));
+	TypeGlyphImage->SetDesiredSizeOverride(FVector2D(22.f, 22.f));
 	TypeGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
 	if (UHorizontalBoxSlot* TSlot = StampIcons->AddChildToHorizontalBox(TypeGlyphImage))
 	{
@@ -156,12 +156,12 @@ void UMordecaiDamagePopWidget::BuildDefaultContent()
 
 	ModifierGlyphImage = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("ModifierGlyphImage"));
-	ModifierGlyphImage->SetDesiredSizeOverride(FVector2D(16.f, 16.f));
+	ModifierGlyphImage->SetDesiredSizeOverride(FVector2D(22.f, 22.f));
 	ModifierGlyphImage->SetVisibility(ESlateVisibility::Collapsed);
 	if (UHorizontalBoxSlot* MSlot = StampIcons->AddChildToHorizontalBox(ModifierGlyphImage))
 	{
 		MSlot->SetVerticalAlignment(VAlign_Center);
-		MSlot->SetPadding(FMargin(2.f, 0.f, 0.f, 0.f));
+		MSlot->SetPadding(FMargin(1.f, 0.f, 0.f, 0.f));
 	}
 }
 
@@ -244,40 +244,42 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 	// Font point size: normal 22.5pt (30px), crit 34pt (45px), blocked/immune 18pt (24px)
 	const float FontSizePt = bIsCrit ? 34.f : ((Entry.bBlocked || Entry.bImmune) ? 18.f : 22.5f);
 
-	// Resolve face color from active theme
-	FLinearColor FaceColor = Colors.DamagePhysical;
-	if (Entry.bIsHealing)
-	{
-		FaceColor = Colors.Heal;
-	}
-	else if (Entry.bImmune)
-	{
-		FaceColor = Colors.TextMuted;
-	}
-	else if (Entry.bBlocked)
-	{
-		FaceColor = Colors.TextMuted;
-	}
-	else
-	{
-		FaceColor = UMordecaiDamagePopComponent::GetThemeColorForDamageType(Entry.DamageTypeTag, Colors);
-	}
+	// Resolve damage-type color from active theme, honoring explicit custom Entry.Color overrides
+	// (DamageTypeColors / HealingColor overrides that differ from Diorama defaults and White).
+	const FMordecaiUIThemeColors DioramaDefaults = FMordecaiUIThemeColors::MakeDiorama();
+	const FLinearColor DefaultDioramaTypeColor = Entry.bIsHealing
+		? DioramaDefaults.Heal
+		: UMordecaiDamagePopComponent::GetThemeColorForDamageType(Entry.DamageTypeTag, DioramaDefaults);
+	const bool bHasCustomColor = (Entry.Color.A > 0.f)
+		&& !Entry.Color.Equals(FLinearColor::White, 0.01f)
+		&& !Entry.Color.Equals(DefaultDioramaTypeColor, 0.01f);
+
+	const FLinearColor TypeColor = bHasCustomColor
+		? Entry.Color
+		: (Entry.bIsHealing
+			? Colors.Heal
+			: UMordecaiDamagePopComponent::GetThemeColorForDamageType(Entry.DamageTypeTag, Colors));
+
+	// Blocked keeps its damage-type face color (at 80% size); only Immune mutes digits to TextMuted.
+	const FLinearColor FaceColor = Entry.bImmune ? Colors.TextMuted : TypeColor;
 
 	const int32 BaseOutlineSize = bHC ? 4 : 3;
-	const int32 HaloOutlineSize = bHC ? 6 : 5;
+	const int32 HaloOutlineSize = BaseOutlineSize + 2;
 
 	if (DigitsText)
 	{
 		DigitsText->SetText(DisplayText);
 		FSlateFontInfo Font = DigitsText->GetFont();
 		Font.Size = FMath::RoundToInt(FontSizePt);
-		Font.OutlineSettings.OutlineSize = (bIsShadow || bIsRadiant) ? 2 : BaseOutlineSize;
+		// Shadow keeps full BaseOutlineSize (3 / 4 HC) in DamageShadowEdge; Radiant uses a 2px Good halo.
+		Font.OutlineSettings.OutlineSize = bIsRadiant ? 2 : BaseOutlineSize;
 		Font.OutlineSettings.OutlineColor = bIsShadow
 			? Colors.DamageShadowEdge
 			: (bIsRadiant ? Colors.Good : Colors.Ink);
 		DigitsText->SetFont(Font);
 		DigitsText->SetColorAndOpacity(FSlateColor(FaceColor));
-		DigitsText->SetShadowOffset(FVector2D(0.f, 3.f));
+		// Shadow and Radiant move the (0,3) ink print shadow onto HaloText so it sits behind the outer keyline.
+		DigitsText->SetShadowOffset((bIsShadow || bIsRadiant) ? FVector2D::ZeroVector : FVector2D(0.f, 3.f));
 		DigitsText->SetShadowColorAndOpacity(Colors.Ink);
 	}
 
@@ -292,6 +294,8 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 			HaloFont.OutlineSettings.OutlineColor = Colors.Ink;
 			HaloText->SetFont(HaloFont);
 			HaloText->SetColorAndOpacity(FSlateColor(Colors.Ink));
+			HaloText->SetShadowOffset(FVector2D(0.f, 3.f));
+			HaloText->SetShadowColorAndOpacity(Colors.Ink);
 			HaloText->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 		else
@@ -310,16 +314,10 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 		}
 	}
 
-	// --- Stamp: type glyph (never Physical per D15) + optional modifier glyph ---
-	FString TypeGlyphName;
-	if (Entry.bIsHealing)
-	{
-		TypeGlyphName = TEXT("heal");
-	}
-	else if (!Entry.bImmune)
-	{
-		TypeGlyphName = GetTypeGlyphName(Entry.DamageTypeTag);
-	}
+	// --- Stamp: type glyph (never Physical per D15; Immune preserves attempted type glyph) + optional modifier glyph ---
+	const FString TypeGlyphName = Entry.bIsHealing
+		? FString(TEXT("heal"))
+		: GetTypeGlyphName(Entry.DamageTypeTag);
 
 	FString ModifierGlyphName;
 	if (Entry.bImmune)
@@ -342,6 +340,7 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 	const bool bShowType = !TypeGlyphName.IsEmpty();
 	const bool bShowMod = !ModifierGlyphName.IsEmpty();
 	const bool bShowStamp = bShowType || bShowMod;
+	const float GlyphPx = Entry.bBlocked ? 20.f : 22.f;
 
 	if (TypeGlyphImage)
 	{
@@ -349,9 +348,14 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 		{
 			if (UTexture2D* Tex = LoadGlyph(TypeGlyphName))
 			{
-				TypeGlyphImage->SetBrushFromTexture(Tex);
+				TypeGlyphImage->SetBrushFromTexture(Tex, /*bMatchSize=*/false);
 			}
-			TypeGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadowEdge : Colors.Ink);
+			FSlateBrush Brush = TypeGlyphImage->GetBrush();
+			Brush.ImageSize = FVector2D(GlyphPx, GlyphPx);
+			TypeGlyphImage->SetBrush(Brush);
+			TypeGlyphImage->SetDesiredSizeOverride(FVector2D(GlyphPx, GlyphPx));
+			// Ink capsule carries type-colored glyph; inverted Shadow stamp carries DamageShadow glyph on DamageShadowEdge fill.
+			TypeGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadow : TypeColor);
 			TypeGlyphImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 		else
@@ -366,9 +370,13 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 		{
 			if (UTexture2D* Tex = LoadGlyph(ModifierGlyphName))
 			{
-				ModifierGlyphImage->SetBrushFromTexture(Tex);
+				ModifierGlyphImage->SetBrushFromTexture(Tex, /*bMatchSize=*/false);
 			}
-			ModifierGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadowEdge : Colors.Ink);
+			FSlateBrush Brush = ModifierGlyphImage->GetBrush();
+			Brush.ImageSize = FVector2D(GlyphPx, GlyphPx);
+			ModifierGlyphImage->SetBrush(Brush);
+			ModifierGlyphImage->SetDesiredSizeOverride(FVector2D(GlyphPx, GlyphPx));
+			ModifierGlyphImage->SetColorAndOpacity(bIsShadow ? Colors.DamageShadow : Colors.Text);
 			ModifierGlyphImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 		else
@@ -381,22 +389,27 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 	{
 		if (bShowStamp)
 		{
-			const float RingRadius = 11.f;
-			StampOuterInk->SetBrush(MakeRoundedBrush(Colors.Ink, RingRadius + 2.f));
+			const float CapsuleRadius = Entry.bBlocked ? 13.f : 15.f;
+			StampOuterInk->SetPadding(FMargin(0.f));
+			StampOuterInk->SetBrush(MakeRoundedBrush(FLinearColor::Transparent, CapsuleRadius));
+			StampBorder->SetPadding(FMargin(4.f, 3.f, 4.f, 3.f));
 			if (bIsShadow)
 			{
+				// Shadow inverted stamp: DamageShadowEdge fill with 2px Ink keyline.
 				StampBorder->SetBrush(MakeRoundedBrush(
-					Colors.DamageShadow, RingRadius, Colors.DamageShadowEdge, 2.f));
+					Colors.DamageShadowEdge, CapsuleRadius, Colors.Ink, 2.f));
 			}
 			else if (bIsRadiant)
 			{
+				// Radiant stamp: Ink capsule with 2px Good halo inset.
 				StampBorder->SetBrush(MakeRoundedBrush(
-					Colors.DamageRadiant, RingRadius, Colors.Good, 2.f));
+					Colors.Ink, CapsuleRadius, Colors.Good, 2.f));
 			}
 			else
 			{
+				// Standard stamp: solid Ink pill capsule (DamageNumber.css: background var(--ink), color var(--dmg)).
 				StampBorder->SetBrush(MakeRoundedBrush(
-					FaceColor, RingRadius, Colors.Ink, 1.5f));
+					Colors.Ink, CapsuleRadius));
 			}
 			StampOuterInk->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}

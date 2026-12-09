@@ -205,6 +205,13 @@ def _run():
                   widget_cls == unreal.MordecaiPickupLabelWidget.static_class(),
                   f"Got {widget_cls}")
             check(f"{label}: display name non-empty ('{item_name}')", bool(item_name.strip()))
+            label_widget = name_tag.get_user_widget_object()
+            check(f"{label}: NameTag widget instance exists", label_widget is not None)
+            if label_widget is not None:
+                widget_text = str(label_widget.get_display_name_text())
+                check(f"{label}: NameTag widget text equals item display name",
+                      widget_text == item_name,
+                      f"Got '{widget_text}', expected '{item_name}'")
 
         try:
             menu, tab = open_inventory_tab("Open 1 (before pickups)")

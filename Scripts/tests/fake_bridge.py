@@ -1453,7 +1453,8 @@ class FakeWorld:
                 tag_state = "near"
             add(p["label"], "MordecaiItemPickup", "MordecaiItemPickup", "pickup", p["location"],
                 text_labels=[{"component": "NameTag", "text": p["display_name"], "visible": True,
-                              "facing": 1.0, "upright": 1.0, "state": tag_state}])
+                              "space": "screen", "facing": None, "upright": None,
+                              "state": tag_state}])
         for e in self.enemies:
             max_health = float(e.get("max_health", 100.0))
             add(e["label"], e.get("class", "BP_MordecaiEnemy_Frontliner_C"),

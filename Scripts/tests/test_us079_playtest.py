@@ -853,6 +853,12 @@ class TestUs079PickupLabel(unittest.TestCase):
         self.assertIn("facing=None, upright=None (no local camera to measure against)", problem)
         self.assertIn("no local camera", self.problem(self.actor(facing=True)))
 
+    def test_screen_space_nametag_without_facing_upright_is_readable(self):
+        lbl, problem = us079.read_pickup_label(
+            self.actor(space="screen", facing=None, upright=None), "Iron Ore")
+        self.assertIsNone(problem)
+        self.assertEqual(lbl["space"], "screen")
+
     def test_hidden_missing_and_unreported_labels(self):
         self.assertIn("is hidden", self.problem(self.actor(visible=False)))
         self.assertEqual(self.problem({"label": "X", "text_labels": []}), "no text label")

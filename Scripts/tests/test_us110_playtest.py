@@ -155,10 +155,18 @@ class TestUs110Playtests(unittest.TestCase):
 
     def test_combat_script_plan_has_required_checks(self):
         names = [s.check for s in us110_combat.PLAN]
-        self.assertIn("hud_ready", names)
-        self.assertIn("kbm_hit_pop_and_tag", names)
-        self.assertIn("gamepad_hit_pop", names)
-        self.assertIn("heal_pop", names)
+        for req in (
+            "hud_ready",
+            "kbm_hit_pop_and_tag",
+            "gamepad_hit_pop",
+            "typed_fireball_pop",
+            "crit_pop_on_posture_break",
+            "kill_dummy_unregisters_tag",
+            "blocked_hit_pop",
+            "heal_pop",
+            "death_respawn_revives_enemy_tag",
+        ):
+            self.assertIn(req, names)
 
 
 if __name__ == "__main__":

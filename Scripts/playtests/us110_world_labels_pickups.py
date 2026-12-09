@@ -46,8 +46,8 @@ WALK_TOL = 55.0
 
 PLAN = (
     Step("pickup_nametags", "state actors -> every pickup has actors[].text_labels[] with "
-         "component=='NameTag', visible==true, facing>=0.99, upright>=0.99, state in "
-         "('far','near','focused'), and actors[].widgets==[]",
+         "component=='NameTag', visible==true, space=='screen', facing==null, upright==null, "
+         "state in ('far','near','focused'), and actors[].widgets==[]",
          proves=("AC-110.5", "AC-110.6")),
     Step("unidentified_label", f"{AMULET_LABEL} NameTag reads {AMULET_DISPLAY!r}",
          proves=("AC-110.5",)),
@@ -94,10 +94,12 @@ class Run(kit.PlaytestRun):
                 problems.append(f"{lbl}: expected component 'NameTag', got {tl.get('component')!r}")
             if tl.get("visible") is not True:
                 problems.append(f"{lbl}: NameTag not visible")
-            if not isinstance(tl.get("facing"), (int, float)) or tl["facing"] < 0.99:
-                problems.append(f"{lbl}: facing={tl.get('facing')!r} < 0.99")
-            if not isinstance(tl.get("upright"), (int, float)) or tl["upright"] < 0.99:
-                problems.append(f"{lbl}: upright={tl.get('upright')!r} < 0.99")
+            if tl.get("space") != "screen":
+                problems.append(f"{lbl}: expected space='screen', got {tl.get('space')!r}")
+            if tl.get("facing") is not None or tl.get("upright") is not None:
+                problems.append(
+                    f"{lbl}: screen-space NameTag must omit facing/upright, got "
+                    f"facing={tl.get('facing')!r}, upright={tl.get('upright')!r}")
             if tl.get("state") not in ("far", "near", "focused"):
                 problems.append(f"{lbl}: unexpected state={tl.get('state')!r}")
 

@@ -1617,28 +1617,47 @@ namespace
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		AddText(Tree, Canvas, TEXT("ENEMY TAG — LIGHT & DARK FLOORS"), TEXT("ui_label"),
-			Colors.Text, 24.f, 16.f, 600.f, 28.f);
+		// Mirror Design/TinTally/ds/project/components/EnemyTag/preview.html (top 960x720 crop):
+		//   Section 1 (y 0..289): 4 equal cols on WorldBlockout + captions (y 289..343)
+		//   Section 2 (y 343..632): 3 cols (1fr 1.2fr 1fr) on WorldSand + captions (y 632..686)
+		//   Section 3 sliver (y 686..720): WorldMire floor (with small Plate probe cutout at 940..960, 702..720)
+		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 289.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 289.f);
+		AddBox(Tree, Canvas, Colors.Plate, 0.f, 289.f, 960.f, 54.f, 0.f);
 
-		// Two representative world floors stacked light-over-dark (matching HTML preview bands)
-		AddBox(Tree, Canvas, Colors.WorldSand,  24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldNight, 24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
+		AddBox(Tree, Canvas, Colors.WorldSand, 0.f, 343.f, 960.f, 289.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 343.f, 960.f, 289.f);
+		AddBox(Tree, Canvas, Colors.Plate, 0.f, 632.f, 960.f, 54.f, 0.f);
 
-		auto PlaceTag = [Owner, Canvas, Theme, &Colors](
+		AddBox(Tree, Canvas, Colors.WorldMire, 0.f, 686.f, 940.f, 34.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldMire, Colors.WorldMireDot, 0.f, 686.f, 940.f, 34.f);
+		AddBox(Tree, Canvas, Colors.WorldMire, 940.f, 686.f, 20.f, 16.f, 0.f);
+
+		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
+		const FLinearColor BodyElite(0.18f, 0.23f, 0.29f, 1.f);
+		const FLinearColor BodySteel(0.35f, 0.34f, 0.31f, 1.f);
+		const FLinearColor BodyGhost(0.31f, 0.50f, 0.56f, 1.f);
+
+		auto PlaceEnemyStandin = [Owner, Tree, Canvas, Theme, &Colors](
 			const TCHAR* Name,
-			float X, float Y,
+			float CenterX,
+			float FloorBottomY,
+			float BodyW,
+			float BodyH,
+			const FLinearColor& BodyColor,
 			EMordecaiEnemyTier Tier,
 			const FString& DisplayName,
 			float HealthPct,
 			float TrailPct,
 			float PosturePct,
-			bool bBroken,
-			bool bKnockedDown,
-			bool bFar,
 			const TArray<FGameplayTag>& Statuses)
 		{
+			const float ShadowY = FloorBottomY - 20.f;
+			const float BodyBottomY = ShadowY + 10.f;
+			const float BodyTopY = BodyBottomY - BodyH;
+			AddBox(Tree, Canvas, Colors.WorldShade, CenterX - 38.f, ShadowY, 76.f, 20.f, 10.f);
+			AddBox(Tree, Canvas, BodyColor, CenterX - BodyW * 0.5f, BodyTopY, BodyW, BodyH, BodyW * 0.45f);
+
 			UMordecaiEnemyIndicatorWidget* Tag = CreateWidget<UMordecaiEnemyIndicatorWidget>(
 				Owner, UMordecaiEnemyIndicatorWidget::StaticClass(), FName(Name));
 			if (!Tag)
@@ -1647,37 +1666,45 @@ namespace
 			}
 			Tag->ConfigurePreviewState(
 				Tier, FText::FromString(DisplayName), HealthPct, TrailPct, PosturePct,
-				bBroken, bKnockedDown, Statuses, bFar, Theme);
+				/*bBroken=*/false, /*bKnockedDown=*/false, Statuses, /*bFar=*/false, Theme);
 			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Tag))
 			{
-				Slot->SetPosition(FVector2D(X, Y));
+				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
+				Slot->SetPosition(FVector2D(CenterX, BodyTopY - 14.f));
 				Slot->SetAutoSize(true);
 			}
 		};
 
 		const TArray<FGameplayTag> NoStatuses;
+		const TArray<FGameplayTag> BleedingOnly = { MordecaiGameplayTags::Status_Bleeding };
 		const TArray<FGameplayTag> FourStatuses = {
 			MordecaiGameplayTags::Status_Burning,
-			MordecaiGameplayTags::Status_Bleeding,
-			MordecaiGameplayTags::Status_Frostbitten,
+			MordecaiGameplayTags::Status_Exposed,
 			MordecaiGameplayTags::Status_Poisoned,
+			MordecaiGameplayTags::Status_Bleeding,
 		};
+		const TArray<FGameplayTag> WeakenedOnly = { MordecaiGameplayTags::Status_Weakened };
+		const TArray<FGameplayTag> FocusedOnly  = { MordecaiGameplayTags::Status_Focused };
 
-		// Light floor: Basic damaged, Critical <=25%, Elite + 4 statuses (3 + "+1"), Champion Broken, Miniboss Down, Far LOD
-		PlaceTag(TEXT("ET_Light_Basic"),    44.f,  98.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Crit"),    268.f,  98.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.18f, 0.34f, 0.40f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Elite"),   492.f,  98.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
-		PlaceTag(TEXT("ET_Light_Far"),     740.f,  98.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.80f, 0.80f, 0.90f, false, false, true,  NoStatuses);
-		PlaceTag(TEXT("ET_Light_Broken"),   88.f, 226.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Light_Down"),    492.f, 226.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
+		// Section 1: 4 equal columns (centers 120, 360, 600, 840; floor bottom 267)
+		PlaceEnemyStandin(TEXT("ET_Basic"),   120.f, 267.f, 46.f,  92.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Frontliner"),        1.00f, 1.00f, 1.00f, NoStatuses);
+		PlaceEnemyStandin(TEXT("ET_Hit"),     360.f, 267.f, 38.f,  70.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Goblin Skirmisher"), 0.58f, 0.72f, 0.64f, BleedingOnly);
+		PlaceEnemyStandin(TEXT("ET_Low25"),   600.f, 267.f, 46.f,  92.f, BodySteel, EMordecaiEnemyTier::Basic, TEXT("Skeletal Archer"),   0.21f, 0.21f, 1.00f, FourStatuses);
+		PlaceEnemyStandin(TEXT("ET_Elite"),   840.f, 267.f, 58.f, 108.f, BodyElite, EMordecaiEnemyTier::Elite, TEXT("Corrupted Knight"),  0.86f, 0.86f, 0.42f, WeakenedOnly);
 
-		// Dark floor: same states + Summon mirrored for contrast verification
-		PlaceTag(TEXT("ET_Dark_Basic"),     44.f, 426.f, EMordecaiEnemyTier::Basic,    TEXT(""),                  0.68f, 0.85f, 0.72f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Summon"),   268.f, 426.f, EMordecaiEnemyTier::Summon,   TEXT("Ash Hound"),         0.55f, 0.55f, 0.50f, false, false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Elite"),    492.f, 426.f, EMordecaiEnemyTier::Elite,    TEXT("Iron Frontliner"),   0.75f, 0.75f, 0.55f, false, false, false, FourStatuses);
-		PlaceTag(TEXT("ET_Dark_Far"),      740.f, 426.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.60f, 0.60f, 0.90f, false, false, true,  NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Broken"),    88.f, 556.f, EMordecaiEnemyTier::Champion, TEXT("Oathbreaker"),       0.48f, 0.62f, 0.00f, true,  false, false, NoStatuses);
-		PlaceTag(TEXT("ET_Dark_Down"),     492.f, 556.f, EMordecaiEnemyTier::Miniboss, TEXT("Warden of Ash"),     0.32f, 0.50f, 0.00f, false, true,  false, NoStatuses);
+		AddText(Tree, Canvas, TEXT("Basic \u00B7 after aggro"),    TEXT("ui_label"), Colors.TextMuted,   8.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, Canvas, TEXT("Hit \u00B7 DamageTrail"),      TEXT("ui_label"), Colors.TextMuted, 248.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, Canvas, TEXT("Under 25% \u00B7 3 + N"),      TEXT("ui_label"), Colors.TextMuted, 488.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, Canvas, TEXT("Elite \u00B7 1 diamond"),      TEXT("ui_label"), Colors.TextMuted, 728.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+
+		// Section 2: 3 columns (1fr 1.2fr 1fr = 300, 360, 300 -> centers 150, 480, 810; floor bottom 610)
+		PlaceEnemyStandin(TEXT("ET_Champ"),    150.f, 610.f, 58.f, 108.f, BodySteel, EMordecaiEnemyTier::Champion, TEXT("Sentinel Frame"),    1.00f, 1.00f, 1.00f, FocusedOnly);
+		PlaceEnemyStandin(TEXT("ET_Miniboss"), 480.f, 610.f, 58.f, 108.f, BodyGhost, EMordecaiEnemyTier::Miniboss, TEXT("Drowned Automaton"), 0.64f, 0.64f, 0.80f, NoStatuses);
+		PlaceEnemyStandin(TEXT("ET_Summon"),   810.f, 610.f, 38.f,  70.f, BodyGhost, EMordecaiEnemyTier::Summon,   TEXT("Echo Clone"),        1.00f, 1.00f, 1.00f, NoStatuses);
+
+		AddText(Tree, Canvas, TEXT("Champion \u00B7 2 diamonds, buff"), TEXT("ui_label"), Colors.TextMuted,   8.f, 642.f, 284.f, 28.f, ETextJustify::Center);
+		AddText(Tree, Canvas, TEXT("Miniboss \u00B7 3 on a ribbon"),    TEXT("ui_label"), Colors.TextMuted, 308.f, 642.f, 344.f, 28.f, ETextJustify::Center);
+		AddText(Tree, Canvas, TEXT("Summon \u00B7 glyph, lighter pill"),TEXT("ui_label"), Colors.TextMuted, 668.f, 642.f, 284.f, 28.f, ETextJustify::Center);
 	}
 
 	void BuildDamageNumberFixture(
@@ -1687,16 +1714,43 @@ namespace
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		AddText(Tree, Canvas, TEXT("DAMAGE NUMBER — 9 TYPES, CRIT, HEAL & MODIFIERS"), TEXT("ui_label"),
-			Colors.Text, 24.f, 16.f, 700.f, 28.f);
+		// Mirror Design/TinTally/ds/project/components/DamageNumber/preview.html (top 960x720 crop):
+		//   24px Plate padding around the sheet (keeps (950, 710) Plate naturally).
+		//   Heading (y 24) -> In-context 912x330 WorldBlockout stage (y 66..396) with Frontliner + 5 fanned pops ->
+		//   Caption (y 412) -> Heading (y 480) -> 5-column light/dark stack grid (y 522..710).
+		AddText(Tree, Canvas,
+			TEXT("In context \u00B7 a Longsword chain, a Fireball and a burn on one Frontliner \u00B7 1:1"),
+			TEXT("ui_label"), Colors.TextMuted, 24.f, 24.f, 912.f, 28.f);
 
-		AddBox(Tree, Canvas, Colors.WorldBlockout, 24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldMire,     24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldBlockout)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldMire)"),      TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
+		// Stage: x=24, y=66, w=912, h=330
+		const float StageX = 24.f;
+		const float StageY = 66.f;
+		AddBox(Tree, Canvas, Colors.WorldBlockout, StageX, StageY, 912.f, 330.f, 12.f);
+		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f);
 
-		auto PlacePop = [Owner, Canvas, Theme, &Colors](
-			const TCHAR* Name, float X, float Y, const FMordecaiDamagePopEntry& Entry)
+		// Centered Frontliner + EnemyTag at top=60 inside stage
+		const float FoeCenterX = StageX + 456.f;
+		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
+		AddBox(Tree, Canvas, Colors.WorldShade, FoeCenterX - 38.f, StageY + 260.f, 76.f, 20.f, 10.f);
+		AddBox(Tree, Canvas, BodyBasic, FoeCenterX - 23.f, StageY + 178.f, 46.f, 92.f, 21.f);
+
+		if (UMordecaiEnemyIndicatorWidget* FrontlinerTag = CreateWidget<UMordecaiEnemyIndicatorWidget>(
+			Owner, UMordecaiEnemyIndicatorWidget::StaticClass(), TEXT("DN_Context_Frontliner")))
+		{
+			FrontlinerTag->ConfigurePreviewState(
+				EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+				0.38f, 0.52f, 0.46f, /*bBroken=*/false, /*bKnockedDown=*/false,
+				{ MordecaiGameplayTags::Status_Burning }, /*bFar=*/false, Theme);
+			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(FrontlinerTag))
+			{
+				Slot->SetAlignment(FVector2D(0.5f, 0.0f));
+				Slot->SetPosition(FVector2D(FoeCenterX, StageY + 60.f));
+				Slot->SetAutoSize(true);
+			}
+		}
+
+		auto PlacePopCentered = [Owner, Canvas, Theme, &Colors](
+			const TCHAR* Name, float CenterX, float CenterY, const FMordecaiDamagePopEntry& Entry, float Opacity = 1.f)
 		{
 			UMordecaiDamagePopWidget* Pop = CreateWidget<UMordecaiDamagePopWidget>(
 				Owner, UMordecaiDamagePopWidget::StaticClass(), FName(Name));
@@ -1705,55 +1759,64 @@ namespace
 				return;
 			}
 			Pop->ApplyPopEntry(Entry, Theme, Colors);
+			Pop->SetRenderOpacity(Opacity);
 			Pop->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Pop))
 			{
-				Slot->SetPosition(FVector2D(X, Y));
+				Slot->SetAlignment(FVector2D(0.5f, 0.5f));
+				Slot->SetPosition(FVector2D(CenterX, CenterY));
 				Slot->SetAutoSize(true);
 			}
 		};
 
-		auto MakeEntry = [](int32 Amt, FGameplayTag Tag, bool bCrit = false, bool bHeal = false,
-			bool bBlk = false, int32 ResSign = 0, bool bImm = false)
+		auto MakeEntry = [](int32 Amt, FGameplayTag Tag)
 		{
 			FMordecaiDamagePopEntry E;
 			E.DamageAmount = Amt;
 			E.DamageTypeTag = Tag;
-			E.bIsCritical = bCrit;
-			E.bIsHealing = bHeal;
-			E.bBlocked = bBlk;
-			E.ResistanceSign = ResSign;
-			E.bImmune = bImm;
 			return E;
 		};
 
-		const TArray<TPair<FString, FMordecaiDamagePopEntry>> Samples = {
-			{ TEXT("Phys"),      MakeEntry(18, MordecaiGameplayTags::Damage_Physical_Slash) },
-			{ TEXT("Fire"),      MakeEntry(26, MordecaiGameplayTags::Damage_Fire) },
-			{ TEXT("Frost"),     MakeEntry(21, MordecaiGameplayTags::Damage_Frost) },
-			{ TEXT("Lightning"), MakeEntry(33, MordecaiGameplayTags::Damage_Lightning) },
-			{ TEXT("Poison"),    MakeEntry(12, MordecaiGameplayTags::Damage_Poison) },
-			{ TEXT("Corrosive"), MakeEntry(19, MordecaiGameplayTags::Damage_Corrosive) },
-			{ TEXT("Arcane"),    MakeEntry(29, MordecaiGameplayTags::Damage_Arcane) },
-			{ TEXT("Shadow"),    MakeEntry(31, MordecaiGameplayTags::Damage_Shadow) },
-			{ TEXT("Radiant"),   MakeEntry(35, MordecaiGameplayTags::Damage_Radiant) },
-			{ TEXT("Crit"),      MakeEntry(64, MordecaiGameplayTags::Damage_Fire, true) },
-			{ TEXT("Heal"),      MakeEntry(40, FGameplayTag(), false, true) },
-			{ TEXT("Blocked"),   MakeEntry(7,  MordecaiGameplayTags::Damage_Physical_Blunt, false, false, true) },
-			{ TEXT("Weak"),      MakeEntry(44, MordecaiGameplayTags::Damage_Lightning, false, false, false, 1) },
-			{ TEXT("Resist"),    MakeEntry(9,  MordecaiGameplayTags::Damage_Frost, false, false, false, -1) },
-			{ TEXT("Immune"),    MakeEntry(0,  MordecaiGameplayTags::Damage_Poison, false, false, false, 0, true) },
+		// 5 fanned pops from preview.html (stage-relative coords -> sheet coords)
+		PlacePopCentered(TEXT("DN_Ctx_12"), StageX + 296.f, StageY + 150.f, MakeEntry(12, MordecaiGameplayTags::Damage_Physical_Slash), 0.4f);
+		PlacePopCentered(TEXT("DN_Ctx_14"), StageX + 600.f, StageY + 166.f, MakeEntry(14, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
+		PlacePopCentered(TEXT("DN_Ctx_18"), StageX + 360.f, StageY + 186.f, MakeEntry(18, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
+		PlacePopCentered(TEXT("DN_Ctx_25"), StageX + 540.f, StageY + 200.f, MakeEntry(25, MordecaiGameplayTags::Damage_Fire),           1.0f);
+		PlacePopCentered(TEXT("DN_Ctx_03"), StageX + 420.f, StageY + 218.f, MakeEntry(3,  MordecaiGameplayTags::Damage_Fire),           1.0f);
+
+		AddText(Tree, Canvas,
+			TEXT("Newest at the hit point; older pops fan out and up on alternating sides, never over the tag. Oldest fades over its last 300 ms."),
+			TEXT("ui_label"), Colors.TextMuted, 24.f, 412.f, 912.f, 52.f, ETextJustify::Left, /*bWrap=*/true);
+
+		AddText(Tree, Canvas,
+			TEXT("Every damage type \u00B7 light floor over dark floor"),
+			TEXT("ui_label"), Colors.TextMuted, 24.f, 480.f, 912.f, 28.f);
+
+		struct FTypeSample { const TCHAR* Name; int32 Amt; FGameplayTag Tag; };
+		const FTypeSample Row1[5] = {
+			{ TEXT("Physical"),  14, MordecaiGameplayTags::Damage_Physical_Slash },
+			{ TEXT("Fire"),      25, MordecaiGameplayTags::Damage_Fire },
+			{ TEXT("Frost"),     21, MordecaiGameplayTags::Damage_Frost },
+			{ TEXT("Lightning"), 17, MordecaiGameplayTags::Damage_Lightning },
+			{ TEXT("Poison"),     4, MordecaiGameplayTags::Damage_Poison },
 		};
 
-		for (int32 i = 0; i < Samples.Num(); ++i)
+		const float ColW = 172.8f;
+		const float ColGap = 12.f;
+		const float GridTop = 522.f;
+		for (int32 i = 0; i < 5; ++i)
 		{
-			const int32 Col = i % 5;
-			const int32 Row = i / 5;
-			const float X = 56.f + Col * 172.f;
-			const float LightY = 100.f + Row * 84.f;
-			const float DarkY  = 428.f + Row * 84.f;
-			PlacePop(*FString::Printf(TEXT("DN_L_%s"), *Samples[i].Key), X, LightY, Samples[i].Value);
-			PlacePop(*FString::Printf(TEXT("DN_D_%s"), *Samples[i].Key), X, DarkY,  Samples[i].Value);
+			const float ColX = 24.f + i * (ColW + ColGap);
+			const float CenterX = ColX + ColW * 0.5f;
+			AddBox(Tree, Canvas, Colors.WorldBlockout, ColX, GridTop, ColW, 72.f, 8.f);
+			AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, GridTop, ColW, 72.f);
+			AddBox(Tree, Canvas, Colors.WorldNight, ColX, GridTop + 72.f, ColW, 72.f, 8.f);
+			AddPattern(Tree, Canvas, Colors.WorldNight, Colors.WorldNightDot, ColX, GridTop + 72.f, ColW, 72.f);
+
+			const FMordecaiDamagePopEntry SampleEntry = MakeEntry(Row1[i].Amt, Row1[i].Tag);
+			PlacePopCentered(*FString::Printf(TEXT("DN_L_%s"), Row1[i].Name), CenterX, GridTop + 36.f, SampleEntry);
+			PlacePopCentered(*FString::Printf(TEXT("DN_D_%s"), Row1[i].Name), CenterX, GridTop + 108.f, SampleEntry);
+			AddText(Tree, Canvas, Row1[i].Name, TEXT("ui_label"), Colors.Text, ColX, GridTop + 152.f, ColW, 28.f, ETextJustify::Center);
 		}
 	}
 
@@ -1765,22 +1828,49 @@ namespace
 		EMordecaiUITheme Theme)
 	{
 		(void)Theme;
-		AddText(Tree, Canvas, TEXT("PICKUP LABEL — RARITIES, FOCUS, FAR & UNIDENTIFIED"), TEXT("ui_label"),
-			Colors.Text, 24.f, 16.f, 700.f, 28.f);
+		// Mirror Design/TinTally/ds/project/components/PickupLabel/preview.html (top 960x720 crop):
+		//   Scene A (y 0..300): WorldBlockout with 5 pickups + captions (y 300..350)
+		//   Scene B (y 350..650): WorldNight with 7 pickups + captions (y 650..700)
+		//   Scene C sliver (y 700..720): WorldSand (leaving 940..960, 700..720 Plate for validate_capture)
+		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 300.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 300.f);
+		AddBox(Tree, Canvas, Colors.Plate, 0.f, 300.f, 960.f, 50.f, 0.f);
 
-		AddBox(Tree, Canvas, Colors.WorldSand,  24.f,  52.f, 912.f, 312.f, 8.f, Colors.Ink, 3.f, TEXT("LightFloor"));
-		AddBox(Tree, Canvas, Colors.WorldNight, 24.f, 380.f, 912.f, 316.f, 8.f, Colors.Ink, 3.f, TEXT("DarkFloor"));
-		AddText(Tree, Canvas, TEXT("LIGHT FLOOR (WorldSand)"), TEXT("kicker"), Colors.Ink,  40.f,  62.f, 320.f, 22.f);
-		AddText(Tree, Canvas, TEXT("DARK FLOOR (WorldNight)"), TEXT("kicker"), Colors.Text, 40.f, 390.f, 320.f, 22.f);
+		AddBox(Tree, Canvas, Colors.WorldNight, 0.f, 350.f, 960.f, 300.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldNight, Colors.WorldNightDot, 0.f, 350.f, 960.f, 300.f);
+		AddBox(Tree, Canvas, Colors.Plate, 0.f, 650.f, 960.f, 50.f, 0.f);
 
-		auto PlaceLabel = [Owner, Canvas](
+		AddBox(Tree, Canvas, Colors.WorldSand, 0.f, 700.f, 940.f, 20.f, 0.f);
+		AddPattern(Tree, Canvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 700.f, 940.f, 20.f);
+
+		const FLinearColor ItemPotion(0.45f, 0.17f, 0.16f, 1.f);
+		const FLinearColor ItemOre(0.33f, 0.32f, 0.29f, 1.f);
+		const FLinearColor ItemStone(0.55f, 0.30f, 0.16f, 1.f);
+		const FLinearColor ItemKey(0.30f, 0.50f, 0.56f, 1.f);
+		const FLinearColor ItemAmulet(0.24f, 0.30f, 0.38f, 1.f);
+		const FLinearColor ItemSword(0.36f, 0.22f, 0.14f, 1.f);
+
+		auto PlacePickup = [Owner, Tree, Canvas, &Colors](
 			const TCHAR* Name,
-			float X, float Y,
+			float ItemX, float ItemBaseY,
+			float ItemW, float ItemH, float ItemRadius, const FLinearColor& ItemColor,
 			const TCHAR* DisplayName,
 			EMordecaiItemRarity Rarity,
 			bool bUnidentified,
 			EMordecaiPickupLabelState State)
 		{
+			const bool bFar = (State == EMordecaiPickupLabelState::Far);
+			const bool bFocused = (State == EMordecaiPickupLabelState::Focused);
+			const float DropPx = bFar ? 18.f : (bFocused ? 40.f : 30.f);
+			const float TagLeftOffset = bFar ? -9.f : (bFocused ? -12.f : -11.f);
+			const float TagBottomY = ItemBaseY - (ItemH + DropPx + 3.f);
+
+			// Ground contact shadow + stand-in item + light cord running from eyelet down to item
+			AddBox(Tree, Canvas, Colors.WorldShade, ItemX - 17.f, ItemBaseY - 6.f, 34.f, 12.f, 6.f);
+			AddBox(Tree, Canvas, ItemColor, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH, ItemRadius);
+			AddBox(Tree, Canvas, Colors.Ink, ItemX - 3.f, TagBottomY - 4.f, 6.f, DropPx + 8.f, 0.f);
+			AddBox(Tree, Canvas, Colors.Rim, ItemX - 2.f, TagBottomY - 4.f, 4.f, DropPx + 8.f, 0.f);
+
 			UMordecaiPickupLabelWidget* Tag = CreateWidget<UMordecaiPickupLabelWidget>(
 				Owner, UMordecaiPickupLabelWidget::StaticClass(), FName(Name));
 			if (!Tag)
@@ -1791,26 +1881,34 @@ namespace
 			Tag->SetLabelState(State);
 			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Tag))
 			{
-				Slot->SetPosition(FVector2D(X, Y));
+				Slot->SetAlignment(FVector2D(0.0f, 1.0f));
+				Slot->SetPosition(FVector2D(ItemX + TagLeftOffset, TagBottomY));
 				Slot->SetAutoSize(true);
 			}
 		};
 
-		// Light floor: 6 rarities across Near, Focused, Unidentified, and Far
-		PlaceLabel(TEXT("PL_L_Common"),   48.f, 102.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_Green"),   340.f, 102.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_BlueFoc"), 632.f, 102.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_L_Unid"),     48.f, 226.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_L_RedFoc"),  412.f, 226.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_L_GoldFar"), 728.f, 226.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
+		// Scene A (WorldBlockout, y 0..300)
+		PlacePickup(TEXT("PL_A_Ore"),    60.f, 128.f, 24.f, 22.f,  3.f, ItemOre,    TEXT("Iron Ore"),                   EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_A_Stone"), 330.f, 122.f, 24.f, 22.f,  3.f, ItemStone,  TEXT("Town Stone"),                 EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_A_Sword"), 690.f, 128.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Rusty Sword"),                EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_A_Pot"),    90.f, 270.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_A_Amu"),   440.f, 266.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Focused);
 
-		// Dark floor: mirror all states & rarities
-		PlaceLabel(TEXT("PL_D_Common"),   48.f, 430.f, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_Green"),   340.f, 430.f, TEXT("Tempered Blade"),             EMordecaiItemRarity::Green,  false, EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_BlueFoc"), 632.f, 430.f, TEXT("Upgrade Key"),                EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_D_Unid"),     48.f, 554.f, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
-		PlaceLabel(TEXT("PL_D_RedFoc"),  412.f, 554.f, TEXT("Crimson Signet"),             EMordecaiItemRarity::Red,    false, EMordecaiPickupLabelState::Focused);
-		PlaceLabel(TEXT("PL_D_GoldFar"), 728.f, 554.f, TEXT("Sunforged Relic"),            EMordecaiItemRarity::Gold,   false, EMordecaiPickupLabelState::Far);
+		AddText(Tree, Canvas, TEXT("Unfocused \u00B7 Common, blockout"),                  TEXT("ui_label"), Colors.TextMuted,  24.f, 310.f, 360.f, 28.f);
+		AddText(Tree, Canvas, TEXT("Focused \u00B7 nearest in reach \u00B7 keyboard F"),  TEXT("ui_label"), Colors.TextMuted, 420.f, 310.f, 480.f, 28.f);
+
+		// Scene B (WorldNight, y 350..650)
+		PlacePickup(TEXT("PL_B_Key"),    70.f, 480.f, 24.f, 30.f,  4.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_B_Ember"), 330.f, 476.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Emberfang"),     EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_B_FarP"),  630.f, 450.f, 17.f, 17.f,  8.f, ItemAmulet, TEXT("Purple Relic"),  EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TEXT("PL_B_FarC"),  730.f, 454.f, 14.f, 20.f,  4.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TEXT("PL_B_FarB"),  830.f, 448.f, 17.f, 21.f,  3.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TEXT("PL_B_Unk"),    90.f, 620.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unknown Item"),  EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
+		PlacePickup(TEXT("PL_B_Foc"),   470.f, 618.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Focused);
+
+		AddText(Tree, Canvas, TEXT("Partial info off \u00B7 night"), TEXT("ui_label"), Colors.TextMuted,  24.f, 660.f, 320.f, 28.f);
+		AddText(Tree, Canvas, TEXT("Focused \u00B7 night"),          TEXT("ui_label"), Colors.TextMuted, 420.f, 660.f, 240.f, 28.f);
+		AddText(Tree, Canvas, TEXT("Far \u00B7 badge only"),         TEXT("ui_label"), Colors.TextMuted, 700.f, 660.f, 240.f, 28.f);
 	}
 
 	EMordecaiKeycapDeviceFamily ParseGalleryDeviceFamily(const FString& State)

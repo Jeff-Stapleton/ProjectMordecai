@@ -490,6 +490,7 @@ namespace MordecaiAgentBridge::State
 					PopJson->SetField(TEXT("amount"), MakeNumber(Pop.DamageAmount));
 					PopJson->SetBoolField(TEXT("is_healing"), Pop.bIsHealing);
 					PopJson->SetBoolField(TEXT("is_critical"), Pop.bIsCritical);
+					PopJson->SetBoolField(TEXT("is_blocked"), Pop.bBlocked);
 					PopJson->SetField(TEXT("damage_type"), Pop.DamageTypeTag.IsValid()
 						? StringValue(Pop.DamageTypeTag.ToString()) : NullValue());
 					PopJson->SetField(TEXT("world_location"), MakeVector(Pop.WorldLocation));
@@ -1199,27 +1200,20 @@ namespace MordecaiAgentBridge::State
 		}
 		Entry->SetStringField(TEXT("component"), WidgetComp->GetName());
 
-		FString DisplayText;
-		EMordecaiPickupLabelState LabelState = EMordecaiPickupLabelState::Near;
-		if (const UMordecaiPickupLabelWidget* LabelWidget = Cast<UMordecaiPickupLabelWidget>(WidgetComp->GetUserWidgetObject()))
-		{
-			DisplayText = LabelWidget->GetDisplayNameText().ToString();
-			LabelState = LabelWidget->GetLabelState();
-		}
-		else if (const AMordecaiItemPickup* Pickup = Cast<AMordecaiItemPickup>(Owner))
-		{
-			DisplayText = Pickup->GetItemDisplayName().ToString();
-			LabelState = Pickup->GetLabelState();
-		}
+		// Honest telemetry: text and visibility come strictly from the live widget instance,
+		// with no fallback to AMordecaiItemPickup::GetItemDisplayName() when the widget is missing.
+		const UMordecaiPickupLabelWidget* LabelWidget = Cast<UMordecaiPickupLabelWidget>(WidgetComp->GetUserWidgetObject());
+		const FString DisplayText = LabelWidget ? LabelWidget->GetDisplayNameText().ToString() : FString();
+		const EMordecaiPickupLabelState LabelState = LabelWidget
+			? LabelWidget->GetLabelState()
+			: EMordecaiPickupLabelState::Near;
 
 		Entry->SetStringField(TEXT("text"), DisplayText);
-		const UUserWidget* UserWidget = WidgetComp->GetUserWidgetObject();
 		const bool bHasViewport = WidgetComp->GetWorld() && WidgetComp->GetWorld()->GetGameViewport() != nullptr;
-		const bool bWidgetShown = UserWidget
-			? ((bHasViewport ? WidgetComp->IsWidgetVisible() : true)
-				&& UserWidget->GetVisibility() != ESlateVisibility::Collapsed
-				&& UserWidget->GetVisibility() != ESlateVisibility::Hidden)
-			: true;
+		const bool bWidgetShown = LabelWidget != nullptr
+			&& (bHasViewport ? WidgetComp->IsWidgetVisible() : true)
+			&& LabelWidget->GetVisibility() != ESlateVisibility::Collapsed
+			&& LabelWidget->GetVisibility() != ESlateVisibility::Hidden;
 		const bool bVisible = WidgetComp->IsRegistered()
 			&& WidgetComp->IsVisible()
 			&& !WidgetComp->bHiddenInGame
@@ -1227,23 +1221,18 @@ namespace MordecaiAgentBridge::State
 			&& !(Owner && Owner->IsHidden());
 		Entry->SetBoolField(TEXT("visible"), bVisible);
 
-		if (ViewRotation)
+		const bool bIsScreenSpace = (WidgetComp->GetWidgetSpace() == EWidgetSpace::Screen);
+		Entry->SetStringField(TEXT("space"), bIsScreenSpace ? TEXT("screen") : TEXT("world"));
+
+		if (!bIsScreenSpace && ViewRotation)
 		{
-			if (WidgetComp->GetWidgetSpace() == EWidgetSpace::Screen)
-			{
-				// Screen-space UWidgetComponent always faces the camera square and reads left to right.
-				Entry->SetField(TEXT("facing"), MakeNumber(1.0));
-				Entry->SetField(TEXT("upright"), MakeNumber(1.0));
-			}
-			else
-			{
-				const FRotationMatrix View(*ViewRotation);
-				Entry->SetField(TEXT("facing"), MakeNumber(FVector::DotProduct(WidgetComp->GetForwardVector(), -View.GetUnitAxis(EAxis::X))));
-				Entry->SetField(TEXT("upright"), MakeNumber(FVector::DotProduct(-WidgetComp->GetRightVector(), View.GetUnitAxis(EAxis::Y))));
-			}
+			const FRotationMatrix View(*ViewRotation);
+			Entry->SetField(TEXT("facing"), MakeNumber(FVector::DotProduct(WidgetComp->GetForwardVector(), -View.GetUnitAxis(EAxis::X))));
+			Entry->SetField(TEXT("upright"), MakeNumber(FVector::DotProduct(-WidgetComp->GetRightVector(), View.GetUnitAxis(EAxis::Y))));
 		}
 		else
 		{
+			// Screen-space widgets have no 3D plane orientation to dot against the camera; never fabricate 1.0.
 			Entry->SetField(TEXT("facing"), NullValue());
 			Entry->SetField(TEXT("upright"), NullValue());
 		}

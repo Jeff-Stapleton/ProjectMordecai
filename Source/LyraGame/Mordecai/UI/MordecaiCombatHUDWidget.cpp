@@ -28,6 +28,8 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
+#include "EngineUtils.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Components/OverlaySlot.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/UIActionBindingHandle.h"
@@ -407,6 +409,50 @@ void UMordecaiCombatHUDWidget::BindToDamagePopComponent(UMordecaiDamagePopCompon
 	bDamagePopThemeDirty = true;
 }
 
+FVector2D UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+	FVector2D PopCenter,
+	const FVector2D& PopSize,
+	const TArray<FBox2D>& TagRects,
+	float ClearancePx)
+{
+	if (TagRects.IsEmpty())
+	{
+		return PopCenter;
+	}
+
+	const float HalfW = FMath::Max(1.f, PopSize.X * 0.5f);
+	const float HalfH = FMath::Max(1.f, PopSize.Y * 0.5f);
+
+	// Multi-pass push-down so moving below tag A also clears any tag B directly underneath.
+	for (int32 Pass = 0; Pass < TagRects.Num(); ++Pass)
+	{
+		bool bMoved = false;
+		for (const FBox2D& Tag : TagRects)
+		{
+			if (!Tag.bIsValid)
+			{
+				continue;
+			}
+			const float PopLeft = PopCenter.X - HalfW;
+			const float PopRight = PopCenter.X + HalfW;
+			const float PopTop = PopCenter.Y - HalfH;
+			const float PopBottom = PopCenter.Y + HalfH;
+			const bool bOverlapX = (PopRight > Tag.Min.X) && (PopLeft < Tag.Max.X);
+			const bool bOverlapOrAbove = (PopBottom > Tag.Min.Y) && (PopTop < Tag.Max.Y + ClearancePx);
+			if (bOverlapX && bOverlapOrAbove)
+			{
+				PopCenter.Y = Tag.Max.Y + ClearancePx + HalfH;
+				bMoved = true;
+			}
+		}
+		if (!bMoved)
+		{
+			break;
+		}
+	}
+	return PopCenter;
+}
+
 void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 {
 	if (DamagePopPool.Num() == 0)
@@ -439,8 +485,41 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 	PC->GetPlayerViewPoint(CamLoc, CamRot);
 	const FVector CameraRight = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Y);
 
+	UWorld* World = GetWorld();
+	const bool bHasViewport = (World && World->GetGameViewport() != nullptr);
 	const float ViewportScale = FMath::Max(0.01f, UWidgetLayoutLibrary::GetViewportScale(this));
 	const FVector2D HUDTopLeftAbs = GetCachedGeometry().GetAbsolutePosition();
+
+	// Collect screen-space bounding boxes of ALL visible enemy tags so no pop covers any enemy's health gauge.
+	TArray<FBox2D> AllEnemyTagRects;
+	if (bHasViewport)
+	{
+		for (TActorIterator<AMordecaiEnemyCharacter> It(World); It; ++It)
+		{
+			const AMordecaiEnemyCharacter* Enemy = *It;
+			if (!Enemy || Enemy->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			const UMordecaiEnemyIndicatorComponent* IndicatorComp =
+				Enemy->FindComponentByClass<UMordecaiEnemyIndicatorComponent>();
+			const UMordecaiEnemyIndicatorWidget* TagWidget =
+				IndicatorComp ? IndicatorComp->GetBoundWidget() : nullptr;
+			if (!TagWidget
+				|| TagWidget->GetVisibility() == ESlateVisibility::Collapsed
+				|| TagWidget->GetVisibility() == ESlateVisibility::Hidden)
+			{
+				continue;
+			}
+			const FGeometry& TagGeo = TagWidget->GetCachedGeometry();
+			const FVector2D TagSize = TagGeo.GetLocalSize();
+			if (TagSize.X > 1.f && TagSize.Y > 1.f)
+			{
+				const FVector2D TagTopLeft = (TagGeo.GetAbsolutePosition() - HUDTopLeftAbs) / ViewportScale;
+				AllEnemyTagRects.Emplace(TagTopLeft, TagTopLeft + TagSize);
+			}
+		}
+	}
 
 	const TArray<FMordecaiDamagePopEntry>& Entries = PopComp->GetActivePops();
 	int32 SlotIndex = 0;
@@ -462,34 +541,17 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 			+ CameraRight * (Elapsed * DriftSpeed * Entry.DriftDirection);
 
 		FVector2D ScreenPos = FVector2D::ZeroVector;
-		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, WorldPos, ScreenPos, true))
+		if (bHasViewport)
 		{
-			continue;
-		}
-
-		// Clamp pop below the target's EnemyTag if horizontally overlapping (DamageNumber card: bottom + 8px).
-		if (AActor* Target = Entry.TargetActor.Get())
-		{
-			if (const UMordecaiEnemyIndicatorComponent* IndicatorComp =
-				Target->FindComponentByClass<UMordecaiEnemyIndicatorComponent>())
+			if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, WorldPos, ScreenPos, true))
 			{
-				if (const UMordecaiEnemyIndicatorWidget* TagWidget = IndicatorComp->GetBoundWidget())
-				{
-					const FGeometry& TagGeo = TagWidget->GetCachedGeometry();
-					const FVector2D TagSize = TagGeo.GetLocalSize();
-					if (TagSize.X > 1.f && TagSize.Y > 1.f)
-					{
-						const FVector2D TagTopLeft = (TagGeo.GetAbsolutePosition() - HUDTopLeftAbs) / ViewportScale;
-						const float TagLeft = TagTopLeft.X - 36.f;
-						const float TagRight = TagTopLeft.X + TagSize.X + 36.f;
-						const float TagBottom = TagTopLeft.Y + TagSize.Y;
-						if (ScreenPos.X >= TagLeft && ScreenPos.X <= TagRight && ScreenPos.Y < TagBottom + 8.f)
-						{
-							ScreenPos.Y = TagBottom + 8.f;
-						}
-					}
-				}
+				continue;
 			}
+		}
+		else
+		{
+			// Headless (NullRHI) deterministic projection so pool binding & update logic executes under automation tests.
+			ScreenPos = FVector2D(WorldPos.X, WorldPos.Y);
 		}
 
 		UMordecaiDamagePopWidget* PopWidget = DamagePopPool[SlotIndex];
@@ -500,6 +562,16 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 				PopWidget->ApplyPopEntry(Entry, CurrentTheme, CurrentThemeColors);
 				DamagePopSlotSequenceIds[SlotIndex] = Entry.SequenceId;
 			}
+
+			// Account for the (0.5, 0.5) canvas-slot alignment when clearing ALL enemy tags.
+			FVector2D PopSize = PopWidget->GetCachedGeometry().GetLocalSize();
+			if (PopSize.X <= 1.f || PopSize.Y <= 1.f)
+			{
+				const bool bIsCrit = Entry.bIsCritical && !Entry.bBlocked && !Entry.bIsHealing && !Entry.bImmune;
+				PopSize = bIsCrit ? FVector2D(112.f, 96.f) : FVector2D(84.f, 40.f);
+			}
+			ScreenPos = ClampPopPositionBelowTags(ScreenPos, PopSize, AllEnemyTagRects, 8.f);
+
 			const float Remaining = Lifespan - Elapsed;
 			const float Alpha = (Remaining < FadeDuration)
 				? FMath::Clamp(Remaining / FadeDuration, 0.f, 1.f)

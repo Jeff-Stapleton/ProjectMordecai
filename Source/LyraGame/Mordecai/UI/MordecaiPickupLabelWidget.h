@@ -79,6 +79,7 @@ public:
 		const FMordecaiUIThemeColors& Colors);
 
 	/** Current identification-aware display name shown on this tag. */
+	UFUNCTION(BlueprintPure, Category = "Mordecai|UI|PickupLabel")
 	FText GetDisplayNameText() const;
 
 	bool IsItemUnidentified() const { return bUnidentified; }

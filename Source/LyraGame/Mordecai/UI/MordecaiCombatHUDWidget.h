@@ -116,6 +116,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|HUD")
 	void UpdateLowHealthRimForTime(float TimeSeconds);
 
+	/**
+	 * Clamps a center-aligned (0.5, 0.5) damage pop position below every overlapping
+	 * enemy tag bounding box so no part of the pop covers any enemy's health gauge.
+	 */
+	static FVector2D ClampPopPositionBelowTags(
+		FVector2D PopCenter,
+		const FVector2D& PopSize,
+		const TArray<FBox2D>& TagRects,
+		float ClearancePx = 8.f);
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
