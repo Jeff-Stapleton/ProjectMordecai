@@ -5,7 +5,8 @@ Captures (in both Diorama and HighContrast themes, using -MordecaiMarketingCaptu
 and -NOSCREENMESSAGES for clean frames with zero on-screen debug text):
   - hud_before_<theme>.png
   - pause_<theme>_{character,skills,feats,inventory,settings}.png (all 5 tabs)
-  - pause_<theme>_focus_tab.png + pause_<theme>_focus_closeup.png (focused tab + .tt-focus--own ring)
+  - pause_<theme>_focus_tab.png + pause_<theme>_focus_closeup.png (keyboard focus: .tt-focus--own ring visible)
+  - pause_<theme>_mouse_tab.png + pause_<theme>_mouse_closeup.png (mouse click: :focus-visible ring hidden)
   - pause_<theme>_gamepad_inventory.png (gamepad mode with LB/RB shoulder caps + gamepad footer)
   - hud_after_close_<theme>.png
 """
@@ -38,6 +39,11 @@ THEME_FOCUS_RGB = {
     "Diorama": (255, 255, 255),
     "HighContrast": (255, 255, 0),
 }
+# Meaningful theme-distinct thresholds (US-242 / issue #242): reject tiny <25% or low-RMS diffs.
+THEME_DISTINCT_MIN_RATIO = 0.25
+THEME_DISTINCT_MIN_RMS = 8.0
+FOCUS_RING_MIN_COVERAGE_PCT = 80.0
+FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT = 5.0
 
 
 def image_stats(path):
@@ -63,7 +69,7 @@ def image_stats(path):
         }
 
 
-def image_diff(path_a, path_b):
+def image_diff(path_a, path_b, min_ratio=THEME_DISTINCT_MIN_RATIO, min_rms=THEME_DISTINCT_MIN_RMS):
     with Image.open(path_a) as ia, Image.open(path_b) as ib:
         a = ia.convert("RGB")
         b = ib.convert("RGB")
@@ -71,25 +77,34 @@ def image_diff(path_a, path_b):
             b = b.resize(a.size)
         diff = ImageChops.difference(a, b)
         stat = ImageStat.Stat(diff)
-        mse = sum(v * v for v in stat.rms) / 3.0
-        psnr = math.inf if mse <= 0.0 else 20.0 * math.log10(255.0 / math.sqrt(mse))
+        rms_avg = math.sqrt(sum(v * v for v in stat.rms) / 3.0)
+        psnr = math.inf if rms_avg <= 0.0 else 20.0 * math.log10(255.0 / rms_avg)
         gray = diff.convert("L")
         hist = gray.histogram()
         total = float(sum(hist)) or 1.0
         changed = sum(hist[5:])
+        ratio = changed / total
         return {
             "file_a": os.path.abspath(path_a),
             "file_b": os.path.abspath(path_b),
             "rms_rgb": [round(v, 3) for v in stat.rms],
+            "rms_avg": round(rms_avg, 3),
             "mean_abs_rgb": [round(v, 3) for v in stat.mean],
             "psnr_db": "inf" if math.isinf(psnr) else round(psnr, 3),
-            "changed_pixel_pct": round(100.0 * changed / total, 3),
-            "distinct": changed / total >= 0.02,
+            "changed_pixel_pct": round(100.0 * ratio, 3),
+            "distinct": ratio >= min_ratio and rms_avg >= min_rms,
         }
 
 
 def crop_focus_closeup(src_path, dst_path, tab_box_px, theme):
-    """Crop around the focused tab + its open-bottom focus ring and verify ring pixels numerically."""
+    """Crop around a tab and measure horizontal column coverage of the .tt-focus--own stroke.
+
+    The 3 px rounded-box focus stroke sits inside the 5 px outset directly above the tab top edge
+    (2 px ink keyline above it, 1 px anti-aliased transitions on each side). Measuring horizontal
+    column coverage across the straight top span [left+14, right-14] in the 6-row band [top-5, top+1]
+    gives true horizontal ring continuity (~85-100% when visible, ~0% when hidden) instead of
+    diluting a 1-2 px solid stroke interior across a 9-row mixed band.
+    """
     with Image.open(src_path) as img:
         rgb = img.convert("RGB")
         w, h = rgb.size
@@ -109,20 +124,28 @@ def crop_focus_closeup(src_path, dst_path, tab_box_px, theme):
         y1 = min(h, int(math.ceil(bottom)) + pad_bottom)
         crop = rgb.crop((x0, y0, x1, y1))
 
-        # Check focus-ring pixels directly above the focused tab's top edge (within 8 px above top).
         target = THEME_FOCUS_RGB.get(theme, (255, 255, 255))
-        ring_y0 = max(0, int(math.floor(top)) - 8)
-        ring_y1 = max(ring_y0 + 1, int(math.floor(top)) + 1)
-        ring_x0 = max(0, int(math.floor(left)) + 8)
-        ring_x1 = min(w, int(math.ceil(right)) - 8)
+        ring_y0 = max(0, int(math.floor(top)) - 5)
+        ring_y1 = min(h, max(ring_y0 + 1, int(math.floor(top)) + 1))
+        inset = min(14, max(4, int(round((right - left) * 0.12))))
+        ring_x0 = max(0, int(math.floor(left)) + inset)
+        ring_x1 = min(w, int(math.ceil(right)) - inset)
         matching_px = 0
         total_px = 0
-        for py in range(ring_y0, ring_y1):
-            for px in range(ring_x0, ring_x1):
+        covered_cols = 0
+        total_cols = max(0, ring_x1 - ring_x0)
+        for px in range(ring_x0, ring_x1):
+            col_hit = False
+            for py in range(ring_y0, ring_y1):
                 r, g, b = rgb.getpixel((px, py))
                 total_px += 1
-                if abs(r - target[0]) <= 30 and abs(g - target[1]) <= 30 and abs(b - target[2]) <= 30:
+                if abs(r - target[0]) <= 35 and abs(g - target[1]) <= 35 and abs(b - target[2]) <= 35:
                     matching_px += 1
+                    col_hit = True
+            if col_hit:
+                covered_cols += 1
+
+        coverage_pct = (100.0 * covered_cols / total_cols) if total_cols > 0 else 0.0
 
         # Save 2x nearest-neighbor zoom so the 3 px focus stroke & 2 px ink keyline are razor sharp.
         zoomed = crop.resize((crop.width * 2, crop.height * 2), Image.Resampling.NEAREST)
@@ -134,8 +157,46 @@ def crop_focus_closeup(src_path, dst_path, tab_box_px, theme):
         stats["focus_ring_target_rgb"] = list(target)
         stats["focus_ring_matching_px"] = matching_px
         stats["focus_ring_band_px"] = total_px
-        stats["focus_ring_detected"] = matching_px >= max(30, int((ring_x1 - ring_x0) * 0.5))
+        stats["focus_ring_covered_cols"] = covered_cols
+        stats["focus_ring_total_cols"] = total_cols
+        stats["focus_ring_coverage_pct"] = round(coverage_pct, 2)
+        stats["focus_ring_detected"] = total_cols >= 20 and coverage_pct >= FOCUS_RING_MIN_COVERAGE_PCT
         return stats
+
+
+def verify_hud_under_veil_pixels(hud_before_path, pause_path):
+    """Verify the top-left GaugePlate HUD region remains visibly rendered through the translucent veil.
+
+    Compares the top-left HUD region (scaled to image dimensions, 1920x1080 region x 24..460, y 24..190)
+    between the live gameplay frame and the paused frame: an opaque cover collapses the region's
+    pixel stddev near 0, whereas a translucent veil darkens it while keeping HUD contrast visible.
+    """
+    with Image.open(hud_before_path) as ih, Image.open(pause_path) as ip:
+        hud_img = ih.convert("RGB")
+        pause_img = ip.convert("RGB")
+        if hud_img.size != pause_img.size:
+            pause_img = pause_img.resize(hud_img.size)
+        w, h = hud_img.size
+        sx, sy = w / 1920.0, h / 1080.0
+        box = (int(24 * sx), int(24 * sy), int(460 * sx), int(190 * sy))
+        hud_roi = hud_img.crop(box)
+        pause_roi = pause_img.crop(box)
+
+        hud_stat = ImageStat.Stat(hud_roi)
+        pause_stat = ImageStat.Stat(pause_roi)
+        hud_luma = sum(hud_stat.mean) / 3.0
+        pause_luma = sum(pause_stat.mean) / 3.0
+        pause_max_stddev = max(pause_stat.stddev)
+        darkened = pause_luma < hud_luma - 2.0
+        visible = pause_max_stddev >= 5.0 and darkened
+        return {
+            "roi_px": list(box),
+            "hud_mean_luma": round(hud_luma, 2),
+            "pause_mean_luma": round(pause_luma, 2),
+            "pause_max_stddev": round(pause_max_stddev, 2),
+            "darkened_by_veil": darkened,
+            "hud_visible_under_veil": visible,
+        }
 
 
 def extract_widget_summary(state):
@@ -178,8 +239,18 @@ def measure_geometry(state):
             return None
         return [round(float(v) / scale, 1) for v in box[:4]]
 
+    def is_visible_onscreen_hud(w):
+        if "combathud" not in str(w.get("class") or "").lower():
+            return False
+        if w.get("visible") is not True:
+            return False
+        box = w.get("box")
+        if not isinstance(box, list) or len(box) < 4:
+            return False
+        return float(box[2]) > 100.0 and float(box[3]) > 100.0
+
     widgets = state.get("widgets") or []
-    hud_widgets = [w for w in widgets if "combathud" in str(w.get("class") or "").lower()]
+    hud_widgets = [w for w in widgets if is_visible_onscreen_hud(w)]
     pause_widgets = [w for w in widgets if "pausemenu" in str(w.get("class") or "").lower()]
 
     tab_buttons = {}
@@ -238,6 +309,8 @@ def capture_theme(out_dir, theme):
         "screenshots": {},
         "tabs": {},
         "focus_probe": {},
+        "mouse_probe": {},
+        "hud_veil_pixels": {},
         "gamepad_probe": {},
         "errors": [],
     }
@@ -286,8 +359,13 @@ def capture_theme(out_dir, theme):
                 "widgets": extract_widget_summary(st),
             }
 
+        # Pixel check: HUD remains visible through the translucent veil on Character tab
+        result["hud_veil_pixels"] = verify_hud_under_veil_pixels(
+            hud_shot, result["screenshots"]["character"]["path"]
+        )
+
         # Keyboard focus close-up: from Settings, navigate Left to Inventory and select with Enter
-        # so the focused Inventory tab stays focused and shows the open-bottom .tt-focus--own ring.
+        # so the focused Inventory tab shows the open-bottom .tt-focus--own ring (:focus-visible).
         bridge.tap("Left", hold_s=0.08)
         bridge.wait(0.2)
         bridge.tap("Enter", hold_s=0.08)
@@ -309,11 +387,28 @@ def capture_theme(out_dir, theme):
             "tab_box_px": inv_tab_box,
         }
 
-        # Gamepad inventory capture in BOTH themes: switch to Gamepad via RB -> Settings, then LB -> Inventory.
+        # Post-mouse-click close-up: click Feats with mouse; :focus-visible hides the focus ring.
+        bridge.click_button(button_id="feats")
+        bridge.wait_until('pause_menu.open==true && pause_menu.active_tab=="feats"', timeout_s=5.0)
+        bridge.wait(0.3)
+        mouse_full_shot = os.path.join(theme_dir, f"pause_{theme}_mouse_tab.png")
+        bridge.screenshot(mouse_full_shot)
+        mouse_state = bridge.state(["game", "pause_menu", "focus", "widgets"])
+        mouse_geom = measure_geometry(mouse_state)
+        feats_tab_box = (mouse_geom.get("tab_buttons") or {}).get("feats", {}).get("box_px")
+        mouse_closeup_shot = os.path.join(theme_dir, f"pause_{theme}_mouse_closeup.png")
+        result["screenshots"]["mouse_tab"] = image_stats(mouse_full_shot)
+        result["screenshots"]["mouse_closeup"] = crop_focus_closeup(
+            mouse_full_shot, mouse_closeup_shot, feats_tab_box, theme
+        )
+        result["mouse_probe"] = {
+            "active_tab": (mouse_state.get("pause_menu") or {}).get("active_tab"),
+            "focus": mouse_state.get("focus"),
+            "tab_box_px": feats_tab_box,
+        }
+
+        # Gamepad inventory capture in BOTH themes: switch to Gamepad via RB -> Inventory.
         bridge.tap("Gamepad_RightShoulder", hold_s=0.1)
-        bridge.wait_until('pause_menu.open==true && pause_menu.active_tab=="settings"', timeout_s=5.0)
-        bridge.wait(0.2)
-        bridge.tap("Gamepad_LeftShoulder", hold_s=0.1)
         bridge.wait_until('pause_menu.open==true && pause_menu.active_tab=="inventory"', timeout_s=5.0)
         bridge.wait(0.3)
         gp_shot = os.path.join(theme_dir, f"pause_{theme}_gamepad_inventory.png")
@@ -379,8 +474,9 @@ def main():
             f"marketing_presentation_clean={tdata.get('marketing_presentation_clean')}",
         )
         for key, st in tdata["screenshots"].items():
-            min_w = 200 if key == "focus_closeup" else 1280
-            min_h = 100 if key == "focus_closeup" else 720
+            is_closeup = key in ("focus_closeup", "mouse_closeup")
+            min_w = 200 if is_closeup else 1280
+            min_h = 100 if is_closeup else 720
             assert_check(
                 f"{theme}/{key}: non-blank image",
                 st["non_blank"] and st["width"] >= min_w and st["height"] >= min_h,
@@ -389,10 +485,30 @@ def main():
         if "focus_closeup" in tdata["screenshots"]:
             fc = tdata["screenshots"]["focus_closeup"]
             assert_check(
-                f"{theme}/focus_closeup: .tt-focus--own ring pixels detected above focused tab",
+                f"{theme}/focus_closeup: .tt-focus--own ring visible on keyboard focus (>=80% horizontal coverage)",
                 bool(fc.get("focus_ring_detected")),
-                f"matching_px={fc.get('focus_ring_matching_px')}/{fc.get('focus_ring_band_px')} "
+                f"coverage={fc.get('focus_ring_coverage_pct')}% "
+                f"({fc.get('focus_ring_covered_cols')}/{fc.get('focus_ring_total_cols')} cols, "
+                f"{fc.get('focus_ring_matching_px')}/{fc.get('focus_ring_band_px')} px) "
                 f"target_rgb={fc.get('focus_ring_target_rgb')}",
+            )
+        if "mouse_closeup" in tdata["screenshots"]:
+            mc = tdata["screenshots"]["mouse_closeup"]
+            assert_check(
+                f"{theme}/mouse_closeup: :focus-visible hides ring after mouse click (<=5% horizontal coverage)",
+                (not bool(mc.get("focus_ring_detected")))
+                and float(mc.get("focus_ring_coverage_pct", 100.0)) <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT,
+                f"coverage={mc.get('focus_ring_coverage_pct')}% "
+                f"({mc.get('focus_ring_covered_cols')}/{mc.get('focus_ring_total_cols')} cols) "
+                f"target_rgb={mc.get('focus_ring_target_rgb')}",
+            )
+        if tdata.get("hud_veil_pixels"):
+            hv = tdata["hud_veil_pixels"]
+            assert_check(
+                f"{theme}: HUD pixels remain visible under translucent veil",
+                bool(hv.get("hud_visible_under_veil")),
+                f"hud_luma={hv.get('hud_mean_luma')} pause_luma={hv.get('pause_mean_luma')} "
+                f"pause_stddev={hv.get('pause_max_stddev')} darkened={hv.get('darkened_by_veil')}",
             )
         assert_check(
             f"{theme}/gamepad_inventory: captured on inventory tab",
@@ -415,7 +531,7 @@ def main():
                 continue
             geom = tb["geometry"]
             assert_check(
-                f"{theme}/{tab}: HUD stays under veil",
+                f"{theme}/{tab}: HUD stays under veil (visible + non-empty box)",
                 geom["hud_present_under_veil"],
                 f"hud_present={geom['hud_present_under_veil']}",
             )
@@ -470,7 +586,7 @@ def main():
             diff = image_diff(sa["path"], sb["path"])
             report["theme_diffs"][key] = diff
             assert_check(
-                f"theme_diff/{key}: Diorama vs HighContrast visually distinct",
+                f"theme_diff/{key}: Diorama vs HighContrast visually distinct (>=25% & RMS>=8)",
                 diff["distinct"],
                 f"changed={diff['changed_pixel_pct']}% psnr={diff['psnr_db']}dB rms={diff['rms_rgb']}",
             )
