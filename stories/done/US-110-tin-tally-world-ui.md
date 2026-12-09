@@ -103,39 +103,49 @@ Native widgets/components use already-cooked foundation assets; no designer WBP 
 2. **Physical damage glyph:** Physical damage glyph stays absent (D15).
 3. **HEADLESS scope & art:** Code-only, no designer WBP, only existing cooked Tin Tally foundation assets, no new art.
 
-### Verification Evidence (Final Code & Packaged Commit: `0dbe00d757b66b3ecc69012ea6aa323eb8244277`)
-- **RED Commit (`4143fead`):** `Mordecai.UI.EnemyTag.ReviveRefreshesValues`, `Mordecai.UI.DamageNumber.PoolCapAndFormatting`, `Mordecai.UI.PickupLabel.FocusAndFacing`, `Mordecai.UI.TinTallyWorldUI.GallerySheetsRegistered` — `4 matched == 4 run`, 0 passed, 4 failed for intended missing behavior.
-- **Tier 1 (Code Commit `0dbe00d7`):**
+### Verification Evidence — Round 2 (Final Code & Packaged Commit: `6993dc579f27499903de5cfab991a66f72bf341b`)
+- **Round 2 RED Commits:** `c6d3b188` (C++ & Python RED tests), `e0cc854b`, `83960e76`, `2f23d2fd` (FakeWorld posture schema fix):
+  - C++ RED failures verified prior to fixes: `Mordecai.UI.EnemyTag` (2 passed, 2 failed), `Mordecai.UI.DamageNumber` (1 passed, 2 failed), `Mordecai.UI.PickupLabel` (1 passed, 1 failed), `Mordecai.Items.ItemPickup.FocusIsLocalPlayerOnly` (0 passed, 1 failed), `Mordecai.Playtest.AgentBridge.State` (18 passed, 2 failed: `PickupEntries`, `ActorsMeasureLabelsAgainstTheLocalCamera`).
+  - Python RED failure verified prior to fixes: `test_combat_script_fails_when_pop_widget_absent` failed because round-1 `us110_world_labels_combat.py` returned PASS with `pop_widget_seen=False`.
+- **Implementation Commits:** `7a48c5ff` (revert `ue_engine_path.py` split-out), `7fb12021` (all MUST-FIX #1-#8 & cheap SHOULD-FIX), `6993dc57` (2-parry `TestAttacker` posture-break crit step in `us110_world_labels_combat.py`).
+- **Tier 1 (Code Commit `6993dc57`):**
   - `LyraEditor Win64 Development` build: EXIT 0.
-  - `LyraGame Win64 Shipping` full build: EXIT 0 (including full cold 972-action build verification).
-  - Full `Mordecai.*` automation suite: `1063 matched == 1063 run`, `1063 passed, 0 failed`, EXIT 0.
-  - Full Python test suite (`py Scripts/run_python_tests.py`): `906 run, 0 failed, 0 errors, 1 skipped` (private staged catalog absent on PC2), EXIT 0.
-  - `py Scripts/playtest_story.py US-110 --lint`: PASS (0 problems), EXIT 0.
-  - `py Scripts/check_content_committed.py`: PASS, EXIT 0.
-- **Tier 2 PIE Smoke (Code Commit `0dbe00d7`):**
-  - Run 1: `24/24 PASS`, EXIT 0.
-  - Run 2 (back-to-back): `24/24 PASS`, EXIT 0.
-  - Direct-call checks in `Scripts/verify_pie_inventory.py` tagged `[LOGIC]`.
-- **Packaged Build (`0dbe00d7`):** Clean Development package (`dirty: false`, `source_changed_during_build: false`, UAT log `Saved/Playtests/package-20261208-195932.log`), EXIT 0.
-- **Tier 3 Packaged Boots (`0dbe00d7`, never `--allow-stale`):**
-  - MovementTestMap: `Saved/Playtests/20261208-200234-boot` — PASS (`content_cooked` PASS, 3/3 `engine_screenshots`, Mordecai loading screen PASS).
-  - DevTestMap: `Saved/Playtests/20261208-200254-boot` — PASS.
-  - CombatTestMap: `Saved/Playtests/20261208-200312-boot` — PASS.
-  - FrontEnd (`--frontend`): `Saved/Playtests/20261208-200330-boot` — PASS.
-- **Tier 4 Story Playtests (`0dbe00d7`):**
-  - `py Scripts/playtest_story.py US-110`: `Saved/Playtests/20261208-200348-story-us110/summary.md` — PASS.
-  - `us110_world_labels_combat.py` (CombatTestMap, KBM + Gamepad RT + Restoration heal pop): `Saved/Playtests/20261208-200423-us110combat` — `16/16 PASS`.
-  - `us110_world_labels_pickups.py` (DevTestMap, NameTag/Unidentified/Focus/Gamepad X/Keyboard F): `Saved/Playtests/20261208-200441-us110pickups` — `15/15 PASS`.
-- **Full Sweep Comparison (`0dbe00d7` vs PC2 Baseline `82459654`):**
-  - PC2 Baseline (`82459654`): `Saved/Playtests/20261208-161439-sweep` (`7/7` Tier 3 boots, `24/27` Tier 4; 3 PC2-only failures: `us120_vw_tiles`, `us123_posture`, `issue092_melee_debug_draw`).
-  - Final Sweep (`0dbe00d7`): `Saved/Playtests/20261208-200634-sweep` (`7/7` Tier 3 boots, `27/29` Tier 4; `pass_to_fail: []`; `fail_to_pass: [us123_posture]`; `US-001` 41/41, `US-079` 56/56, `US-092`/`us054_arena` 20/20 & `us054_combat` 35/35, `US-104` 17/17 & 12/12, `US-110` 16/16 & 15/15, `ISSUE-206` 15/15 & 15/15 all PASS).
-- **Both-Theme Gallery Captures (`0dbe00d7`, numerically verified for coordinator review):**
-  - 6 full-frame 1920x1080 captures (`EnemyTag`, `DamageNumber`, `PickupLabel` in `diorama` and `high-contrast`), light-vs-dark floor luminance deltas `+115.2..+116.8`, diorama-vs-high-contrast diffs `34.5%..35.6%` pixels changed; all paths archived in agent store bundle.
-- **Marketing Capture (`0dbe00d7`, `-MordecaiMarketingCapture`, 1080p DPI preflight PASS):**
-  - `us110_world_labels_combat.mp4` (`1920x1080`, `30 fps`, `12.0 s`, `360/360 = 100.0%` unique frames via `mpdecimate`, `0` `blackdetect` events) + 3 stills (`still_01_enemy_tag_approach.png`, `still_02_combat_damage_pops.png` proving `#219` UMG damage pops survive marketing capture, `still_03_pickup_labels_near.png` with `prompt_visible: false` and `0` debug pixels) archived in bundle `marketing/us110/` with `manifest.md`.
-- **Issue `#219` folded in:** Moving damage pops from `UTextRenderComponent` to the HUD-owned `UMordecaiDamagePopWidget` pool keeps damage numbers cleanly visible during `-MordecaiMarketingCapture` (`ShowFlag.TextRender 0`) while keeping debug labels suppressed (`marketing_presentation_clean: true`).
+  - `LyraGame Win64 Shipping` build (16 actions compiled & linked `LyraGame-Win64-Shipping.exe`): EXIT 0.
+  - Full `Mordecai.*` automation suite: `1068 passed, 0 failed out of 1068 test(s)`, EXIT 0 (`Saved/TestLogs/tests-20261209-041325.log`).
+  - Full Python test suite (`py Scripts/run_python_tests.py`): `906 run, 0 failed, 0 errors, 4 skipped`, EXIT 0.
+  - `py Scripts/playtest_story.py US-110 --lint`: PASS (`0 problems`), EXIT 0.
+  - `py Scripts/check_content_committed.py`: PASS, EXIT 0. Git LFS pointer check: 0 pointers.
+- **Tier 2 PIE Smoke (Code Commit `6993dc57`):**
+  - Run 1: `24/24 PASS`, EXIT 0 (includes restored `verify_pie_inventory.py` `label_widget.get_display_name_text() == item_name` check).
+  - Run 2 (back-to-back `--no-launch`): `24/24 PASS`, EXIT 0.
+- **Packaged Build (`6993dc57`):** Clean Development package (`dirty: false`, `source_changed_during_build: false`, `commit: 6993dc579f27499903de5cfab991a66f72bf341b`, UAT log `Saved/Playtests/package-20261209-040953.log`), EXIT 0.
+- **Both-Theme Gallery Reference Checks (`6993dc57`, harness defaults, ZERO lowered thresholds):**
+  - **6/6 PASS** (`EnemyTag`, `DamageNumber`, `PickupLabel` × `diorama`, `high-contrast`):
+    - `EnemyTag / diorama`: IoU `0.951`, edge_grid `0.499` (min 0.28), text_row `0.403` (min 0.15) — PASS.
+    - `EnemyTag / high-contrast`: IoU `0.951`, edge_grid `0.503`, text_row `0.379` — PASS.
+    - `DamageNumber / diorama`: IoU `0.943`, edge_grid `0.494`, text_row `0.359` — PASS.
+    - `DamageNumber / high-contrast`: IoU `0.914`, edge_grid `0.476`, text_row `0.337` — PASS.
+    - `PickupLabel / diorama`: IoU `0.969`, edge_grid `0.417`, text_row `0.322` — PASS.
+    - `PickupLabel / high-contrast`: IoU `0.976`, edge_grid `0.416`, text_row `0.319` — PASS.
+- **Marketing Capture Label Suppression Proof (`6993dc57`, `-MordecaiMarketingCapture` on `CombatTestMap`, 1920x1080 preflight PASS):**
+  - `capture_us090_marketing._label_proof` PASS before combat (`actor_count: 3`, `enemy_indicator_widgets: []`, `marketing_presentation_clean: true`, 0 violations) and PASS after LMB hit on `TestDummy` (`enemy_indicator_widgets: []`, `MordecaiDamagePopWidget` visible with text `'20'` matching HP delta `200 -> 180`).
+  - `Refs #219` (unclaimed; no close keyword next to `#219`).
+- **Tier 3 Packaged Boots (`6993dc57`, never `--allow-stale`):**
+  - CombatTestMap: `Saved/Playtests/20261209-041112-boot` — PASS (also `20261209-042353-boot` in sweep).
+  - DevTestMap: `Saved/Playtests/20261209-041131-boot` — PASS (also `20261209-042317-boot` in sweep).
+  - MovementTestMap: `Saved/Playtests/20261209-042335-boot` — PASS (standalone + sweep).
+  - FrontEnd (`--frontend`): `Saved/Playtests/20261209-042429-boot` — PASS (standalone + sweep).
+- **Tier 4 Story Playtests (`6993dc57`):**
+  - `py Scripts/playtest_story.py US-110`: `Saved/Playtests/20261209-041112-story-us110/summary.md` — **PASS (exit 0)**.
+  - `us110_world_labels_combat.py` (CombatTestMap: KBM hit + pop text == HP delta, Gamepad RT, Fireball Fire-typed pop, kill/unregister tag, blocked hit `is_blocked==true`, Restoration `+8` heal pop, 2-parry posture-break crit `'30!'`, death/respawn EnemyTag revive): `Saved/Playtests/20261209-041148-us110combat` — **25/25 PASS (3/3 ACs accepted)** (and re-passed in sweep `20261209-043159-us110combat`).
+  - `us110_world_labels_pickups.py` (DevTestMap: screen-space NameTag `facing:null`/`upright:null`, Unidentified Purple Amulet, Focus state + prompt match, Gamepad X + Keyboard F collect): `Saved/Playtests/20261209-041243-us110pickups` — **15/15 PASS (2/2 ACs accepted)** (and re-passed in sweep `20261209-043254-us110pickups`).
+- **Full Sweep Comparison (`6993dc57` vs PC2 Baseline `82459654`):**
+  - PC2 Baseline (`82459654`): `Saved/Playtests/20261208-161439-sweep` (`7/7` Tier 3 boots, `24/27` Tier 4; 3 pre-existing PC2 failures: `us120_vw_tiles`, `us123_posture`, `issue092_melee_debug_draw`).
+  - Final Sweep (`6993dc57`): `Saved/Playtests/20261209-042317-sweep` (`7/7` Tier 3 boots, `26/29` Tier 4; **`script_pass_to_fail: []`**, **`check_pass_to_fail: []`**; same 3 pre-existing PC2 failures; `US-001` 41/41, `US-054` 20/20 & 35/35, `US-069` 41/41, `US-079` 56/56, `US-104` 17/17 & 12/12, `US-110` 25/25 & 15/15, `ISSUE-206` 15/15 & 15/15 all PASS).
+  - **`us123_posture.py` 3x flake verification (`6993dc57`):** Run 1 `Saved/Playtests/20261209-042136-us123` (FAIL), Run 2 `Saved/Playtests/20261209-042201-us123` (PASS), Run 3 `Saved/Playtests/20261209-042243-us123` (FAIL) — confirms intermittent PC2 timing flake (`1/3` PASS on identical binary).
 
-### Limitations
-- **Crit starburst geometry:** Uses the cooked 8-point burst asset (`T_TT_Starburst8` / existing foundation SDF) rather than adding a new 12-point texture, per the HEADLESS no-new-art PM call.
-- **Chrome preview vs Unreal gallery edge-grid:** Multi-section HTML component previews (`Design/TinTally/ds/build/shots/*.png`) are taller than the 960x720 screenshot crop while Unreal gallery sheets render side-by-side light/dark floor bands, so raw edge-grid correlation sits at `0.167..0.266` (IoU `0.651..0.832`, bbox delta `0.032..0.036`); coordinator visual review of the 6 captures in the bundle is authoritative.
-- **PC2 GitHub push / PR creation:** PC2 has no stored GitHub credentials (`gh auth status` unauthenticated, no Windows Credential Manager GitHub entry or SSH key), so pushing `cursor/us110-world-labels` and opening the draft PR requires interactive GitHub login on PC2 or pushing from an authenticated session.
+### Limitations & Deferred Follow-Ups
+- **Reduce Motion (`DamageNumber`):** Deferred — no global accessibility `Reduce Motion` toggle exists in settings yet.
+- **Crit starburst asset (`T_TT_Starburst8`):** Deferred — uses existing cooked 8-point burst asset (`T_TT_Starburst8`) rather than adding new 12-point art per HEADLESS no-new-art scope.
+- **Issue `#219` (`Refs #219`):** Unclaimed in this PR (no close keyword); live `-MordecaiMarketingCapture` `CombatTestMap` verification confirmed `_label_proof` PASS and visible `MordecaiDamagePopWidget` text `'20'` on hit.
+- **PC2 GitHub push:** PC2 has no stored GitHub credentials (`gh auth status` unauthenticated); commits `43ac6697..HEAD` are delivered via git bundle in the agent store.
