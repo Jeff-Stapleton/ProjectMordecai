@@ -55,13 +55,11 @@ PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 # The smoke tests that hold on any map; the rest of the default suite needs DevTestMap's Frontliners and pickups
 ANY_MAP_TESTS = ["spawn", "hud", "test_maps"]
 
-import ue_engine_path  # noqa: E402
-
 CHECK_EDITOR = os.path.join(SCRIPT_DIR, "check_editor.py")
 UE_REMOTE_EXEC = os.path.join(SCRIPT_DIR, "ue_remote_exec.py")
-ENGINE_DIR = ue_engine_path.resolve_engine_dir(PROJECT_ROOT)
 EDITOR_EXE = os.path.join(
-    ENGINE_DIR, "Engine", "Binaries", "Win64", "UnrealEditor.exe",
+    os.path.expanduser("~"),
+    "Documents", "Gamedev", "UnrealEngine", "Engine", "Binaries", "Win64", "UnrealEditor.exe",
 )
 UPROJECT = os.path.join(PROJECT_ROOT, "ProjectMordecai.uproject")
 

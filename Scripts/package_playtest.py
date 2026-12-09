@@ -88,13 +88,9 @@ import time
 # Paths
 # ---------------------------------------------------------------------------
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-if SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, SCRIPT_DIR)
-import ue_engine_path  # noqa: E402
-
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-ENGINE_DIR = ue_engine_path.resolve_engine_dir(PROJECT_ROOT)
+ENGINE_DIR = os.path.join(os.path.dirname(PROJECT_ROOT), "UnrealEngine")
 RUN_UAT = os.path.join(ENGINE_DIR, "Engine", "Build", "BatchFiles", "RunUAT.bat")
 UPROJECT = os.path.join(PROJECT_ROOT, "ProjectMordecai.uproject")
 
