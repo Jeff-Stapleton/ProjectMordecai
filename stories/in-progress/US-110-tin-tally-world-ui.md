@@ -54,8 +54,30 @@ Native widgets/components use already-cooked foundation assets; no designer WBP 
 - **Player steps:** aggro/damage/kill/revive enemy; deal physical/typed/crit/blocked damage; approach/focus/pick up item
 - **Visible on screen:** fresh enemy values/posture, bounded formatted pops, readable focused pickup label and matching prompt
 - **Proof:** Tier 4 gameplay state plus both-theme gallery/full-frame captures
-- **Tier 4 script:** extend existing combat/inventory scripts and fake-bridge tests
-- **Steps:** generated/linted with the final checks
+- **Tier 4 script:** `Scripts/playtests/us110_world_labels_combat.py` (CombatTestMap) and `Scripts/playtests/us110_world_labels_pickups.py` (DevTestMap)
+- **Steps:**
+
+<!-- Scripts/playtests/us110_world_labels_combat.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `hud_ready` | wait_until player.pawn_class!=null -> MordecaiCombatHUDWidget visible and TestDummy/TestAttacker present on CombatTestMap | AC-110.1, AC-110.3 |
+| 2 | `walk_to_dummy` | walk_to(440.0, 600.0) -> within 30 cm of TestDummy | AC-110.1 |
+| 3 | `kbm_hit_pop_and_tag` | aim +X (mouse right of center) and click LMB -> TestDummy health drops, player.damage_pops grows with actual health taken, UMordecaiEnemyIndicatorWidget is visible without internal actor name leak, and UMordecaiDamagePopWidget renders | AC-110.1, AC-110.3, AC-110.4 |
+| 4 | `gamepad_hit_pop` | aim +X (Gamepad_RightY=-1) and pull Gamepad_RightTriggerAxis -> additional damage pop fires and TestDummy health drops further | AC-110.3, AC-110.4 |
+| 5 | `walk_to_attacker` | walk_to(440.0, 0.0) -> walk_to(2000.0, 0.0) within 30 cm of TestAttacker | AC-110.4 |
+| 6 | `heal_pop` | wait for TestAttacker hit -> tap One (Restoration) -> healing pop recorded in player.damage_pops with is_healing==true | AC-110.4 |
+
+<!-- Scripts/playtests/us110_world_labels_pickups.py -->
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `pickup_nametags` | state actors -> every pickup has actors[].text_labels[] with component=='NameTag', visible==true, facing>=0.99, upright>=0.99, state in ('far','near','focused'), and actors[].widgets==[] | AC-110.5, AC-110.6 |
+| 2 | `unidentified_label` | TestPickup_MysteriousAmulet NameTag reads 'Unidentified Purple Amulet' | AC-110.5 |
+| 3 | `focus_health_potion` | walk_to(400.0, 0.0) -> pickups.focused is TestPickup_HealthPotion, NameTag state=='focused', and prompt agrees with NameTag text | AC-110.5 |
+| 4 | `gamepad_collect_potion` | tap Gamepad_DPad_Down -> tap Gamepad_FaceButton_Left (X) -> TestPickup_HealthPotion leaves pickups.world and inventory.count>=1 | AC-110.5, AC-110.6 |
+| 5 | `keyboard_collect_ore` | walk_to(300.0, 300.0) -> tap F -> TestPickup_IronOre leaves pickups.world and inventory.ledger_count>=1 | AC-110.5, AC-110.6 |
+
 - **Playable alone:** YES
 
 ## Definition of Done

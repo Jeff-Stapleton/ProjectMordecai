@@ -373,7 +373,7 @@ class TestUs079AgainstTheFake(PlaytestCase):
         check = self.by_name(rep)["pickup_labels"]
         self.assertEqual(check["status"], "FAIL")
         self.assertIn("6 of 6 pickup name label(s) are not readable", check["detail"])
-        self.assertIn("TestPickup_HealthPotion: its label 'Health Potion' (NameLabel) is hidden",
+        self.assertIn("TestPickup_HealthPotion: its label 'Health Potion' (NameTag) is hidden",
                       check["detail"])
         self.assertEqual(self.statuses(rep, "FAIL"), ["pickup_labels"])
 
@@ -816,8 +816,8 @@ class TestUs079PickupLabel(unittest.TestCase):
 
     @staticmethod
     def actor(**label):
-        entry = {"component": "NameLabel", "text": "Iron Ore", "visible": True, "facing": 1.0,
-                 "upright": 1.0}
+        entry = {"component": "NameTag", "text": "Iron Ore", "visible": True, "facing": 1.0,
+                 "upright": 1.0, "state": "near"}
         entry.update(label)
         return {"label": "TestPickup_IronOre", "kind": "pickup", "text_labels": [entry]}
 
@@ -829,7 +829,7 @@ class TestUs079PickupLabel(unittest.TestCase):
     def test_a_square_upright_label_reading_the_display_name_is_readable(self):
         lbl, problem = us079.read_pickup_label(self.actor(), "Iron Ore")
         self.assertIsNone(problem)
-        self.assertEqual(lbl["component"], "NameLabel")
+        self.assertEqual(lbl["component"], "NameTag")
 
     def test_the_thresholds_are_inclusive(self):
         self.assertIsNone(self.problem(self.actor(facing=0.99, upright=0.99)))
@@ -864,7 +864,7 @@ class TestUs079PickupLabel(unittest.TestCase):
                                         "visible": False, "facing": 1.0, "upright": 1.0})
         lbl, problem = us079.read_pickup_label(actor, "Iron Ore")
         self.assertIsNone(problem)
-        self.assertEqual(lbl["component"], "NameLabel")
+        self.assertEqual(lbl["component"], "NameTag")
 
 
 if __name__ == "__main__":

@@ -355,9 +355,9 @@ bool FMordecai_Recovery_EnemyIndicator_ReplacesLegacyHealthBar::RunTest(const FS
 	if (TestNotNull("indicator builds a dedicated health-bar size box", HealthBarSize))
 	{
 		TestTrue("health-bar width override is set", HealthBarSize->IsWidthOverride());
-		TestEqual("health-bar width matches the retired 150px bar", HealthBarSize->GetWidthOverride(), 150.f);
+		TestEqual("health-bar width matches the 150px Tin Tally gauge", HealthBarSize->GetWidthOverride(), 150.f);
 		TestTrue("health-bar height override is set", HealthBarSize->IsHeightOverride());
-		TestEqual("health-bar height remains 20px", HealthBarSize->GetHeightOverride(), 20.f);
+		TestEqual("health-bar height matches the 27px dual-edged Tin Tally gauge", HealthBarSize->GetHeightOverride(), 27.f);
 	}
 
 	UProgressBar* HealthBar = IndicatorWidget && IndicatorWidget->WidgetTree
@@ -365,8 +365,9 @@ bool FMordecai_Recovery_EnemyIndicator_ReplacesLegacyHealthBar::RunTest(const FS
 		: nullptr;
 	if (TestNotNull("indicator builds its health progress bar", HealthBar))
 	{
-		TestEqual("replacement uses the retired bar's exact red", HealthBar->GetFillColorAndOpacity(),
-			FLinearColor::Red);
+		const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+		TestEqual("replacement uses Tin Tally Diorama Foe token", HealthBar->GetFillColorAndOpacity(),
+			Diorama.Foe);
 	}
 
 	Env.TeardownWithController();

@@ -133,11 +133,20 @@ def _run():
         # (child properties are protected, so we use GetBoundChildCount instead)
         try:
             child_count = hud_widget.get_bound_child_count()
-            check(f"All HUD child widgets present ({child_count}/19)",
-                  child_count == 19,
-                  f"{child_count}/19 -- expected final-map children, IndicatorLayer and aim cursor")
+            check(f"All HUD child widgets present ({child_count}/20)",
+                  child_count == 20,
+                  f"{child_count}/20 -- expected final-map children, IndicatorLayer, DamagePopCanvas and aim cursor")
         except Exception as e:
             check("GetBoundChildCount accessible", False, str(e))
+
+        damage_pop_canvas = hud_widget.get_damage_pop_canvas()
+        check("DamagePopCanvas exists inside the combat HUD root", damage_pop_canvas is not None)
+        if damage_pop_canvas:
+            check("DamagePopCanvas never consumes clicks",
+                  damage_pop_canvas.get_visibility() == unreal.SlateVisibility.HIT_TEST_INVISIBLE)
+            pool_count = hud_widget.get_damage_pop_pool_count()
+            check(f"DamagePopCanvas preallocates 20 pooled widgets ({pool_count}/20)",
+                  pool_count == 20, f"Found {pool_count}")
 
         aim_cursor = named_widget(hud_widget, "AimCursorRoot")
         check("AimCursorRoot exists", aim_cursor is not None)

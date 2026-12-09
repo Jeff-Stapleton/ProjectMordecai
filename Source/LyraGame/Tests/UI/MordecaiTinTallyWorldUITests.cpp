@@ -12,6 +12,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
@@ -28,9 +30,13 @@
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/UI/MordecaiPickupLabelWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTinTallyGallerySubsystem.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
@@ -448,6 +454,282 @@ bool FMordecai_UI_WorldLabels_GallerySheetsRegistered::RunTest(const FString& Pa
 				UMordecaiTinTallyGallerySubsystem::IsValidSelection(Component, Theme, TEXT("sheet")));
 		}
 	}
+	return true;
+}
+
+// ===========================================================================
+// 5. Mordecai.UI.EnemyTag.TiersStatusOverflowAndBossExclusion (AC-110.1, AC-110.2)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_TiersStatusOverflowAndBossExclusion,
+	"Mordecai.UI.EnemyTag.TiersStatusOverflowAndBossExclusion",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_TiersStatusOverflowAndBossExclusion::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	ULyraIndicatorManagerComponent* Manager = NewObject<ULyraIndicatorManagerComponent>(
+		Env.PC, ULyraIndicatorManagerComponent::StaticClass(), TEXT("BossCheckManager"));
+	if (Manager)
+	{
+		Manager->RegisterComponent();
+	}
+
+	// Boss tier never registers a world EnemyTag (uses screen-top BossBar instead)
+	AMordecaiEnemyCharacter* Boss = Env.SpawnEnemy(FVector(500.f, 0.f, 0.f), { MakeStubProfile() });
+	Boss->EnemyTier = EMordecaiEnemyTier::Boss;
+	Boss->EnemyDisplayName = FText::FromString(TEXT("Cinder Sovereign"));
+	UMordecaiEnemyIndicatorComponent* BossComp = Boss->FindComponentByClass<UMordecaiEnemyIndicatorComponent>();
+	BossComp->NotifyDamageReceived();
+	TestFalse("Boss tier does not register a world EnemyTag", BossComp->IsIndicatorRegistered());
+
+	// Elite enemy with 5 statuses caps at 3 discs + "+2" overflow chip, shows Broken/Down state chips, and obeys Far LOD
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	const TArray<FGameplayTag> FiveStatuses = {
+		MordecaiGameplayTags::Status_Burning,
+		MordecaiGameplayTags::Status_Bleeding,
+		MordecaiGameplayTags::Status_Frostbitten,
+		MordecaiGameplayTags::Status_Poisoned,
+		MordecaiGameplayTags::Status_Shocked,
+	};
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Elite, FText::FromString(TEXT("Iron Frontliner")),
+		0.6f, 0.8f, 0.0f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		FiveStatuses, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	UTextBlock* NameText = Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("NameText"));
+	UTextBlock* StateText = Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("StateText"));
+	UHorizontalBox* StatusBox = Tag->WidgetTree->FindWidget<UHorizontalBox>(TEXT("StatusIconContainer"));
+	UProgressBar* PostureBar = Tag->WidgetTree->FindWidget<UProgressBar>(TEXT("PostureProgressBar"));
+	if (TestNotNull("NameText", NameText))
+	{
+		TestEqual("Elite displays EnemyDisplayName", NameText->GetText().ToString(), FString(TEXT("Iron Frontliner")));
+	}
+	if (TestNotNull("StateText", StateText))
+	{
+		TestTrue("Posture broken shows Broken multiplier readout",
+			StateText->GetText().ToString().Contains(TEXT("Broken")));
+	}
+	if (TestNotNull("StatusIconContainer", StatusBox))
+	{
+		// 3 visible status discs + 1 overflow chip ("+2") = 4 children
+		TestEqual("5 statuses cap to 3 discs + 1 overflow chip", StatusBox->GetChildrenCount(), 4);
+	}
+
+	// Knocked down shows Down multiplier readout
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Champion, FText::FromString(TEXT("Oathbreaker")),
+		0.4f, 0.4f, 0.0f, /*bBroken=*/false, /*bKnockedDown=*/true,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+	if (StateText)
+	{
+		TestTrue("Knocked down shows Down multiplier readout",
+			StateText->GetText().ToString().Contains(TEXT("Down")));
+	}
+
+	// Far LOD collapses posture lane and status container
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Elite, FText::FromString(TEXT("Iron Frontliner")),
+		0.7f, 0.7f, 0.5f, false, false,
+		FiveStatuses, /*bFar=*/true, EMordecaiUITheme::Diorama);
+	if (StatusBox)
+	{
+		TestEqual("Far LOD collapses status container", StatusBox->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+	if (PostureBar)
+	{
+		TestEqual("Far LOD collapses posture bar", PostureBar->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 6. Mordecai.UI.DamageNumber.PhysicalNoGlyphAndSpecialTypes (AC-110.3, AC-110.4, D15)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_PhysicalNoGlyphAndSpecialTypes,
+	"Mordecai.UI.DamageNumber.PhysicalNoGlyphAndSpecialTypes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_PhysicalNoGlyphAndSpecialTypes::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	// D15: Physical and its subtypes (and untagged) have NO type glyph; all 8 elemental/magic types have glyphs
+	TestFalse("Physical has no type glyph (D15)", UMordecaiDamagePopWidget::ShouldShowTypeGlyph(MordecaiGameplayTags::Damage_Physical));
+	TestFalse("Slash has no type glyph (D15)", UMordecaiDamagePopWidget::ShouldShowTypeGlyph(MordecaiGameplayTags::Damage_Physical_Slash));
+	TestFalse("Pierce has no type glyph (D15)", UMordecaiDamagePopWidget::ShouldShowTypeGlyph(MordecaiGameplayTags::Damage_Physical_Pierce));
+	TestFalse("Blunt has no type glyph (D15)", UMordecaiDamagePopWidget::ShouldShowTypeGlyph(MordecaiGameplayTags::Damage_Physical_Blunt));
+	TestFalse("Untagged has no type glyph (D15)", UMordecaiDamagePopWidget::ShouldShowTypeGlyph(FGameplayTag()));
+
+	const TArray<FGameplayTag> TypedTags = {
+		MordecaiGameplayTags::Damage_Fire.GetTag(),
+		MordecaiGameplayTags::Damage_Frost.GetTag(),
+		MordecaiGameplayTags::Damage_Lightning.GetTag(),
+		MordecaiGameplayTags::Damage_Poison.GetTag(),
+		MordecaiGameplayTags::Damage_Corrosive.GetTag(),
+		MordecaiGameplayTags::Damage_Arcane.GetTag(),
+		MordecaiGameplayTags::Damage_Shadow.GetTag(),
+		MordecaiGameplayTags::Damage_Radiant.GetTag(),
+	};
+	for (const FGameplayTag& TypedTag : TypedTags)
+	{
+		TestTrue(*FString::Printf(TEXT("Typed damage %s has type glyph"), *TypedTag.ToString()),
+			UMordecaiDamagePopWidget::ShouldShowTypeGlyph(TypedTag));
+	}
+
+	// Formatting + special Shadow/Radiant halo + Crit burst + Blocked + Heal + Immune
+	UMordecaiDamagePopWidget* Pop = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+
+	FMordecaiDamagePopEntry PhysEntry;
+	PhysEntry.DamageAmount = 14;
+	PhysEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+	Pop->ApplyPopEntry(PhysEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Normal physical formats as integer", Pop->GetDigitsText()->GetText().ToString(), FString(TEXT("14")));
+	TestEqual("Physical collapses TypeGlyphImage", Pop->GetTypeGlyphImage()->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual("Physical collapses HaloText", Pop->GetHaloText()->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual("Non-crit collapses BurstContainer", Pop->GetBurstContainer()->GetVisibility(), ESlateVisibility::Collapsed);
+
+	FMordecaiDamagePopEntry CritEntry;
+	CritEntry.DamageAmount = 42;
+	CritEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	CritEntry.bIsCritical = true;
+	Pop->ApplyPopEntry(CritEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Crit formats with bang", Pop->GetDigitsText()->GetText().ToString(), FString(TEXT("42!")));
+	TestEqual("Crit shows BurstContainer", Pop->GetBurstContainer()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual("Fire shows TypeGlyphImage", Pop->GetTypeGlyphImage()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	FMordecaiDamagePopEntry ShadowEntry;
+	ShadowEntry.DamageAmount = 31;
+	ShadowEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Shadow;
+	Pop->ApplyPopEntry(ShadowEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Shadow enables HaloText keyline", Pop->GetHaloText()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	FMordecaiDamagePopEntry RadiantEntry;
+	RadiantEntry.DamageAmount = 35;
+	RadiantEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Radiant;
+	Pop->ApplyPopEntry(RadiantEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Radiant enables HaloText keyline", Pop->GetHaloText()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	FMordecaiDamagePopEntry HealEntry;
+	HealEntry.DamageAmount = 40;
+	HealEntry.bIsHealing = true;
+	Pop->ApplyPopEntry(HealEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Heal formats with + prefix", Pop->GetDigitsText()->GetText().ToString(), FString(TEXT("+40")));
+
+	FMordecaiDamagePopEntry ImmuneEntry;
+	ImmuneEntry.bImmune = true;
+	Pop->ApplyPopEntry(ImmuneEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("Immune formats as Immune", Pop->GetDigitsText()->GetText().ToString(), FString(TEXT("Immune")));
+
+	// Per-target cap of 5 recycles oldest for TargetA without evicting TargetB; drift alternates -1/+1
+	UMordecaiDamagePopComponent* PopComp = NewObject<UMordecaiDamagePopComponent>(Env.PC);
+	PopComp->RegisterComponent();
+	AActor* TargetA = Env.World->SpawnActor<AActor>(AActor::StaticClass(), FVector(200.f, 0.f, 0.f), FRotator::ZeroRotator);
+	AActor* TargetB = Env.World->SpawnActor<AActor>(AActor::StaticClass(), FVector(400.f, 0.f, 0.f), FRotator::ZeroRotator);
+
+	PopComp->RequestDamagePopEx(99, MordecaiGameplayTags::Damage_Fire, FVector::ZeroVector, false, false, 0, false, TargetB);
+	for (int32 i = 1; i <= 7; ++i)
+	{
+		PopComp->RequestDamagePopEx(i, MordecaiGameplayTags::Damage_Physical, FVector::ZeroVector, false, false, 0, false, TargetA);
+	}
+	int32 CountA = 0, CountB = 0;
+	float FirstDrift = 0.f, SecondDrift = 0.f;
+	for (const FMordecaiDamagePopEntry& E : PopComp->GetActivePops())
+	{
+		if (E.TargetActor.Get() == TargetA)
+		{
+			if (CountA == 0) FirstDrift = E.DriftDirection;
+			else if (CountA == 1) SecondDrift = E.DriftDirection;
+			++CountA;
+		}
+		else if (E.TargetActor.Get() == TargetB)
+		{
+			++CountB;
+		}
+	}
+	TestEqual("TargetA capped at MaxPopsPerTarget (5)", CountA, 5);
+	TestEqual("TargetB untouched by TargetA recycling", CountB, 1);
+	TestEqual("Consecutive hits on TargetA alternate drift direction", FirstDrift, -SecondDrift);
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 7. Mordecai.UI.PickupLabel.StatesRaritiesAndUnidentified (AC-110.5, AC-110.6)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_StatesRaritiesAndUnidentified,
+	"Mordecai.UI.PickupLabel.StatesRaritiesAndUnidentified",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_StatesRaritiesAndUnidentified::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiPickupLabelWidget* Tag = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+	Tag->ConfigureItem(FText::FromString(TEXT("Unidentified Purple Amulet")), EMordecaiItemRarity::Purple, /*bUnidentified=*/true);
+
+	TestEqual("Purple rarity tally count is 3", UMordecaiPickupLabelWidget::GetTallyCountForRarity(EMordecaiItemRarity::Purple), 3);
+	TestEqual("Gold rarity tally count is 5", UMordecaiPickupLabelWidget::GetTallyCountForRarity(EMordecaiItemRarity::Gold), 5);
+
+	// Near state: NameText + UnknownMark visible, InteractKey collapsed
+	Tag->SetLabelState(EMordecaiPickupLabelState::Near);
+	TestEqual("Near shows NameText", Tag->GetNameText()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual("Near shows UnknownMark for unidentified item", Tag->GetUnknownMark()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual("Near hides InteractKey", Tag->GetInteractKey()->GetVisibility(), ESlateVisibility::Collapsed);
+
+	// Focused state: InteractKey becomes visible
+	Tag->SetLabelState(EMordecaiPickupLabelState::Focused);
+	TestEqual("Focused shows InteractKey", Tag->GetInteractKey()->GetVisibility(), ESlateVisibility::HitTestInvisible);
+
+	// Far state: NameText, UnknownMark, and InteractKey collapse
+	Tag->SetLabelState(EMordecaiPickupLabelState::Far);
+	TestEqual("Far collapses NameText", Tag->GetNameText()->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual("Far collapses UnknownMark", Tag->GetUnknownMark()->GetVisibility(), ESlateVisibility::Collapsed);
+	TestEqual("Far collapses InteractKey", Tag->GetInteractKey()->GetVisibility(), ESlateVisibility::Collapsed);
+
+	// Interaction focus drives AMordecaiItemPickup::SetLabelFocused automatically
+	AMordecaiItemPickup* Pickup = Env.World->SpawnActor<AMordecaiItemPickup>(
+		AMordecaiItemPickup::StaticClass(), FVector(200.f, 0.f, 30.f), FRotator::ZeroRotator);
+	Pickup->ItemDefinition = MakePickupDef(TEXT("TestItem_Potion"), TEXT("Health Potion"), EMordecaiItemRarity::Common, false);
+	Pickup->DispatchBeginPlay();
+
+	AActor* Collector = Env.World->SpawnActor<AActor>(AActor::StaticClass(), FVector(210.f, 0.f, 30.f), FRotator::ZeroRotator);
+	UMordecaiPickupInteractionComponent* Interaction = NewObject<UMordecaiPickupInteractionComponent>(Collector);
+	Interaction->RegisterComponent();
+
+	Interaction->RegisterPickup(Pickup);
+	TestEqual("Interaction focus transitions PickupLabel to Focused", Pickup->GetLabelState(), EMordecaiPickupLabelState::Focused);
+
+	Interaction->UnregisterPickup(Pickup);
+	TestEqual("Clearing focus returns PickupLabel to Near", Pickup->GetLabelState(), EMordecaiPickupLabelState::Near);
+
+	Env.TeardownWithController();
 	return true;
 }
 
