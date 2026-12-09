@@ -29,7 +29,7 @@ import playtest_boot  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 
 DUMMY = "TestDummy"
-DUMMY_MELEE_SPOT = (360.0, 0.0)
+DUMMY_MELEE_SPOT = (460.0, 600.0)
 ENEMY_RADIUS = 3000.0
 
 
@@ -117,9 +117,17 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def _load_build_info():
+    path = playtest_boot.find_build_info(playtest_boot.DEFAULT_EXE)
+    if not path or not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
 def main(argv=None):
     args = parse_args(argv)
-    info = playtest_boot.load_build_info()
+    info = _load_build_info()
     commit_full = str((info or {}).get("commit") or "unknown")
     commit_short = commit_full[:8] if commit_full != "unknown" else "unknown"
 
