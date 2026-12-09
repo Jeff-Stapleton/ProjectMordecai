@@ -66,11 +66,11 @@ Native widgets/components use already-cooked foundation assets; no designer WBP 
 | 3 | `kbm_hit_pop_and_tag` | aim +X and click LMB -> TestDummy HP drops, player.damage_pops records matching amount, visible MordecaiDamagePopWidget text equals HP delta, and MordecaiEnemyIndicatorWidget appears without internal actor name leak | AC-110.1, AC-110.3, AC-110.4 |
 | 4 | `gamepad_hit_pop` | aim +X (Gamepad_RightY=-1) and pull Gamepad_RightTriggerAxis -> TestDummy HP drops further and visible MordecaiDamagePopWidget text equals HP delta | AC-110.3, AC-110.4 |
 | 5 | `typed_fireball_pop` | aim +X and tap Q (Fireball) -> TestDummy HP drops, Fire damage_type pop recorded, and visible MordecaiDamagePopWidget text equals HP delta | AC-110.4 |
-| 6 | `crit_pop_on_posture_break` | swing LMB until TestDummy posture breaks then hit while broken -> is_critical==true pop recorded and visible MordecaiDamagePopWidget renders '<delta>!' | AC-110.1, AC-110.4 |
-| 7 | `kill_dummy_unregisters_tag` | continue LMB swings until TestDummy dies -> TestDummy.is_dead==true and EnemyIndicator unregisters | AC-110.1 |
-| 8 | `walk_to_attacker` | walk_to(440.0, 0.0) -> walk_to(2000.0, 0.0) within 35 cm of TestAttacker | AC-110.1, AC-110.4 |
-| 9 | `blocked_hit_pop` | hold Gamepad_LeftTriggerAxis=1.0 facing TestAttacker -> mitigated blocked hit records is_blocked==true pop and visible MordecaiDamagePopWidget text equals actual player HP delta | AC-110.4 |
-| 10 | `heal_pop` | retreat to (1650.0, 0.0) and tap One (Restoration) -> is_healing==true pop recorded and visible MordecaiDamagePopWidget renders '+<amount>' | AC-110.4 |
+| 6 | `kill_dummy_unregisters_tag` | continue LMB swings until TestDummy dies -> TestDummy.is_dead==true and EnemyIndicator unregisters | AC-110.1 |
+| 7 | `walk_to_attacker` | walk_to(440.0, 0.0) -> walk_to(2000.0, 0.0) within 35 cm of TestAttacker | AC-110.1, AC-110.4 |
+| 8 | `blocked_hit_pop` | hold Gamepad_LeftTriggerAxis=1.0 facing TestAttacker -> mitigated blocked hit records is_blocked==true pop and visible MordecaiDamagePopWidget text equals actual player HP delta | AC-110.4 |
+| 9 | `heal_pop` | retreat to (1650.0, 0.0) and tap One (Restoration) -> is_healing==true pop recorded and visible MordecaiDamagePopWidget renders '+<amount>' | AC-110.4 |
+| 10 | `crit_pop_on_posture_break` | walk to TestAttacker, break its posture with two real LT+RT parries, then tap RT while posture-broken -> is_critical==true pop recorded and visible MordecaiDamagePopWidget renders '<delta>!' | AC-110.1, AC-110.4 |
 | 11 | `death_respawn_revives_enemy_tag` | stand beside TestAttacker until player dies and respawns -> return to TestDummy -> TestDummy alive at full health with EnemyIndicator restored | AC-110.1 |
 
 <!-- Scripts/playtests/us110_world_labels_pickups.py -->

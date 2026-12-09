@@ -58,7 +58,10 @@ AIM_Y = "Gamepad_RightY"
 FIREBALL_KEY = "Q"
 RESTORATION_KEY = "One"
 TAG_POSTURE_BROKEN = "Mordecai.State.PostureBroken"
+TAG_PARRIED = "Mordecai.State.Parried"
+TAG_PARRY_WHIFF = "Mordecai.State.ParryWhiff"
 TAG_BLOCKING = "Mordecai.State.Blocking"
+PARRY_DELAY_S = 0.35
 
 PLAN = (
     Step("hud_ready", "wait_until player.pawn_class!=null -> MordecaiCombatHUDWidget visible and "
@@ -76,10 +79,6 @@ PLAN = (
     Step("typed_fireball_pop", f"aim +X and tap {FIREBALL_KEY} (Fireball) -> TestDummy HP drops, "
          "Fire damage_type pop recorded, and visible MordecaiDamagePopWidget text equals HP delta",
          proves=("AC-110.4",)),
-    Step("crit_pop_on_posture_break", "swing LMB until TestDummy posture breaks then hit while "
-         "broken -> is_critical==true pop recorded and visible MordecaiDamagePopWidget renders "
-         "'<delta>!'",
-         proves=("AC-110.1", "AC-110.4")),
     Step("kill_dummy_unregisters_tag", "continue LMB swings until TestDummy dies -> "
          "TestDummy.is_dead==true and EnemyIndicator unregisters",
          proves=("AC-110.1",)),
@@ -93,6 +92,10 @@ PLAN = (
     Step("heal_pop", f"retreat to {ATTACKER_SAFE_SPOT} and tap {RESTORATION_KEY} (Restoration) -> "
          "is_healing==true pop recorded and visible MordecaiDamagePopWidget renders '+<amount>'",
          proves=("AC-110.4",)),
+    Step("crit_pop_on_posture_break", "walk to TestAttacker, break its posture with two real "
+         "LT+RT parries, then tap RT while posture-broken -> is_critical==true pop recorded and "
+         "visible MordecaiDamagePopWidget renders '<delta>!'",
+         proves=("AC-110.1", "AC-110.4")),
     Step("death_respawn_revives_enemy_tag", "stand beside TestAttacker until player dies and "
          "respawns -> return to TestDummy -> TestDummy alive at full health with EnemyIndicator "
          "restored",
@@ -323,54 +326,7 @@ class Run(kit.PlaytestRun):
         else:
             self.skip("typed_fireball_pop", "kbm_hit_pop_and_tag failed")
 
-        # --- 4. Posture-break critical hit ('<delta>!') ---
-        ok_crit = False
-        if ok_kbm:
-            kit.aim_world_positive_x(b)
-            crit_pop = None
-            crit_texts = []
-            crit_delta = 0
-            deadline = time.monotonic() + 18.0
-            while time.monotonic() < deadline:
-                st = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
-                d = _find_enemy(st.get("actors"), DUMMY)
-                if not d or d.get("is_dead") is True:
-                    break
-                before_hp = float((d.get("health") or {}).get("current", 0.0))
-                pre_pops = list((st.get("player") or {}).get("damage_pops") or [])
-                pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
-                b.click(640, 120, button="Left")
-                _, after_hp, new_pops, seen_texts = _poll_hit_with_pop(
-                    b, before_hp, pre_t, dummy_hp_of,
-                    expect_fn=lambda dlt, ps: (f"{dlt}!" if any(p.get("is_critical") for p in ps) else str(dlt)),
-                    timeout_s=0.95)
-                crits = [p for p in new_pops if p.get("is_critical") is True]
-                if crits:
-                    crit_pop = crits[0]
-                    crit_delta = int(round(before_hp - after_hp))
-                    crit_texts = seen_texts
-                    self.shot("crit_pop_on_posture_break")
-                    break
-                b.wait(0.15)
-
-            problems = []
-            if crit_pop is None:
-                problems.append("no is_critical==true pop observed on TestDummy posture break")
-            else:
-                want_crit = f"{int(round(float(crit_pop.get('amount', crit_delta))))}!"
-                want_delta = f"{crit_delta}!"
-                if want_crit not in crit_texts and want_delta not in crit_texts:
-                    problems.append(f"visible pop texts {crit_texts} missing crit {want_crit!r}")
-            ok_crit = not problems
-            self.check(
-                "crit_pop_on_posture_break",
-                "PASS" if ok_crit else "FAIL",
-                f"Crit hit: delta={crit_delta}, pop={crit_pop}, pop_texts={crit_texts}"
-                if ok_crit else "; ".join(problems))
-        else:
-            self.skip("crit_pop_on_posture_break", "kbm_hit_pop_and_tag failed")
-
-        # --- 5. Kill TestDummy -> EnemyIndicator unregisters ---
+        # --- 4. Kill TestDummy -> EnemyIndicator unregisters ---
         ok_kill = False
         if ok_kbm:
             kit.aim_world_positive_x(b)
@@ -502,6 +458,115 @@ class Run(kit.PlaytestRun):
                 if not problems else "; ".join(problems))
         else:
             self.skip("heal_pop", "walk_to_attacker failed")
+
+        # --- 8. Posture-break critical hit ('<delta>!') via two real LT+RT parries on TestAttacker ---
+        if ok_att and ok_kbm:
+            try:
+                b.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=SPOT_TOL, timeout_s=15.0)
+                b.axis({AIM_Y: -1.0}, hold_s=0.1)
+
+                def _attacker_of(state):
+                    return _find_enemy(state.get("actors"), ATTACKER)
+
+                def _attacker_hp_of(state):
+                    a = _attacker_of(state)
+                    return float((a.get("health") or {}).get("current", 0.0)) if a else 0.0
+
+                st0 = b.state(("actors",), radius=ENEMY_RADIUS)
+                att0 = _attacker_of(st0)
+                att_name = (att0 or {}).get("name") or ATTACKER
+
+                def _wait_att_ai(attacking, timeout_s):
+                    op = "==" if attacking else "!="
+                    expr = " || ".join(
+                        f"(actors[{i}].name=={kit.lit(att_name)} && actors[{i}].ai_state{op}\"Attack\" "
+                        f"&& actors[{i}].ai_state!=null)"
+                        for i in range(12)
+                    )
+                    return b.wait_until(expr, timeout_s=timeout_s, poll_s=0.0)
+
+                def _is_broken(state):
+                    a = _attacker_of(state)
+                    return TAG_POSTURE_BROKEN in ((a or {}).get("tags") or ())
+
+                broken_state = None
+                for _attempt in range(5):
+                    st_cur = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+                    if _is_broken(st_cur):
+                        broken_state = st_cur
+                        break
+                    # Wait for any parry whiff to clear
+                    w_end = time.monotonic() + 2.0
+                    while time.monotonic() < w_end:
+                        if TAG_PARRY_WHIFF not in ((b.state(("player",)).get("player") or {}).get("tags") or ()):
+                            break
+                        b.wait(0.05)
+                    _wait_att_ai(False, 4.0)
+                    b.axis({LT: 1.0})
+                    try:
+                        blk_end = time.monotonic() + 1.2
+                        while time.monotonic() < blk_end:
+                            if TAG_BLOCKING in ((b.state(("player",)).get("player") or {}).get("tags") or ()):
+                                break
+                            b.wait(0.03)
+                        _wait_att_ai(True, 6.0)
+                        b.wait(PARRY_DELAY_S)
+                        b.axis({RT: 1.0}, hold_s=0.1)
+                        p_end = time.monotonic() + 1.2
+                        while time.monotonic() < p_end:
+                            st_p = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+                            a_p = _attacker_of(st_p)
+                            tags_p = (a_p or {}).get("tags") or ()
+                            if TAG_POSTURE_BROKEN in tags_p:
+                                broken_state = st_p
+                                break
+                            if TAG_PARRIED in tags_p:
+                                break
+                            b.wait(0.03)
+                    finally:
+                        b.axis({LT: 0.0})
+                    if broken_state is not None:
+                        break
+
+                crit_pop = None
+                crit_texts = []
+                crit_delta = 0
+                if broken_state is not None:
+                    before_hp = _attacker_hp_of(broken_state)
+                    pre_pops = list((broken_state.get("player") or {}).get("damage_pops") or [])
+                    pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+                    b.axis({RT: 1.0}, hold_s=0.1)
+                    _, after_hp, new_pops, seen_texts = _poll_hit_with_pop(
+                        b, before_hp, pre_t, _attacker_hp_of,
+                        expect_fn=lambda dlt, ps: (f"{dlt}!" if any(p.get("is_critical") for p in ps) else str(dlt)),
+                        timeout_s=1.8)
+                    crits = [p for p in new_pops if p.get("is_critical") is True]
+                    if crits:
+                        crit_pop = crits[0]
+                    crit_delta = int(round(before_hp - after_hp))
+                    crit_texts = seen_texts
+                    self.shot("crit_pop_on_posture_break")
+
+                problems = []
+                if broken_state is None:
+                    problems.append("TestAttacker did not enter PostureBroken after real LT+RT parries")
+                elif crit_pop is None:
+                    problems.append(f"no is_critical==true pop observed on posture-broken TestAttacker (delta={crit_delta}, texts={crit_texts})")
+                else:
+                    want_crit = f"{int(round(float(crit_pop.get('amount', crit_delta))))}!"
+                    want_delta = f"{crit_delta}!"
+                    if want_crit not in crit_texts and want_delta not in crit_texts:
+                        problems.append(f"visible pop texts {crit_texts} missing crit {want_crit!r}")
+                ok_crit = not problems
+                self.check(
+                    "crit_pop_on_posture_break",
+                    "PASS" if ok_crit else "FAIL",
+                    f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, pop={crit_pop}, pop_texts={crit_texts}"
+                    if ok_crit else "; ".join(problems))
+            except Exception as exc:
+                self.check("crit_pop_on_posture_break", "FAIL", str(exc))
+        else:
+            self.skip("crit_pop_on_posture_break", "walk_to_attacker or kbm_hit_pop_and_tag failed")
 
         # --- 9. Death + Respawn revives TestDummy and restores its EnemyTag ---
         if ok_att and ok_kill:
