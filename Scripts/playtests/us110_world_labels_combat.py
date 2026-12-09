@@ -128,14 +128,51 @@ def _damage_pop_widgets(widgets):
     ]
 
 
-def _pop_widget_texts(widgets):
+def _pop_widget_snapshot(widgets):
+    """Snapshot visible MordecaiDamagePopWidget names -> tuple of rendered texts."""
+    snap = {}
+    for idx, w in enumerate(_damage_pop_widgets(widgets)):
+        name = str(w.get("name") or f"#{idx}")
+        texts = tuple(
+            str(t or "").strip()
+            for t in (w.get("texts") or ())
+            if str(t or "").strip()
+        )
+        snap[name] = texts
+    return snap
+
+
+def _new_pop_widget_texts(widgets, before_snap):
+    """Return texts from MordecaiDamagePopWidget entries newly appearing or updated since before_snap."""
+    before_snap = before_snap or {}
     out = []
-    for w in _damage_pop_widgets(widgets):
-        for t in (w.get("texts") or ()):
-            s = str(t or "").strip()
-            if s:
-                out.append(s)
+    for idx, w in enumerate(_damage_pop_widgets(widgets)):
+        name = str(w.get("name") or f"#{idx}")
+        texts = tuple(
+            str(t or "").strip()
+            for t in (w.get("texts") or ())
+            if str(t or "").strip()
+        )
+        if not texts:
+            continue
+        if name not in before_snap or before_snap[name] != texts:
+            out.extend(texts)
     return out
+
+
+def _indicator_actor_name(widget):
+    return str((widget or {}).get("actor") or "")
+
+
+def _indicator_matches_dummy(widget, dummy_name=None):
+    actor = _indicator_actor_name(widget)
+    if not actor:
+        return False
+    if ATTACKER.lower() in actor.lower():
+        return False
+    if dummy_name and actor == dummy_name:
+        return True
+    return DUMMY.lower() in actor.lower()
 
 
 def _player_hp(st):
@@ -146,20 +183,20 @@ def _player_hp(st):
             float(mx) if mx is not None else 100.0)
 
 
-def _poll_hit_with_pop(bridge, before_hp, before_max_t, target_fn, expect_fn=None,
-                       timeout_s=2.0, poll_s=0.06):
-    """Poll state until target HP drops, a matching new pop arrives, and a visible
-    MordecaiDamagePopWidget renders the expected delta text (or timeout)."""
+def _poll_hit_with_pop(bridge, before_hp, before_max_t, target_fn, before_pop_snap=None,
+                       expect_fn=None, timeout_s=2.0, poll_s=0.06):
+    """Poll state until target HP drops, a matching new pop arrives, and a NEWLY appearing
+    MordecaiDamagePopWidget (relative to before_pop_snap) renders the expected delta text."""
     deadline = time.monotonic() + timeout_s
     last_state = None
     new_pops = []
-    seen_pop_texts = set()
+    seen_new_pop_texts = set()
     after_hp = before_hp
     while time.monotonic() < deadline:
         st = bridge.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
         last_state = st
-        for txt in _pop_widget_texts(st.get("widgets")):
-            seen_pop_texts.add(txt)
+        for txt in _new_pop_widget_texts(st.get("widgets"), before_pop_snap):
+            seen_new_pop_texts.add(txt)
         pops = list((st.get("player") or {}).get("damage_pops") or [])
         new_pops = [p for p in pops if float(p.get("spawn_world_time", 0.0)) > before_max_t]
         cur_hp = target_fn(st)
@@ -168,10 +205,10 @@ def _poll_hit_with_pop(bridge, before_hp, before_max_t, target_fn, expect_fn=Non
         hp_delta = int(round(before_hp - after_hp))
         if hp_delta > 0 and new_pops:
             want_txt = expect_fn(hp_delta, new_pops) if expect_fn else str(hp_delta)
-            if want_txt and want_txt in seen_pop_texts:
+            if want_txt and want_txt in seen_new_pop_texts:
                 break
         bridge.wait(poll_s)
-    return last_state, after_hp, new_pops, sorted(seen_pop_texts)
+    return last_state, after_hp, new_pops, sorted(seen_new_pop_texts)
 
 
 class Run(kit.PlaytestRun):
@@ -211,23 +248,30 @@ class Run(kit.PlaytestRun):
             cur = (d or {}).get("health", {}).get("current")
             return float(cur) if cur is not None else None
 
-        # --- 1. KBM melee hit: EnemyTag + visible DamagePopWidget gated on HP delta ---
+        # --- 1. KBM melee hit: EnemyTag + NEW visible DamagePopWidget gated on HP delta ---
         ok_kbm = False
+        dummy_actor_name = None
         if ok_walk:
             before_state = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
+            before_dummy = _find_enemy(before_state.get("actors"), DUMMY)
+            dummy_actor_name = (before_dummy or {}).get("name")
             before_hp = dummy_hp_of(before_state) or 200.0
             before_pops = list((before_state.get("player") or {}).get("damage_pops") or [])
             before_max_t = max((float(p.get("spawn_world_time", 0.0)) for p in before_pops), default=-1.0)
+            before_pop_snap = _pop_widget_snapshot(before_state.get("widgets"))
 
             kit.aim_world_positive_x(b)
             b.click(640, 120, button="Left")
             after_state, after_hp, new_pops, seen_texts = _poll_hit_with_pop(
-                b, before_hp, before_max_t, dummy_hp_of, timeout_s=2.2)
+                b, before_hp, before_max_t, dummy_hp_of,
+                before_pop_snap=before_pop_snap, timeout_s=2.2)
             self.shot("kbm_hit_enemy_tag_and_pop")
 
             hp_delta = int(round(before_hp - after_hp))
             expected_txt = str(hp_delta)
             after_dummy = _find_enemy((after_state or {}).get("actors"), DUMMY)
+            if not dummy_actor_name and after_dummy:
+                dummy_actor_name = after_dummy.get("name")
             indicators = _enemy_indicator_widgets((after_state or {}).get("widgets"))
             leaked_names = [
                 t for w in indicators for t in (w.get("texts") or [])
@@ -241,9 +285,9 @@ class Run(kit.PlaytestRun):
             elif not any(int(round(float(p.get("amount", 0)))) == hp_delta for p in new_pops):
                 problems.append(f"damage_pops amounts {[p.get('amount') for p in new_pops]} != HP delta {hp_delta}")
             if not seen_texts:
-                problems.append("no visible MordecaiDamagePopWidget rendered after KBM hit")
+                problems.append("no newly appearing MordecaiDamagePopWidget rendered after KBM hit")
             elif expected_txt not in seen_texts:
-                problems.append(f"visible MordecaiDamagePopWidget texts {seen_texts} missing HP delta {expected_txt!r}")
+                problems.append(f"new MordecaiDamagePopWidget texts {seen_texts} missing HP delta {expected_txt!r}")
             if not indicators:
                 problems.append("no MordecaiEnemyIndicatorWidget visible in state.widgets after hit")
             if leaked_names:
@@ -255,7 +299,7 @@ class Run(kit.PlaytestRun):
             self.check(
                 "kbm_hit_pop_and_tag",
                 "PASS" if ok_kbm else "FAIL",
-                f"HP {before_hp:.0f}->{after_hp:.0f} (delta={hp_delta}), pop_texts={seen_texts}, "
+                f"HP {before_hp:.0f}->{after_hp:.0f} (delta={hp_delta}), new_pop_texts={seen_texts}, "
                 f"indicators={len(indicators)}, posture={(after_dummy or {}).get('posture')}"
                 if ok_kbm else "; ".join(problems))
         else:
@@ -265,15 +309,17 @@ class Run(kit.PlaytestRun):
         ok_pad = False
         if ok_kbm:
             b.wait(0.75)
-            pre = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+            pre = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
             pre_hp = dummy_hp_of(pre) or 200.0
             pre_pops = list((pre.get("player") or {}).get("damage_pops") or [])
             pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+            pre_pop_snap = _pop_widget_snapshot(pre.get("widgets"))
 
             b.axis({AIM_Y: -1.0}, hold_s=0.12)
             b.axis({RT: 1.0}, hold_s=0.15)
             _, post_hp, pad_pops, pad_texts = _poll_hit_with_pop(
-                b, pre_hp, pre_t, dummy_hp_of, timeout_s=2.2)
+                b, pre_hp, pre_t, dummy_hp_of,
+                before_pop_snap=pre_pop_snap, timeout_s=2.2)
             hp_delta = int(round(pre_hp - post_hp))
             expected_txt = str(hp_delta)
             problems = []
@@ -282,12 +328,12 @@ class Run(kit.PlaytestRun):
             if not pad_pops:
                 problems.append("no new damage_pops after Gamepad RT")
             if expected_txt not in pad_texts:
-                problems.append(f"visible pop texts {pad_texts} missing HP delta {expected_txt!r}")
+                problems.append(f"new pop texts {pad_texts} missing HP delta {expected_txt!r}")
             ok_pad = not problems
             self.check(
                 "gamepad_hit_pop",
                 "PASS" if ok_pad else "FAIL",
-                f"Gamepad RT: HP {pre_hp:.0f}->{post_hp:.0f} (delta={hp_delta}), pop_texts={pad_texts}"
+                f"Gamepad RT: HP {pre_hp:.0f}->{post_hp:.0f} (delta={hp_delta}), new_pop_texts={pad_texts}"
                 if ok_pad else "; ".join(problems))
         else:
             self.skip("gamepad_hit_pop", "kbm_hit_pop_and_tag failed")
@@ -296,37 +342,41 @@ class Run(kit.PlaytestRun):
         ok_fire = False
         if ok_kbm:
             b.wait(0.6)
-            pre = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+            pre = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
             pre_hp = dummy_hp_of(pre) or 200.0
             pre_pops = list((pre.get("player") or {}).get("damage_pops") or [])
             pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+            pre_pop_snap = _pop_widget_snapshot(pre.get("widgets"))
 
             kit.aim_world_positive_x(b)
             b.tap(FIREBALL_KEY, hold_s=0.1)
             _, post_hp, fire_pops, fire_texts = _poll_hit_with_pop(
-                b, pre_hp, pre_t, dummy_hp_of, timeout_s=3.0)
+                b, pre_hp, pre_t, dummy_hp_of,
+                before_pop_snap=pre_pop_snap, timeout_s=3.0)
             self.shot("typed_fireball_pop")
 
             hp_delta = int(round(pre_hp - post_hp))
             fire_typed = [p for p in fire_pops if "fire" in str(p.get("damage_type") or "").lower()]
-            fire_amt = int(round(float(fire_typed[0].get("amount", 0)))) if fire_typed else hp_delta
+            fire_amt = int(round(float(fire_typed[0].get("amount", 0)))) if fire_typed else -1
             problems = []
             if hp_delta <= 0:
                 problems.append(f"Fireball did not damage TestDummy ({pre_hp:.0f}->{post_hp:.0f})")
             if not fire_typed:
                 problems.append(f"no Fire-typed pop in {fire_pops}")
-            if str(fire_amt) not in fire_texts and str(hp_delta) not in fire_texts:
-                problems.append(f"visible pop texts {fire_texts} missing Fire delta {fire_amt!r}/{hp_delta!r}")
+            elif fire_amt != hp_delta:
+                problems.append(f"Fire pop amount {fire_amt} != actual HP delta {hp_delta}")
+            if str(hp_delta) not in fire_texts:
+                problems.append(f"new pop texts {fire_texts} missing exact Fire HP delta {str(hp_delta)!r}")
             ok_fire = not problems
             self.check(
                 "typed_fireball_pop",
                 "PASS" if ok_fire else "FAIL",
-                f"Fireball: HP {pre_hp:.0f}->{post_hp:.0f}, fire_pops={len(fire_typed)}, pop_texts={fire_texts}"
+                f"Fireball: HP {pre_hp:.0f}->{post_hp:.0f}, fire_pops={len(fire_typed)}, new_pop_texts={fire_texts}"
                 if ok_fire else "; ".join(problems))
         else:
             self.skip("typed_fireball_pop", "kbm_hit_pop_and_tag failed")
 
-        # --- 4. Kill TestDummy -> EnemyIndicator unregisters ---
+        # --- 4. Kill TestDummy -> EnemyIndicator unregisters (attributed via actor field) ---
         ok_kill = False
         if ok_kbm:
             kit.aim_world_positive_x(b)
@@ -335,6 +385,8 @@ class Run(kit.PlaytestRun):
             while time.monotonic() < deadline:
                 st = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
                 d = _find_enemy(st.get("actors"), DUMMY)
+                if d and d.get("name"):
+                    dummy_actor_name = d.get("name")
                 if d and d.get("is_dead") is True:
                     dummy_dead = True
                     break
@@ -344,22 +396,27 @@ class Run(kit.PlaytestRun):
             b.wait(0.3)
             st_dead = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
             ind_after = _enemy_indicator_widgets(st_dead.get("widgets"))
-            # Only TestDummy is within 1400 cm / in view; verify no TestDummy tag remains
             dummy_tags = [
                 w for w in ind_after
-                if any("dummy" in str(t).lower() for t in (w.get("texts") or ()))
+                if _indicator_matches_dummy(w, dummy_actor_name)
+            ]
+            unattributed_tags = [
+                w for w in ind_after
+                if not _indicator_actor_name(w)
             ]
             self.shot("dummy_killed_tag_unregistered")
             problems = []
             if not dummy_dead:
                 problems.append("TestDummy did not die within 20s")
             if dummy_tags:
-                problems.append(f"TestDummy EnemyIndicator still visible after death: {dummy_tags}")
+                problems.append(f"TestDummy EnemyIndicator still visible after death (actor={dummy_actor_name}): {dummy_tags}")
+            if unattributed_tags:
+                problems.append(f"EnemyIndicator missing actor attribution field: {unattributed_tags}")
             ok_kill = not problems
             self.check(
                 "kill_dummy_unregisters_tag",
                 "PASS" if ok_kill else "FAIL",
-                f"TestDummy dead=True, remaining_indicators={len(ind_after)}"
+                f"TestDummy ({dummy_actor_name}) dead=True, dummy_tags=0, remaining_indicators={len(ind_after)}"
                 if ok_kill else "; ".join(problems))
         else:
             self.skip("kill_dummy_unregisters_tag", "kbm_hit_pop_and_tag failed")
@@ -385,11 +442,13 @@ class Run(kit.PlaytestRun):
             pre_hp, _ = _player_hp(pre)
             pre_pops = list((pre.get("player") or {}).get("damage_pops") or [])
             pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+            pre_pop_snap = _pop_widget_snapshot(pre.get("widgets"))
 
             b.axis({LT: 1.0})
             try:
                 _, post_hp, blk_pops, blk_texts = _poll_hit_with_pop(
-                    b, pre_hp, pre_t, lambda s: _player_hp(s)[0], timeout_s=10.0)
+                    b, pre_hp, pre_t, lambda s: _player_hp(s)[0],
+                    before_pop_snap=pre_pop_snap, timeout_s=10.0)
                 self.shot("blocked_hit_pop")
             finally:
                 b.axis({LT: 0.0})
@@ -402,64 +461,77 @@ class Run(kit.PlaytestRun):
             if not blocked_entries:
                 problems.append(f"no is_blocked==true pop in {blk_pops}")
             if str(hp_delta) not in blk_texts:
-                problems.append(f"visible pop texts {blk_texts} missing blocked HP delta {str(hp_delta)!r}")
+                problems.append(f"new pop texts {blk_texts} missing blocked HP delta {str(hp_delta)!r}")
             ok_block = not problems
             self.check(
                 "blocked_hit_pop",
                 "PASS" if ok_block else "FAIL",
-                f"Blocked hit: player HP {pre_hp:.0f}->{post_hp:.0f} (delta={hp_delta}), pop_texts={blk_texts}"
+                f"Blocked hit: player HP {pre_hp:.0f}->{post_hp:.0f} (delta={hp_delta}), new_pop_texts={blk_texts}"
                 if ok_block else "; ".join(problems))
         else:
             self.skip("blocked_hit_pop", "walk_to_attacker failed")
 
-        # --- 8. Retreat & Restoration ('One') healing pop ---
+        # --- 8. Retreat & Restoration ('One') healing pop (require actual HP gain == pop amount) ---
         if ok_att:
             try:
                 b.walk_to(ATTACKER_SAFE_SPOT[0], ATTACKER_SAFE_SPOT[1], tol=45.0, timeout_s=12.0)
             except Exception:
                 pass
             pre_st = b.state(("player", "widgets"))
+            pre_hp, _ = _player_hp(pre_st)
             pre_pops = list((pre_st.get("player") or {}).get("damage_pops") or [])
             pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+            pre_pop_snap = _pop_widget_snapshot(pre_st.get("widgets"))
             b.tap(RESTORATION_KEY, hold_s=0.1)
 
             heal_pops = []
             heal_texts = set()
+            post_hp = pre_hp
             deadline = time.monotonic() + 6.0
             while time.monotonic() < deadline:
                 st = b.state(("player", "widgets"))
-                for txt in _pop_widget_texts(st.get("widgets")):
+                cur_hp, _ = _player_hp(st)
+                post_hp = cur_hp
+                for txt in _new_pop_widget_texts(st.get("widgets"), pre_pop_snap):
                     heal_texts.add(txt)
                 pops = list((st.get("player") or {}).get("damage_pops") or [])
                 heal_pops = [
                     p for p in pops
                     if p.get("is_healing") is True and float(p.get("spawn_world_time", 0.0)) > pre_t
                 ]
-                if heal_pops:
-                    want = f"+{int(round(float(heal_pops[0].get('amount', 0))))}"
-                    if want in heal_texts:
+                hp_gain = int(round(post_hp - pre_hp))
+                if heal_pops and hp_gain > 0:
+                    heal_amt = int(round(float(heal_pops[0].get("amount", 0))))
+                    want = f"+{heal_amt}"
+                    if hp_gain == heal_amt and want in heal_texts:
                         break
-                b.wait(0.08)
+                b.wait(0.06)
 
             self.shot("restoration_heal_pop")
             sorted_heal_texts = sorted(heal_texts)
+            hp_gain = int(round(post_hp - pre_hp))
             problems = []
             if not heal_pops:
                 problems.append("no is_healing==true pop recorded after tapping One (Restoration)")
             else:
-                want = f"+{int(round(float(heal_pops[0].get('amount', 0))))}"
+                heal_amt = int(round(float(heal_pops[0].get("amount", 0))))
+                want = f"+{heal_amt}"
+                if hp_gain <= 0:
+                    problems.append(f"player HP did not increase after Restoration ({pre_hp:.0f}->{post_hp:.0f})")
+                elif hp_gain != heal_amt:
+                    problems.append(f"player HP gain {hp_gain} ({pre_hp:.0f}->{post_hp:.0f}) != heal pop amount {heal_amt}")
                 if want not in heal_texts:
-                    problems.append(f"visible pop texts {sorted_heal_texts} missing heal {want!r}")
+                    problems.append(f"new pop texts {sorted_heal_texts} missing heal {want!r}")
             self.check(
                 "heal_pop",
                 "PASS" if not problems else "FAIL",
-                f"Restoration heal_pops={len(heal_pops)} (amount={heal_pops[0].get('amount')}), "
-                f"pop_texts={sorted_heal_texts}"
+                f"Restoration HP {pre_hp:.0f}->{post_hp:.0f} (+{hp_gain}), heal_pops={len(heal_pops)}, "
+                f"new_pop_texts={sorted_heal_texts}"
                 if not problems else "; ".join(problems))
         else:
             self.skip("heal_pop", "walk_to_attacker failed")
 
-        # --- 8. Posture-break critical hit ('<delta>!') via two real LT+RT parries on TestAttacker ---
+        # --- 9. Posture-break critical hit ('<delta>!') via real LT+RT parries on TestAttacker ---
         if ok_att and ok_kbm:
             try:
                 b.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=SPOT_TOL, timeout_s=15.0)
@@ -489,12 +561,25 @@ class Run(kit.PlaytestRun):
                     a = _attacker_of(state)
                     return TAG_POSTURE_BROKEN in ((a or {}).get("tags") or ())
 
+                def _is_parried(state):
+                    a = _attacker_of(state)
+                    return TAG_PARRIED in ((a or {}).get("tags") or ())
+
                 broken_state = None
+                observed_post_input_transition = False
                 for _attempt in range(5):
-                    st_cur = b.state(("player", "actors"), radius=ENEMY_RADIUS)
-                    if _is_broken(st_cur):
-                        broken_state = st_cur
-                        break
+                    # An attacker that is ALREADY broken before LT+RT does not count; wait for recovery first.
+                    st_pre = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+                    if _is_broken(st_pre):
+                        rec_end = time.monotonic() + 3.0
+                        while time.monotonic() < rec_end:
+                            st_pre = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+                            if not _is_broken(st_pre):
+                                break
+                            b.wait(0.05)
+                    if _is_broken(st_pre):
+                        continue
+
                     # Wait for any parry whiff to clear
                     w_end = time.monotonic() + 2.0
                     while time.monotonic() < w_end:
@@ -511,16 +596,23 @@ class Run(kit.PlaytestRun):
                             b.wait(0.03)
                         _wait_att_ai(True, 6.0)
                         b.wait(PARRY_DELAY_S)
+                        st_before_rt = b.state(("player", "actors"), radius=ENEMY_RADIUS)
+                        was_broken_before_rt = _is_broken(st_before_rt)
+                        was_parried_before_rt = _is_parried(st_before_rt)
                         b.axis({RT: 1.0}, hold_s=0.1)
                         p_end = time.monotonic() + 1.2
                         while time.monotonic() < p_end:
-                            st_p = b.state(("player", "actors"), radius=ENEMY_RADIUS)
-                            a_p = _attacker_of(st_p)
-                            tags_p = (a_p or {}).get("tags") or ()
-                            if TAG_POSTURE_BROKEN in tags_p:
+                            st_p = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
+                            now_broken = _is_broken(st_p)
+                            now_parried = _is_parried(st_p)
+                            if (not was_broken_before_rt and now_broken):
+                                observed_post_input_transition = True
                                 broken_state = st_p
                                 break
-                            if TAG_PARRIED in tags_p:
+                            if (not was_parried_before_rt and now_parried):
+                                observed_post_input_transition = True
+                                if now_broken:
+                                    broken_state = st_p
                                 break
                             b.wait(0.03)
                     finally:
@@ -531,14 +623,16 @@ class Run(kit.PlaytestRun):
                 crit_pop = None
                 crit_texts = []
                 crit_delta = 0
-                if broken_state is not None:
+                if broken_state is not None and observed_post_input_transition:
                     before_hp = _attacker_hp_of(broken_state)
                     pre_pops = list((broken_state.get("player") or {}).get("damage_pops") or [])
                     pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
+                    pre_pop_snap = _pop_widget_snapshot(broken_state.get("widgets"))
                     b.axis({RT: 1.0}, hold_s=0.1)
                     _, after_hp, new_pops, seen_texts = _poll_hit_with_pop(
                         b, before_hp, pre_t, _attacker_hp_of,
-                        expect_fn=lambda dlt, ps: (f"{dlt}!" if any(p.get("is_critical") for p in ps) else str(dlt)),
+                        before_pop_snap=pre_pop_snap,
+                        expect_fn=lambda dlt, ps: f"{dlt}!",
                         timeout_s=1.8)
                     crits = [p for p in new_pops if p.get("is_critical") is True]
                     if crits:
@@ -548,27 +642,28 @@ class Run(kit.PlaytestRun):
                     self.shot("crit_pop_on_posture_break")
 
                 problems = []
-                if broken_state is None:
-                    problems.append("TestAttacker did not enter PostureBroken after real LT+RT parries")
+                if broken_state is None or not observed_post_input_transition:
+                    problems.append("no post-LT+RT Parried/PostureBroken transition observed on TestAttacker")
+                elif crit_delta <= 0:
+                    problems.append(f"crit hit did not reduce TestAttacker HP (delta={crit_delta})")
                 elif crit_pop is None:
                     problems.append(f"no is_critical==true pop observed on posture-broken TestAttacker (delta={crit_delta}, texts={crit_texts})")
                 else:
-                    want_crit = f"{int(round(float(crit_pop.get('amount', crit_delta))))}!"
                     want_delta = f"{crit_delta}!"
-                    if want_crit not in crit_texts and want_delta not in crit_texts:
-                        problems.append(f"visible pop texts {crit_texts} missing crit {want_crit!r}")
+                    if want_delta not in crit_texts:
+                        problems.append(f"new pop texts {crit_texts} missing exact crit HP delta {want_delta!r}")
                 ok_crit = not problems
                 self.check(
                     "crit_pop_on_posture_break",
                     "PASS" if ok_crit else "FAIL",
-                    f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, pop={crit_pop}, pop_texts={crit_texts}"
+                    f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, pop={crit_pop}, new_pop_texts={crit_texts}"
                     if ok_crit else "; ".join(problems))
             except Exception as exc:
                 self.check("crit_pop_on_posture_break", "FAIL", str(exc))
         else:
             self.skip("crit_pop_on_posture_break", "walk_to_attacker or kbm_hit_pop_and_tag failed")
 
-        # --- 9. Death + Respawn revives TestDummy and restores its EnemyTag ---
+        # --- 10. Death + Respawn revives TestDummy and restores its EnemyTag (attributed, excluding TestAttacker) ---
         if ok_att and ok_kill:
             try:
                 b.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=SPOT_TOL, timeout_s=15.0)
@@ -600,7 +695,12 @@ class Run(kit.PlaytestRun):
                     b.wait(0.5)
                     st_rev = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
                     d_rev = _find_enemy(st_rev.get("actors"), DUMMY)
+                    rev_dummy_name = (d_rev or {}).get("name") or dummy_actor_name
                     ind_rev = _enemy_indicator_widgets(st_rev.get("widgets"))
+                    rev_dummy_tags = [
+                        w for w in ind_rev
+                        if _indicator_matches_dummy(w, rev_dummy_name)
+                    ]
                     cur = (d_rev or {}).get("health", {}).get("current")
                     mx = (d_rev or {}).get("health", {}).get("max")
                     self.shot("dummy_revived_tag_restored")
@@ -609,11 +709,16 @@ class Run(kit.PlaytestRun):
                         problems.append(f"TestDummy not alive after respawn ({d_rev})")
                     if cur is None or mx is None or float(cur) < float(mx) - 0.1:
                         problems.append(f"TestDummy HP not full after respawn ({cur}/{mx})")
-                    if not ind_rev:
-                        problems.append("no MordecaiEnemyIndicatorWidget visible for revived TestDummy")
+                    if not rev_dummy_tags:
+                        actors_seen = [_indicator_actor_name(w) for w in ind_rev]
+                        problems.append(
+                            f"no MordecaiEnemyIndicatorWidget attributed to revived TestDummy "
+                            f"({rev_dummy_name}); visible indicator actors={actors_seen}"
+                        )
                     revived_ok = not problems
                     revived_detail = (
-                        f"Respawned: TestDummy HP={cur}/{mx}, indicators={len(ind_rev)}"
+                        f"Respawned: TestDummy ({rev_dummy_name}) HP={cur}/{mx}, "
+                        f"dummy_tags={len(rev_dummy_tags)}/{len(ind_rev)}"
                         if revived_ok else "; ".join(problems)
                     )
                 else:

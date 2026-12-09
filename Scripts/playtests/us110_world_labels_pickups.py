@@ -102,6 +102,8 @@ class Run(kit.PlaytestRun):
                     f"facing={tl.get('facing')!r}, upright={tl.get('upright')!r}")
             if tl.get("state") not in ("far", "near", "focused"):
                 problems.append(f"{lbl}: unexpected state={tl.get('state')!r}")
+            if not str(tl.get("text") or "").strip():
+                problems.append(f"{lbl}: NameTag text is empty")
 
         self.shot("pickup_nametags_near")
         self.check(
@@ -137,7 +139,9 @@ class Run(kit.PlaytestRun):
                 errs.append(f"NameTag state={tag_state!r}, expected 'focused'")
             if not prompt.get("visible"):
                 errs.append("pickups.prompt not visible")
-            if tag_text not in prompt_text:
+            if not tag_text:
+                errs.append("focused NameTag text is empty")
+            elif tag_text not in prompt_text:
                 errs.append(f"prompt {prompt_text!r} does not contain tag text {tag_text!r}")
             ok_focus = not errs
             self.check(

@@ -76,6 +76,7 @@
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
@@ -1573,6 +1574,13 @@ namespace MordecaiAgentBridge::State
 		if (!OwnerName.IsEmpty())
 		{
 			Entry->SetStringField(TEXT("owner"), OwnerName);
+		}
+		if (const UMordecaiEnemyIndicatorWidget* EnemyIndicator = Cast<UMordecaiEnemyIndicatorWidget>(Widget))
+		{
+			if (const AActor* BoundEnemy = EnemyIndicator->GetBoundEnemyActor())
+			{
+				Entry->SetStringField(TEXT("actor"), BoundEnemy->GetName());
+			}
 		}
 		Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));
 		TArray<TSharedPtr<FJsonValue>> Texts;
