@@ -14,6 +14,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
@@ -21,6 +22,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
@@ -47,16 +49,25 @@
 
 #define LOCTEXT_NAMESPACE "MordecaiPauseMenu"
 
-namespace
+namespace MordecaiPauseMenuInternal
 {
 	constexpr float PauseTabBarHeight = 56.f;
+	constexpr float PauseSelectedTabTopInset = 0.f;
+	constexpr float PauseHoveredTabTopInset = 3.f;
 	constexpr float PauseInactiveTabTopInset = 6.f;
+	constexpr float PausePressedTabTopInset = 9.f;
 	constexpr float PauseFocusRingStrokeWidth = 3.f;
 	constexpr float PauseFocusRingKeylineWidth = 2.f;
 	constexpr float PauseFocusRingOutset = PauseFocusRingStrokeWidth + PauseFocusRingKeylineWidth;
 	constexpr float PauseFocusRingBottomClipExtend = 8.f;
+	constexpr float PauseMenuColumnHalfWidth = 500.f;
+	constexpr float PauseSpikeWidth = 380.f;
+	constexpr float PauseSpikeDefaultOffsetX = 540.f;
+	constexpr float PauseSpikeDefaultOffsetY = -398.f;
+	constexpr float PauseSpikeMinRightGutter = 396.f;
+	constexpr float PauseSpikeFullRightGutter = 460.f;
 
-	FSlateBrush MakeRoundedBrush(
+	FSlateBrush MakePauseRoundedBrush(
 		const FLinearColor& Fill,
 		const FVector4& Radii,
 		const FLinearColor& Outline = FLinearColor::Transparent,
@@ -72,25 +83,38 @@ namespace
 		return Brush;
 	}
 
-	FSlateBrush MakeSolidBoxBrush(
+	FSlateBrush MakePauseSolidBoxBrush(
 		const FLinearColor& Fill,
 		const FLinearColor& Outline = FLinearColor::Transparent,
 		float OutlineWidth = 0.f)
 	{
-		return MakeRoundedBrush(Fill, FVector4(0.f), Outline, OutlineWidth, false);
+		return MakePauseRoundedBrush(Fill, FVector4(0.f), Outline, OutlineWidth, false);
 	}
 
-	FLinearColor MakePrintColor(const FMordecaiUIThemeColors& Colors, EMordecaiUITheme Theme)
+	FLinearColor MakePausePrintColor(const FMordecaiUIThemeColors& Colors, EMordecaiUITheme Theme)
 	{
 		FLinearColor Result = Colors.Ink;
 		Result.A = Theme == EMordecaiUITheme::HighContrast ? 1.f : 0.55f;
 		return Result;
 	}
 
-	// Folder tab button style: white-tinted rounded top corners + ink outline so
-	// UButton::SetBackgroundColor(Enamel / PlateRaised) renders exact theme fills
-	// while keeping Button->GetBackgroundColor() inspectable by tests.
-	FButtonStyle MakeFolderTabStyle(
+	FLinearColor MixPauseSRGB(const FLinearColor& A, const FLinearColor& B, float WeightA)
+	{
+		const FColor SA = A.ToFColor(true);
+		const FColor SB = B.ToFColor(true);
+		const float WeightB = 1.f - WeightA;
+		const FColor Mixed(
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(SA.R * WeightA + SB.R * WeightB), 0, 255)),
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(SA.G * WeightA + SB.G * WeightB), 0, 255)),
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(SA.B * WeightA + SB.B * WeightB), 0, 255)),
+			static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(SA.A * WeightA + SB.A * WeightB), 0, 255)));
+		return FLinearColor::FromSRGBColor(Mixed);
+	}
+
+	// Folder tab button style: white-tinted rounded top corners + outline so
+	// UButton::SetBackgroundColor renders exact Tin Tally token fills while keeping
+	// Button->GetBackgroundColor() inspectable by tests.
+	FButtonStyle MakePauseFolderTabStyle(
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme,
 		bool bActive)
@@ -98,22 +122,73 @@ namespace
 		const float OutlineW = Theme == EMordecaiUITheme::HighContrast ? 4.f : 3.f;
 		const FVector4 TabRadii(10.f, 10.f, 0.f, 0.f);
 		FButtonStyle Style;
-		Style.Normal = MakeRoundedBrush(FLinearColor::White, TabRadii, Colors.Ink, OutlineW);
-		Style.Hovered = MakeRoundedBrush(
-			bActive ? FLinearColor::White : FLinearColor(1.12f, 1.12f, 1.12f, 1.f),
+		Style.Normal = MakePauseRoundedBrush(FLinearColor::White, TabRadii, Colors.Ink, OutlineW);
+		Style.Hovered = MakePauseRoundedBrush(
+			FLinearColor::White,
 			TabRadii,
-			bActive ? Colors.Focus : Colors.Rim,
+			bActive ? Colors.Ink : Colors.Rim,
 			OutlineW);
-		Style.Pressed = MakeRoundedBrush(
-			FLinearColor(0.92f, 0.92f, 0.92f, 1.f),
+		Style.Pressed = MakePauseRoundedBrush(
+			FLinearColor::White,
 			TabRadii,
 			Colors.Ink,
 			OutlineW);
 		Style.NormalPadding = FMargin(16.f, bActive ? 10.f : 8.f, 16.f, bActive ? 10.f : 8.f);
-		Style.PressedPadding = FMargin(16.f, 11.f, 16.f, 7.f);
+		Style.PressedPadding = FMargin(16.f, 9.f, 16.f, 7.f);
 		return Style;
 	}
+
+	UTextBlock* FindPauseFirstTextBlock(UWidget* Widget)
+	{
+		if (!Widget)
+		{
+			return nullptr;
+		}
+		if (UTextBlock* TextBlock = Cast<UTextBlock>(Widget))
+		{
+			return TextBlock;
+		}
+		if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			const int32 Count = Panel->GetChildrenCount();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				if (UTextBlock* Found = FindPauseFirstTextBlock(Panel->GetChildAt(Index)))
+				{
+					return Found;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	const TCHAR* ResolvePauseTabGlyphAssetPath(FName TabId)
+	{
+		if (TabId == TEXT("character"))
+		{
+			return TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_character.T_UI_Glyph_character");
+		}
+		if (TabId == TEXT("skills"))
+		{
+			return TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_skills.T_UI_Glyph_skills");
+		}
+		if (TabId == TEXT("feats"))
+		{
+			return TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_feats.T_UI_Glyph_feats");
+		}
+		if (TabId == TEXT("inventory"))
+		{
+			return TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_inventory.T_UI_Glyph_inventory");
+		}
+		if (TabId == TEXT("settings"))
+		{
+			return TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_settings.T_UI_Glyph_settings");
+		}
+		return nullptr;
+	}
 }
+
+using namespace MordecaiPauseMenuInternal;
 
 // ---------------------------------------------------------------------------
 // Constructor
@@ -219,6 +294,9 @@ void UMordecaiPauseMenuWidget::NativeOnActivated()
 	bPauseCloseArmed = false;
 	bBackCloseArmed = false;
 
+	// Pause opens from keyboard (Esc/I) or gamepad (Start): show focus ring until a mouse click dismisses it (:focus-visible).
+	bFocusVisible = true;
+
 	SyncTabChromeGeometry();
 
 	Super::NativeOnActivated();
@@ -230,6 +308,7 @@ void UMordecaiPauseMenuWidget::NativeOnDeactivated()
 	bPauseCloseArmed = false;
 	bBackCloseArmed = false;
 	FocusedTabId = NAME_None;
+	bFocusVisible = false;
 
 	// A closed menu does not listen to the pawn; the next activation rebinds (US-094)
 	UnbindTabContent(CurrentContentWidget);
@@ -250,39 +329,6 @@ void UMordecaiPauseMenuWidget::NativeTick(const FGeometry& MyGeometry, float InD
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	SyncTabChromeGeometry();
-}
-
-int32 UMordecaiPauseMenuWidget::NativePaint(
-	const FPaintArgs& Args,
-	const FGeometry& AllottedGeometry,
-	const FSlateRect& MyCullingRect,
-	FSlateWindowElementList& OutDrawElements,
-	int32 LayerId,
-	const FWidgetStyle& InWidgetStyle,
-	bool bParentEnabled) const
-{
-	int32 MaxLayerId = Super::NativePaint(
-		Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-
-	const bool bHadVisibleChrome =
-		(SelectedTabJoinBridge && SelectedTabJoinBridge->GetVisibility() != ESlateVisibility::Collapsed)
-		|| (TabFocusRing && TabFocusRing->GetVisibility() != ESlateVisibility::Collapsed);
-
-	if (SyncTabChromeGeometry() && !bHadVisibleChrome && TabChromeLayer)
-	{
-		if (TSharedPtr<SWidget> ChromeSlate = TabChromeLayer->GetCachedWidget())
-		{
-			const FGeometry& ChromeGeo = TabChromeLayer->GetCachedGeometry();
-			if (ChromeGeo.GetLocalSize().X > 1.f && ChromeGeo.GetLocalSize().Y > 1.f)
-			{
-				ChromeSlate->SlatePrepass(ChromeGeo.Scale);
-				MaxLayerId = ChromeSlate->Paint(
-					Args, ChromeGeo, MyCullingRect, OutDrawElements, MaxLayerId, InWidgetStyle, bParentEnabled);
-			}
-		}
-	}
-
-	return MaxLayerId;
 }
 
 UWidget* UMordecaiPauseMenuWidget::NativeGetDesiredFocusTarget() const
@@ -477,6 +523,11 @@ void UMordecaiPauseMenuWidget::HandleTabButtonClicked(FName TabId)
 	SetActiveTab(TabId);
 }
 
+void UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged()
+{
+	RefreshTabBarStyles();
+}
+
 void UMordecaiPauseMenuWidget::InitDefaultTabs()
 {
 	TabModel.InitDefaults(UMordecaiPauseMenuPlaceholderWidget::StaticClass());
@@ -490,6 +541,7 @@ void UMordecaiPauseMenuWidget::EnsureDefaultLayout()
 	}
 
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
+	RootCanvas = Root;
 	WidgetTree->RootWidget = Root;
 
 	// 1) Full-screen flat veil over the real HUD on UI.Layer.Game (AC-108.1, AC-108.6).
@@ -501,18 +553,18 @@ void UMordecaiPauseMenuWidget::EnsureDefaultLayout()
 		DimSlot->SetOffsets(FMargin(0.f));
 	}
 
-	// 2) Hanging nameplate strings: x 863-867 & 1053-1057, y 0-145 at 1920x1080 (AC-108.1).
+	// 2) Hanging nameplate strings: stretch from top viewport edge (y=0) down to 5 px inside TitlePlate
+	// (0.5*H - 395 -> y 0..145 at 1920x1080, 0..205 at 1920x1200, 0..325 at 1920x1440 / 4:3).
 	auto AddString = [&](FName Name, float OffsetX) -> UBorder*
 	{
 		UBorder* StringBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
 		StringBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
 		if (UCanvasPanelSlot* Slot = Root->AddChildToCanvas(StringBorder))
 		{
-			Slot->SetAnchors(FAnchors(0.5f, 0.f, 0.5f, 0.f));
+			Slot->SetAnchors(FAnchors(0.5f, 0.f, 0.5f, 0.5f));
 			Slot->SetAlignment(FVector2D(0.5f, 0.f));
 			Slot->SetAutoSize(false);
-			Slot->SetPosition(FVector2D(OffsetX, 0.f));
-			Slot->SetSize(FVector2D(4.f, 145.f));
+			Slot->SetOffsets(FMargin(OffsetX, 0.f, 4.f, 395.f));
 		}
 		return StringBorder;
 	};
@@ -978,7 +1030,7 @@ void UMordecaiPauseMenuWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordeca
 		BackgroundDim->SetBrushColor(Colors.Veil);
 	}
 
-	const FSlateBrush StringBrush = MakeSolidBoxBrush(Colors.Rim, Colors.Ink, 1.f);
+	const FSlateBrush StringBrush = MakePauseSolidBoxBrush(Colors.Rim, Colors.Ink, 1.f);
 	if (NameplateStringLeft)
 	{
 		NameplateStringLeft->SetBrush(StringBrush);
@@ -990,39 +1042,39 @@ void UMordecaiPauseMenuWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordeca
 
 	if (TitlePlatePrint)
 	{
-		TitlePlatePrint->SetBrush(MakeRoundedBrush(MakePrintColor(Colors, Theme), FVector4(13.f)));
+		TitlePlatePrint->SetBrush(MakePauseRoundedBrush(MakePausePrintColor(Colors, Theme), FVector4(13.f)));
 	}
 	if (TitlePlateOutline)
 	{
-		TitlePlateOutline->SetBrush(MakeRoundedBrush(Colors.Ink, FVector4(13.f)));
+		TitlePlateOutline->SetBrush(MakePauseRoundedBrush(Colors.Ink, FVector4(13.f)));
 	}
 	if (TitlePlateFoot)
 	{
-		TitlePlateFoot->SetBrush(MakeRoundedBrush(Colors.EnamelShade, FVector4(10.f)));
+		TitlePlateFoot->SetBrush(MakePauseRoundedBrush(Colors.EnamelShade, FVector4(10.f)));
 	}
 	if (TitlePlateFace)
 	{
-		TitlePlateFace->SetBrush(MakeRoundedBrush(Colors.Enamel, FVector4(10.f)));
+		TitlePlateFace->SetBrush(MakePauseRoundedBrush(Colors.Enamel, FVector4(10.f)));
 	}
 	for (UBorder* InkDot : GrommetInkBorders)
 	{
 		if (InkDot)
 		{
-			InkDot->SetBrush(MakeRoundedBrush(Colors.Ink, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
+			InkDot->SetBrush(MakePauseRoundedBrush(Colors.Ink, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
 		}
 	}
 	for (UBorder* RingDot : GrommetRingBorders)
 	{
 		if (RingDot)
 		{
-			RingDot->SetBrush(MakeRoundedBrush(Colors.EnamelShade, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
+			RingDot->SetBrush(MakePauseRoundedBrush(Colors.EnamelShade, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
 		}
 	}
 	for (UBorder* HoleDot : GrommetHoleBorders)
 	{
 		if (HoleDot)
 		{
-			HoleDot->SetBrush(MakeRoundedBrush(Colors.Well, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
+			HoleDot->SetBrush(MakePauseRoundedBrush(Colors.Well, FVector4::Zero(), FLinearColor::Transparent, 0.f, true));
 		}
 	}
 
@@ -1081,16 +1133,16 @@ void UMordecaiPauseMenuWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordeca
 	}
 	if (SpikeRod)
 	{
-		SpikeRod->SetBrush(MakeRoundedBrush(Colors.Lip, FVector4(3.f), Colors.Ink, 2.f));
+		SpikeRod->SetBrush(MakePauseRoundedBrush(Colors.Lip, FVector4(3.f), Colors.Ink, 2.f));
 	}
 	if (SpikeBase)
 	{
-		SpikeBase->SetBrush(MakeRoundedBrush(Colors.PlateRaised, FVector4(10.f), Colors.Ink, OutlineW, true));
+		SpikeBase->SetBrush(MakePauseRoundedBrush(Colors.PlateRaised, FVector4(10.f), Colors.Ink, OutlineW, true));
 	}
 
 	if (SelectedTabJoinBridge)
 	{
-		SelectedTabJoinBridge->SetBrush(MakeSolidBoxBrush(Colors.Enamel));
+		SelectedTabJoinBridge->SetBrush(MakePauseSolidBoxBrush(Colors.Enamel));
 	}
 
 	ApplyTabFocusRingStyle();
@@ -1101,7 +1153,7 @@ void UMordecaiPauseMenuWidget::ApplyTabFocusRingStyle()
 {
 	if (TabFocusRingKeyline)
 	{
-		TabFocusRingKeyline->SetBrush(MakeRoundedBrush(
+		TabFocusRingKeyline->SetBrush(MakePauseRoundedBrush(
 			FLinearColor::Transparent,
 			FVector4(15.f, 15.f, 0.f, 0.f),
 			CurrentThemeColors.Ink,
@@ -1109,7 +1161,7 @@ void UMordecaiPauseMenuWidget::ApplyTabFocusRingStyle()
 	}
 	if (TabFocusRingStroke)
 	{
-		TabFocusRingStroke->SetBrush(MakeRoundedBrush(
+		TabFocusRingStroke->SetBrush(MakePauseRoundedBrush(
 			FLinearColor::Transparent,
 			FVector4(13.f, 13.f, 0.f, 0.f),
 			CurrentThemeColors.Focus,
@@ -1117,9 +1169,17 @@ void UMordecaiPauseMenuWidget::ApplyTabFocusRingStyle()
 	}
 }
 
-void UMordecaiPauseMenuWidget::HandleTabButtonFocusReceived(FName TabId)
+void UMordecaiPauseMenuWidget::HandleTabButtonFocusReceived(FName TabId, EFocusCause FocusCause)
 {
 	FocusedTabId = TabId;
+	if (FocusCause == EFocusCause::Mouse)
+	{
+		bFocusVisible = false;
+	}
+	else if (FocusCause == EFocusCause::Navigation || FocusCause == EFocusCause::SetDirectly)
+	{
+		bFocusVisible = true;
+	}
 	SyncTabChromeGeometry();
 }
 
@@ -1129,6 +1189,13 @@ void UMordecaiPauseMenuWidget::HandleTabButtonFocusLost(FName TabId)
 	{
 		FocusedTabId = NAME_None;
 	}
+	SyncTabChromeGeometry();
+}
+
+void UMordecaiPauseMenuWidget::HandleTabButtonMouseDown(FName TabId)
+{
+	// Clicking a tab — even one that already had keyboard focus — dismisses :focus-visible.
+	bFocusVisible = false;
 	SyncTabChromeGeometry();
 }
 
@@ -1172,6 +1239,12 @@ UMordecaiTabButton* UMordecaiPauseMenuWidget::ResolveFocusedTabButton() const
 
 UMordecaiTabButton* UMordecaiPauseMenuWidget::ResolveFocusRingTargetButton() const
 {
+	// :focus-visible — hide ring after mouse focus/clicks unless gamepad mode is active.
+	if (!bFocusVisible && CurrentInputType != ECommonInputType::Gamepad)
+	{
+		return nullptr;
+	}
+
 	if (UMordecaiTabButton* LiveFocused = ResolveFocusedTabButton())
 	{
 		return LiveFocused;
@@ -1194,30 +1267,122 @@ UMordecaiTabButton* UMordecaiPauseMenuWidget::ResolveFocusRingTargetButton() con
 	return nullptr;
 }
 
-void UMordecaiPauseMenuWidget::MoveFocusToTab(FName TabId)
+int32 UMordecaiPauseMenuWidget::ResolveOwningSlateUserIndex() const
 {
-	UMordecaiTabButton* TargetButton = FindTabButton(TabId);
-	if (!TargetButton)
+	if (!FSlateApplication::IsInitialized())
 	{
-		return;
+		return 0;
 	}
-	if (FSlateApplication::IsInitialized())
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	if (!LocalPlayer)
 	{
-		if (TSharedPtr<SWidget> ButtonSlate = TargetButton->GetCachedWidget())
+		if (const APlayerController* PC = GetOwningPlayer())
 		{
-			if (FSlateApplication::Get().SetUserFocus(0, ButtonSlate, EFocusCause::Navigation))
-			{
-				FocusedTabId = TabId;
-				return;
-			}
+			LocalPlayer = PC->GetLocalPlayer();
 		}
 	}
-	FocusedTabId = TabId;
+	if (LocalPlayer)
+	{
+		if (const TOptional<int32> PlatformIdx = FSlateApplication::Get().GetUserIndexForPlatformUser(LocalPlayer->GetPlatformUserId()))
+		{
+			return PlatformIdx.GetValue();
+		}
+		const int32 ControllerIdx = FSlateApplication::Get().GetUserIndexForController(LocalPlayer->GetControllerId());
+		if (ControllerIdx != INDEX_NONE)
+		{
+			return ControllerIdx;
+		}
+	}
+	return 0;
 }
 
-bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry() const
+bool UMordecaiPauseMenuWidget::MoveFocusToTab(FName TabId)
 {
+	UMordecaiTabButton* TargetButton = FindTabButton(TabId);
+	if (!TargetButton || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	if (TSharedPtr<SWidget> ButtonSlate = TargetButton->GetCachedWidget())
+	{
+		const int32 UserIndex = ResolveOwningSlateUserIndex();
+		if (FSlateApplication::Get().SetUserFocus(UserIndex, ButtonSlate, EFocusCause::Navigation))
+		{
+			FocusedTabId = TabId;
+			bFocusVisible = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+UTexture2D* UMordecaiPauseMenuWidget::ResolveTabGlyphTexture(FName TabId)
+{
+	if (TObjectPtr<UTexture2D>* Cached = LoadedTabGlyphs.Find(TabId))
+	{
+		return Cached->Get();
+	}
+	const TCHAR* AssetPath = ResolvePauseTabGlyphAssetPath(TabId);
+	if (!AssetPath)
+	{
+		return nullptr;
+	}
+	UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, AssetPath);
+	if (Texture)
+	{
+		LoadedTabGlyphs.Add(TabId, Texture);
+	}
+	return Texture;
+}
+
+bool UMordecaiPauseMenuWidget::SyncResponsiveChromeGeometry()
+{
+	if (!SpikePanel || !RootCanvas)
+	{
+		return false;
+	}
+	const FVector2D RootSize = RootCanvas->GetCachedGeometry().GetLocalSize();
+	if (RootSize.X <= 1.f || RootSize.Y <= 1.f)
+	{
+		return false;
+	}
+
 	bool bChanged = false;
+	const float RightGutter = (RootSize.X * 0.5f) - PauseMenuColumnHalfWidth;
+	if (RightGutter < PauseSpikeMinRightGutter)
+	{
+		if (SpikePanel->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			SpikePanel->SetVisibility(ESlateVisibility::Collapsed);
+			bChanged = true;
+		}
+		return bChanged;
+	}
+
+	if (SpikePanel->GetVisibility() != ESlateVisibility::SelfHitTestInvisible)
+	{
+		SpikePanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		bChanged = true;
+	}
+
+	const float DesiredPosX = (RightGutter >= PauseSpikeFullRightGutter)
+		? PauseSpikeDefaultOffsetX
+		: (PauseMenuColumnHalfWidth + (RightGutter - PauseSpikeWidth) * 0.5f);
+	const FVector2D DesiredPos(DesiredPosX, PauseSpikeDefaultOffsetY);
+	if (UCanvasPanelSlot* SpikeSlot = Cast<UCanvasPanelSlot>(SpikePanel->Slot))
+	{
+		if (!SpikeSlot->GetPosition().Equals(DesiredPos, 0.25f))
+		{
+			SpikeSlot->SetPosition(DesiredPos);
+			bChanged = true;
+		}
+	}
+	return bChanged;
+}
+
+bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry()
+{
+	bool bChanged = SyncResponsiveChromeGeometry();
 
 	auto SetSlotGeometry = [&bChanged](UWidget* Widget, bool bVisible, const FVector2D& Pos, const FVector2D& Size)
 	{
@@ -1264,7 +1429,9 @@ bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry() const
 		return bChanged;
 	}
 
-	auto ComputeButtonLocalRect = [&ChromeGeo, &ChromeSize, this](
+	// Derive both join bridge and focus ring directly from measured button Slate geometry
+	// so hover lift (53 px), press sink (47 px), idle (50 px) and active (56 px) are tracked live.
+	auto ComputeButtonLocalRect = [&ChromeGeo](
 		const UMordecaiTabButton* Button,
 		FVector2D& OutTL,
 		FVector2D& OutSize) -> bool
@@ -1280,11 +1447,8 @@ bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry() const
 		}
 		const FVector2D RawTL = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(FVector2D::ZeroVector));
 		const FVector2D RawBR = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(BtnGeo.GetLocalSize()));
-		const bool bIsActive = Button->GetButtonId() == TabModel.ActiveTabId;
-		const float ExpectedTop = bIsActive ? 0.f : PauseInactiveTabTopInset;
-		const float ExpectedBottom = ChromeSize.Y;
-		OutTL = FVector2D(RawTL.X, ExpectedTop);
-		OutSize = FVector2D(FMath::Max(0.f, RawBR.X - RawTL.X), FMath::Max(0.f, ExpectedBottom - ExpectedTop));
+		OutTL = RawTL;
+		OutSize = FVector2D(FMath::Max(0.f, RawBR.X - RawTL.X), FMath::Max(0.f, RawBR.Y - RawTL.Y));
 		return OutSize.X > 1.f && OutSize.Y > 1.f;
 	};
 
@@ -1370,6 +1534,10 @@ void UMordecaiPauseMenuWidget::UnbindCommonInput()
 
 void UMordecaiPauseMenuWidget::HandleInputMethodChanged(ECommonInputType NewInputType)
 {
+	if (NewInputType == ECommonInputType::Gamepad)
+	{
+		bFocusVisible = true;
+	}
 	RefreshDevicePromptVisibility(NewInputType);
 }
 
@@ -1445,27 +1613,47 @@ void UMordecaiPauseMenuWidget::RebuildTabBar()
 		return;
 	}
 
+	FocusedTabId = NAME_None;
 	TabBar->ClearChildren();
 	for (const FMordecaiPauseMenuTabEntry& Tab : TabModel.Tabs)
 	{
 		UMordecaiTabButton* Button = WidgetTree->ConstructWidget<UMordecaiTabButton>(UMordecaiTabButton::StaticClass());
 		Button->InitButton(Tab.TabId);
 		Button->OnClickedWithId.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonClicked);
+		Button->OnHovered.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
+		Button->OnUnhovered.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
+		Button->OnPressed.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
+		Button->OnReleased.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
+
 		const FName CapturedTabId = Tab.TabId;
-		Button->OnReceivedFocus.BindWeakLambda(this, [this, CapturedTabId]()
+		Button->OnReceivedFocusWithCause.BindWeakLambda(this, [this, CapturedTabId](FName, EFocusCause Cause)
 		{
-			HandleTabButtonFocusReceived(CapturedTabId);
+			HandleTabButtonFocusReceived(CapturedTabId, Cause);
 		});
 		Button->OnLostFocus.BindWeakLambda(this, [this, CapturedTabId]()
 		{
 			HandleTabButtonFocusLost(CapturedTabId);
 		});
+		Button->OnMouseDownWithId.BindWeakLambda(this, [this, CapturedTabId](FName)
+		{
+			HandleTabButtonMouseDown(CapturedTabId);
+		});
+
+		const bool bInitialActive = Tab.TabId == TabModel.ActiveTabId;
+		const FLinearColor InitialContentColor = bInitialActive
+			? CurrentThemeColors.Ink
+			: CurrentThemeColors.TextMuted;
+		if (UTexture2D* GlyphTex = ResolveTabGlyphTexture(Tab.TabId))
+		{
+			Button->SetLeadingGlyph(GlyphTex, InitialContentColor, FVector2D(24.f, 24.f), 8.f);
+		}
 
 		// Keep label as direct TextBlock child so bridge FirstTextChild(Button) reads it.
+		// Width 76 + glyph 24 + gap 8 + horizontal padding 32 = 140 px minimum tab width.
 		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 		Label->SetText(Tab.DisplayName);
 		Label->SetJustification(ETextJustify::Center);
-		Label->SetMinDesiredWidth(108.f);
+		Label->SetMinDesiredWidth(76.f);
 		MordecaiUITypography::Apply(Label, TEXT("ui_title"));
 		if (UButtonSlot* LabelSlot = Cast<UButtonSlot>(Button->AddChild(Label)))
 		{
@@ -1498,21 +1686,47 @@ void UMordecaiPauseMenuWidget::RefreshTabBarStyles()
 		}
 		const FMordecaiPauseMenuTabEntry& Tab = TabModel.Tabs[Index];
 		const bool bActive = Tab.TabId == TabModel.ActiveTabId;
-		Button->SetStyle(MakeFolderTabStyle(CurrentThemeColors, CurrentTheme, bActive));
-		Button->SetBackgroundColor(bActive ? CurrentThemeColors.Enamel : CurrentThemeColors.PlateRaised);
+		const bool bPressed = !bActive && Button->IsPressed();
+		const bool bHovered = !bActive && !bPressed && Button->IsHovered();
 
-		if (UTextBlock* Label = Cast<UTextBlock>(Button->GetContent()))
+		Button->SetStyle(MakePauseFolderTabStyle(CurrentThemeColors, CurrentTheme, bActive));
+
+		FLinearColor TabFill = CurrentThemeColors.PlateRaised;
+		if (bActive)
+		{
+			TabFill = CurrentThemeColors.Enamel;
+		}
+		else if (bPressed)
+		{
+			TabFill = CurrentThemeColors.Plate;
+		}
+		else if (bHovered)
+		{
+			TabFill = MixPauseSRGB(CurrentThemeColors.PlateRaised, CurrentThemeColors.Lip, 0.82f);
+		}
+		Button->SetBackgroundColor(TabFill);
+
+		const FLinearColor ContentColor = bActive
+			? CurrentThemeColors.Ink
+			: ((bHovered || bPressed) ? CurrentThemeColors.Text : CurrentThemeColors.TextMuted);
+		Button->SetLeadingGlyphTint(ContentColor);
+
+		if (UTextBlock* Label = FindPauseFirstTextBlock(Button->GetContent()))
 		{
 			Label->SetText(Tab.DisplayName);
-			Label->SetColorAndOpacity(FSlateColor(bActive ? CurrentThemeColors.Ink : CurrentThemeColors.TextMuted));
+			Label->SetColorAndOpacity(FSlateColor(ContentColor));
 		}
 
 		if (UHorizontalBoxSlot* ButtonSlot = Cast<UHorizontalBoxSlot>(Button->Slot))
 		{
-			// 6 px total gap between folder tabs; selected tab sits at full 56 px height,
-			// inactive tabs tuck down 6 px to 50 px height flush on the plate edge.
+			// Selected 56 px (top 0), hover lift 53 px (top 3), idle 50 px (top 6), press sink 47 px (top 9).
+			const float TopInset = bActive
+				? PauseSelectedTabTopInset
+				: (bPressed
+					? PausePressedTabTopInset
+					: (bHovered ? PauseHoveredTabTopInset : PauseInactiveTabTopInset));
 			ButtonSlot->SetVerticalAlignment(VAlign_Fill);
-			ButtonSlot->SetPadding(FMargin(3.f, bActive ? 0.f : PauseInactiveTabTopInset, 3.f, 0.f));
+			ButtonSlot->SetPadding(FMargin(3.f, TopInset, 3.f, 0.f));
 		}
 	}
 
