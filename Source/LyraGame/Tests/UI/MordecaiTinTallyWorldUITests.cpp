@@ -17,6 +17,7 @@
 #include "Components/Overlay.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/TextRenderComponent.h"
@@ -1029,6 +1030,242 @@ bool FMordecai_UI_DamageNumber_ClampClearsAllEnemyTags::RunTest(const FString& P
 		FVector2D(200.f, 130.f), PopSize, Tags, 8.f);
 	TestEqual("Unrelated X pop stays untouched", Clear.Y, 130.0);
 
+	return true;
+}
+
+// ===========================================================================
+// 12. Mordecai.UI.PickupLabel.VisualConformanceChipOrderAndFont (Round 3 #5)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_VisualConformanceChipOrderAndFont,
+	"Mordecai.UI.PickupLabel.VisualConformanceChipOrderAndFont",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_VisualConformanceChipOrderAndFont::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiPickupLabelWidget* Label = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+	Label->ConfigureItem(FText::FromString(TEXT("Sunforged Blade")), EMordecaiItemRarity::Blue, false);
+	Label->SetLabelState(EMordecaiPickupLabelState::Focused);
+
+	// 1. Dark Ink rarity chip wrapping RaritySocket with real configured stroke brushes (not NoDrawType)
+	UBorder* RarityChip = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("RarityChipBorder")) : nullptr;
+	TestNotNull("Dark rarity chip border exists (RarityChipBorder)", RarityChip);
+	if (RarityChip)
+	{
+		const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+		TestTrue("RarityChipBorder uses Colors.Ink fill",
+			RarityChip->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.02f));
+	}
+
+	// 2. InteractKey sits on the LEFT of RarityChip / RaritySocket inside ContentRow (per PickupLabel card)
+	UHorizontalBox* ContentRow = Label->WidgetTree ? Label->WidgetTree->FindWidget<UHorizontalBox>(TEXT("ContentRow")) : nullptr;
+	if (TestNotNull("ContentRow exists", ContentRow)
+		&& TestNotNull("InteractKey exists", Label->GetInteractKey())
+		&& TestNotNull("RaritySocket exists", Label->GetRaritySocket()))
+	{
+		int32 KeyIndex = INDEX_NONE;
+		int32 RarityIndex = INDEX_NONE;
+		int32 NameIndex = INDEX_NONE;
+		for (int32 i = 0; i < ContentRow->GetChildrenCount(); ++i)
+		{
+			UWidget* Child = ContentRow->GetChildAt(i);
+			if (Child == Label->GetInteractKey() || (Cast<UPanelWidget>(Child) && Cast<UPanelWidget>(Child)->HasChild(Label->GetInteractKey())))
+			{
+				KeyIndex = i;
+			}
+			if (Child == Label->GetRaritySocket() || (RarityChip && Child == RarityChip))
+			{
+				RarityIndex = i;
+			}
+			if (Child == Label->GetNameText())
+			{
+				NameIndex = i;
+			}
+		}
+		TestTrue("InteractKey precedes RarityChip (F keycap on LEFT)", KeyIndex != INDEX_NONE && RarityIndex != INDEX_NONE && KeyIndex < RarityIndex);
+		TestTrue("RarityChip precedes NameText", RarityIndex != INDEX_NONE && NameIndex != INDEX_NONE && RarityIndex < NameIndex);
+	}
+
+	// 3. NameText keeps 15 pt font size in Near and Focused states (not shrunk to 12/14)
+	TestEqual("Focused NameText font size is 15 pt", Label->GetNameText()->GetFont().Size, 15.f);
+	Label->SetLabelState(EMordecaiPickupLabelState::Near);
+	TestEqual("Near NameText font size is 15 pt", Label->GetNameText()->GetFont().Size, 15.f);
+
+	// 4. Far state keeps dark RarityChipBorder visible (not blank cream rectangle)
+	Label->SetLabelState(EMordecaiPickupLabelState::Far);
+	if (RarityChip)
+	{
+		TestEqual("Far state keeps RarityChipBorder visible",
+			RarityChip->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 13. Mordecai.UI.EnemyTag.VisualConformancePillRibbonTrailAndBrackets (Round 3 #6)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_VisualConformancePillRibbonTrailAndBrackets,
+	"Mordecai.UI.EnemyTag.VisualConformancePillRibbonTrailAndBrackets",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_VisualConformancePillRibbonTrailAndBrackets::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Miniboss, FText::FromString(TEXT("Hollow Warden")),
+		0.58f, 0.72f, 0.60f, /*bBroken=*/false, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	// 1. NamePill uses RoundedBox with Rim outline (>=2px)
+	UBorder* NamePill = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("NamePill")) : nullptr;
+	if (TestNotNull("NamePill exists", NamePill))
+	{
+		TestEqual("NamePill draws as RoundedBox", NamePill->Background.DrawAs.GetValue(), ESlateBrushDrawType::RoundedBox);
+		TestTrue("NamePill has >=2px Rim outline", NamePill->Background.OutlineSettings.Width >= 2.f);
+	}
+
+	// 2. TierMarks sit INSIDE NamePill (not sibling outside)
+	UWidget* TierMarks = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("TierMarks")) : nullptr;
+	if (TestNotNull("TierMarks exists", TierMarks) && NamePill)
+	{
+		bool bInsideNamePill = false;
+		for (UPanelWidget* Parent = TierMarks->GetParent(); Parent != nullptr; Parent = Parent->GetParent())
+		{
+			if (Parent == NamePill)
+			{
+				bInsideNamePill = true;
+				break;
+			}
+		}
+		TestTrue("TierMarks is placed INSIDE NamePill", bInsideNamePill);
+	}
+
+	// 3. Miniboss ribbon ends visible on Miniboss, collapsed on Basic
+	UWidget* RibbonLeft = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("MinibossRibbonLeft")) : nullptr;
+	UWidget* RibbonRight = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("MinibossRibbonRight")) : nullptr;
+	TestNotNull("MinibossRibbonLeft exists", RibbonLeft);
+	TestNotNull("MinibossRibbonRight exists", RibbonRight);
+	if (RibbonLeft && RibbonRight)
+	{
+		TestEqual("MinibossRibbonLeft visible for Miniboss", RibbonLeft->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestEqual("MinibossRibbonRight visible for Miniboss", RibbonRight->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	}
+
+	// 4. Preview state freezes DamageTrail across a 1.0s gallery settle tick
+	UProgressBar* TrailBar = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UProgressBar>(TEXT("HealthTrailBar")) : nullptr;
+	if (TestNotNull("HealthTrailBar exists", TrailBar))
+	{
+		Tag->Tick(FGeometry(), 1.0f);
+		TestTrue("Frozen preview DamageTrail stays at 0.72 after 1.0s tick",
+			TrailBar->GetPercent() >= 0.71f);
+	}
+
+	// 5. Positive test (SHOULD-FIX): CriticalBrackets appear on posture break; ribbon hides on Basic
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+	UWidget* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("CriticalBrackets")) : nullptr;
+	if (TestNotNull("CriticalBrackets exists", CriticalBrackets))
+	{
+		TestEqual("CriticalBrackets visible when PostureBroken",
+			CriticalBrackets->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	}
+	if (RibbonLeft && RibbonRight)
+	{
+		TestEqual("MinibossRibbonLeft collapsed for Basic", RibbonLeft->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual("MinibossRibbonRight collapsed for Basic", RibbonRight->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 14. Mordecai.UI.DamageNumber.FadeNoGreyShadowAndCapsuleHeight (Round 3 #7)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_FadeNoGreyShadowAndCapsuleHeight,
+	"Mordecai.UI.DamageNumber.FadeNoGreyShadowAndCapsuleHeight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_FadeNoGreyShadowAndCapsuleHeight::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiDamagePopWidget* Pop = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+
+	// 1. Capsule height is 30px normal, 26px blocked (SHOULD-FIX)
+	FMordecaiDamagePopEntry FireEntry;
+	FireEntry.DamageAmount = 25;
+	FireEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Fire;
+	Pop->ApplyPopEntry(FireEntry, EMordecaiUITheme::Diorama, Diorama);
+	USizeBox* StampSize = Pop->WidgetTree ? Pop->WidgetTree->FindWidget<USizeBox>(TEXT("StampSizeBox")) : nullptr;
+	if (TestNotNull("StampSizeBox exists", StampSize))
+	{
+		TestEqual("Normal stamp capsule height is 30px", StampSize->GetHeightOverride(), 30.f);
+	}
+
+	FMordecaiDamagePopEntry BlockedEntry;
+	BlockedEntry.DamageAmount = 8;
+	BlockedEntry.bBlocked = true;
+	Pop->ApplyPopEntry(BlockedEntry, EMordecaiUITheme::Diorama, Diorama);
+	if (StampSize)
+	{
+		TestEqual("Blocked stamp capsule height is 26px", StampSize->GetHeightOverride(), 26.f);
+	}
+
+	// 2. Oldest pop fading via HUD tick separates fill alpha and clears drop-shadow alpha (no muddy grey)
+	UMordecaiCombatHUDWidget* HUD = Env.MakeWidget<UMordecaiCombatHUDWidget>();
+	UMordecaiDamagePopComponent* PopComp = NewObject<UMordecaiDamagePopComponent>(Env.PC);
+	PopComp->RegisterComponentWithWorld(Env.World);
+	HUD->BindToDamagePopComponent(PopComp);
+	PopComp->RequestDamagePopEx(12, MordecaiGameplayTags::Damage_Physical_Slash, FVector(200.f, 200.f, 0.f), false);
+
+	// Advance world time to 1.38s (inside last 300ms fade of 1.5s lifespan -> alpha ~ 0.4)
+	Env.World->TimeSeconds += 1.38f;
+	HUD->Tick(FGeometry(), 0.016f);
+
+	UCanvasPanel* PopCanvas = HUD->GetDamagePopCanvas();
+	UMordecaiDamagePopWidget* ActivePop = (PopCanvas && PopCanvas->GetChildrenCount() > 0)
+		? Cast<UMordecaiDamagePopWidget>(PopCanvas->GetChildAt(0))
+		: nullptr;
+	if (TestNotNull("Active fading pop widget found", ActivePop))
+	{
+		TestTrue("Fading pop RenderOpacity < 0.9", ActivePop->GetRenderOpacity() < 0.9f);
+		TestTrue("Fading pop enables bSeparateFillAlpha to prevent ink outline bleeding through fill",
+			ActivePop->GetDigitsText()->GetFont().OutlineSettings.bSeparateFillAlpha);
+		TestEqual("Fading pop clears drop-shadow alpha so oldest pop fades cleanly without grey shadow",
+			ActivePop->GetDigitsText()->GetShadowColorAndOpacity().A, 0.f);
+	}
+
+	Env.TeardownWithController();
 	return true;
 }
 

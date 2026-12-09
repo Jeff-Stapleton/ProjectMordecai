@@ -169,6 +169,41 @@ class TestCaptureValidation(TempImageCase):
                 )
                 self.assertEqual(reasons, [])
 
+    def test_world_label_full_card_stitch_and_real_plate_probe(self):
+        # US-110 Round 3 (item 8): EnemyTag, DamageNumber, and PickupLabel compare full card height
+        # via stitch_rects and validate their real Plate band rather than a fake cutout at (950,710).
+        expected = {
+            "EnemyTag": (960, 1266, (12, 315)),
+            "DamageNumber": (960, 1586, (12, 12)),
+            "PickupLabel": (960, 1124, (12, 325)),
+        }
+        for comp, (exp_w, exp_h, (px, py)) in expected.items():
+            with self.subTest(component=comp):
+                self.assertIn(comp.lower(), gallery.LOCALIZED_REGIONS)
+                capture = self.image(f"{comp.lower()}-full.png", color=(230, 227, 218, 255))
+                plate = gallery._theme_token_rgb("plate", "diorama")
+                with Image.open(capture) as src:
+                    im = src.copy()
+                for dy in range(-5, 6):
+                    for dx in range(-5, 6):
+                        im.putpixel((px + dx, py + dy), plate + (255,))
+                im.save(capture)
+                metadata = self.metadata(theme="diorama")
+                metadata["component"] = comp
+                metadata["stitch_rects"] = gallery.WORLD_LABEL_STITCH_RECTS[comp]
+                metadata["crop_rect"] = metadata["stitch_rects"][0]
+                reasons = gallery.validate_capture(
+                    capture, metadata, self.build(), "diorama", expected_component=comp
+                )
+                self.assertEqual(reasons, [])
+                crop_path = os.path.join(self.tmp, f"{comp.lower()}-crop.png")
+                gallery._crop_capture(
+                    capture, crop_path, metadata["crop_rect"],
+                    stitch_rects=metadata["stitch_rects"],
+                )
+                with Image.open(crop_path) as stitched:
+                    self.assertEqual(stitched.size, (exp_w, exp_h))
+
     def test_rejects_missing_game_build_stamp(self):
         capture = self.image("capture.png")
         metadata = self.metadata()

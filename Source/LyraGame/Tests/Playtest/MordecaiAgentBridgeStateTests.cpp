@@ -48,6 +48,7 @@
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
@@ -55,6 +56,7 @@
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "UI/Frontend/LyraFrontendStateComponent.h"
+#include "UI/IndicatorSystem/IndicatorDescriptor.h"
 
 namespace MordecaiAgentBridgeStateTestHelpers
 {
@@ -1477,6 +1479,45 @@ bool FMordecai_Playtest_AgentBridge_State_KeycapWidgetOwnerName::RunTest(const F
 				MordecaiAgentBridge::State::GetWidgetOwnerName(CapC), FString(TEXT("SpellCooldownC")));
 			TestEqualSensitive("top-level HUD has no owning widget",
 				MordecaiAgentBridge::State::GetWidgetOwnerName(HUD), FString());
+		}
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_EnemyIndicatorReportsBoundActor,
+	"Mordecai.Playtest.AgentBridge.State.EnemyIndicatorReportsBoundActor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_EnemyIndicatorReportsBoundActor::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with local player", Env.Setup(/*bWithGameState*/ false)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	AMordecaiEnemyCharacter* Enemy = Env.World->SpawnActor<AMordecaiEnemyCharacter>(FVector(400.f, 0.f, 100.f), FRotator::ZeroRotator);
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeUserWidget<UMordecaiEnemyIndicatorWidget>();
+	UIndicatorDescriptor* Descriptor = NewObject<UIndicatorDescriptor>(Env.World);
+	if (TestNotNull("enemy spawned", Enemy) && TestNotNull("tag created", Tag) && TestNotNull("descriptor created", Descriptor))
+	{
+		Descriptor->SetDataObject(Enemy);
+		Tag->BindIndicator_Implementation(Descriptor);
+
+		const FMordecaiAgentBridgeViewportTransform EmptyTransform;
+		const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, EmptyTransform);
+		TestTrue("EnemyIndicator widget entry carries bound actor field",
+			Entry->HasTypedField<EJson::String>(TEXT("actor")));
+		FString ReportedActor;
+		if (Entry->TryGetStringField(TEXT("actor"), ReportedActor))
+		{
+			TestEqualSensitive("EnemyIndicator actor field matches bound enemy GetName()",
+				ReportedActor, Enemy->GetName());
 		}
 	}
 

@@ -25,6 +25,7 @@ class UMordecaiPauseMenuWidget;
 class UMordecaiPickupPromptWidget;
 class UMordecaiResourceLedger;
 class UTextRenderComponent;
+class UUserWidget;
 class UWidget;
 class UWidgetComponent;
 class UWorld;
@@ -153,6 +154,9 @@ namespace MordecaiAgentBridge::State
 
 	/** pause_menu.inventory_tab from the rendered inventory widget, or a JSON null. */
 	TSharedRef<FJsonValue> GatherInventoryTab(const UMordecaiInventoryWidget* Inventory, const FMordecaiAgentBridgeViewportTransform& Transform);
+
+	/** One widgets[] entry for a Mordecai UUserWidget (headless-testable). */
+	TSharedRef<FJsonObject> MakeWidgetEntry(const UUserWidget* Widget, const FMordecaiAgentBridgeViewportTransform& Transform);
 
 	/** One widgets[].buttons[] entry: {id, label, center, enabled}. */
 	TSharedRef<FJsonObject> MakeButtonEntry(const UButton* Button, const FMordecaiAgentBridgeViewportTransform& Transform);

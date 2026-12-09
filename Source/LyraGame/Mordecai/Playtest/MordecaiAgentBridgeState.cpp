@@ -745,206 +745,7 @@ namespace MordecaiAgentBridge::State
 					}
 				}
 
-				const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
-				Entry->SetStringField(TEXT("class"), Widget->GetClass()->GetName());
-				Entry->SetStringField(TEXT("name"), Widget->GetName());
-				const FString OwnerName = GetWidgetOwnerName(Widget);
-				if (!OwnerName.IsEmpty())
-				{
-					Entry->SetStringField(TEXT("owner"), OwnerName);
-				}
-				Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));
-				TArray<TSharedPtr<FJsonValue>> Texts;
-				TArray<TSharedPtr<FJsonValue>> Buttons;
-				if (Widget->WidgetTree)
-				{
-					Widget->WidgetTree->ForEachWidget([&](UWidget* Child)
-					{
-						if (const UTextBlock* Text = Cast<UTextBlock>(Child))
-						{
-							const FString String = Text->GetText().ToString();
-							if (!String.IsEmpty() && IsWidgetOnScreen(Text))
-							{
-								Texts.Add(StringValue(String));
-							}
-						}
-						else if (const UButton* Button = Cast<UButton>(Child))
-						{
-							if (IsWidgetOnScreen(Button))
-							{
-								Buttons.Add(MakeShared<FJsonValueObject>(MakeButtonEntry(Button, Transform)));
-							}
-						}
-						else if (const UMordecaiKeycapWidget* ChildCap = Cast<UMordecaiKeycapWidget>(Child))
-						{
-							if (IsWidgetOnScreen(ChildCap) && ChildCap->IsBoundForActiveDevice() && !ChildCap->HasStockGlyphBrush())
-							{
-								const FString CapLabel = ChildCap->GetDisplayText().ToString();
-								if (!CapLabel.IsEmpty())
-								{
-									Texts.Add(StringValue(CapLabel));
-								}
-							}
-						}
-					});
-				}
-				Entry->SetArrayField(TEXT("texts"), Texts);
-				Entry->SetArrayField(TEXT("buttons"), Buttons);
-				if (const UMordecaiKeycapWidget* KeycapWidget = Cast<UMordecaiKeycapWidget>(Widget))
-				{
-					auto DeviceFamilyName = [](EMordecaiKeycapDeviceFamily Family) -> FString
-					{
-						switch (Family)
-						{
-						case EMordecaiKeycapDeviceFamily::Xbox: return TEXT("xbox");
-						case EMordecaiKeycapDeviceFamily::PlayStation: return TEXT("playstation");
-						case EMordecaiKeycapDeviceFamily::KeyboardMouse:
-						default: return TEXT("kbm");
-						}
-					};
-					auto StateName = [](EMordecaiKeycapState KeyState) -> FString
-					{
-						switch (KeyState)
-						{
-						case EMordecaiKeycapState::Pressed: return TEXT("pressed");
-						case EMordecaiKeycapState::Disabled: return TEXT("disabled");
-						case EMordecaiKeycapState::Unbound: return TEXT("unbound");
-						case EMordecaiKeycapState::Normal:
-						default: return TEXT("normal");
-						}
-					};
-					auto ShapeName = [](EMordecaiKeycapShape Shape) -> FString
-					{
-						switch (Shape)
-						{
-						case EMordecaiKeycapShape::Round: return TEXT("round");
-						case EMordecaiKeycapShape::Pill: return TEXT("pill");
-						case EMordecaiKeycapShape::Mouse: return TEXT("mouse");
-						case EMordecaiKeycapShape::DPad: return TEXT("dpad");
-						case EMordecaiKeycapShape::Square:
-						default: return TEXT("square");
-						}
-					};
-					const TSharedRef<FJsonObject> KeycapJson = MakeShared<FJsonObject>();
-					KeycapJson->SetBoolField(TEXT("valid"), true);
-					KeycapJson->SetBoolField(TEXT("visible"), IsWidgetOnScreen(KeycapWidget));
-					KeycapJson->SetStringField(TEXT("device_family"), DeviceFamilyName(KeycapWidget->GetActiveDeviceFamily()));
-					KeycapJson->SetStringField(TEXT("key"), KeycapWidget->GetActiveKey().IsValid() ? KeycapWidget->GetActiveKey().GetFName().ToString() : FString());
-					KeycapJson->SetStringField(TEXT("state"), StateName(KeycapWidget->GetEffectiveState()));
-					KeycapJson->SetBoolField(TEXT("bound"), KeycapWidget->IsBoundForActiveDevice());
-					KeycapJson->SetStringField(TEXT("shape"), ShapeName(KeycapWidget->GetActiveShape()));
-					KeycapJson->SetStringField(TEXT("label"), KeycapWidget->GetDisplayText().ToString());
-					KeycapJson->SetStringField(TEXT("glyph_asset"), KeycapWidget->GetGlyphAssetPath());
-					KeycapJson->SetBoolField(TEXT("has_glyph"), KeycapWidget->HasStockGlyphBrush());
-					Entry->SetObjectField(TEXT("keycap"), KeycapJson);
-				}
-				if (const UMordecaiCharacterSheetWidget* CharacterSheet =
-					Cast<UMordecaiCharacterSheetWidget>(Widget))
-				{
-					const UWidget* Scroll =
-						CharacterSheet->WidgetTree->FindWidget(TEXT("CharacterScrollBox"));
-					auto IsFullyVisibleWithin = [](const UWidget* Child, const UWidget* Clip)
-					{
-						if (!IsWidgetOnScreen(Child) || !IsWidgetOnScreen(Clip))
-						{
-							return false;
-						}
-						const FGeometry& ChildGeometry = Child->GetCachedGeometry();
-						const FGeometry& ClipGeometry = Clip->GetCachedGeometry();
-						const FVector2D ChildPosition(ChildGeometry.GetAbsolutePosition());
-						const FVector2D ChildSize(ChildGeometry.GetAbsoluteSize());
-						const FVector2D ClipPosition(ClipGeometry.GetAbsolutePosition());
-						const FVector2D ClipSize(ClipGeometry.GetAbsoluteSize());
-						if (ChildSize.X <= 0.f || ChildSize.Y <= 0.f
-							|| ClipSize.X <= 0.f || ClipSize.Y <= 0.f)
-						{
-							return false;
-						}
-						const FSlateRect ChildRect =
-							FSlateRect::FromPointAndExtent(ChildPosition, ChildSize);
-						const FSlateRect ClipRect =
-							FSlateRect::FromPointAndExtent(ClipPosition, ClipSize);
-						bool bOverlapping = false;
-						const FSlateRect Intersection =
-							ChildRect.IntersectionWith(ClipRect, bOverlapping);
-						return bOverlapping
-							&& Intersection.GetArea() + 1.f >= ChildRect.GetArea();
-					};
-					auto TextValue = [CharacterSheet](const FString& Name)
-					{
-						const UTextBlock* Text =
-							CharacterSheet->WidgetTree->FindWidget<UTextBlock>(FName(*Name));
-						return Text ? Text->GetText().ToString() : FString();
-					};
-					auto TextWidget = [CharacterSheet](const FString& Name)
-					{
-						return CharacterSheet->WidgetTree->FindWidget<UTextBlock>(FName(*Name));
-					};
-
-					const TCHAR* AttributeIds[] = {
-						TEXT("strength"), TEXT("dexterity"), TEXT("endurance"),
-						TEXT("constitution"), TEXT("resistance"), TEXT("discipline"),
-						TEXT("intelligence"), TEXT("wisdom"), TEXT("charisma")
-					};
-					TArray<TSharedPtr<FJsonValue>> CharacterRows;
-					for (const TCHAR* AttributeId : AttributeIds)
-					{
-						const FString Id(AttributeId);
-						const FString CodeName = FString::Printf(TEXT("PrimaryLabel_%s"), AttributeId);
-						const FString DisplayName = FString::Printf(TEXT("PrimaryName_%s"), AttributeId);
-						const FString ValueName = FString::Printf(TEXT("PrimaryValue_%s"), AttributeId);
-						const FString ModifierName =
-							FString::Printf(TEXT("PrimaryEffectiveMod_%s"), AttributeId);
-						const UTextBlock* CodeWidget = TextWidget(CodeName);
-						const UTextBlock* NameWidget = TextWidget(DisplayName);
-						const UTextBlock* ValueWidget = TextWidget(ValueName);
-						const UTextBlock* ModifierWidget = TextWidget(ModifierName);
-						const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
-						Row->SetStringField(TEXT("id"), Id);
-						Row->SetStringField(TEXT("code"), TextValue(CodeName));
-						Row->SetStringField(TEXT("name"), TextValue(DisplayName));
-						Row->SetStringField(TEXT("value"), TextValue(ValueName));
-						Row->SetStringField(TEXT("modifier"), TextValue(ModifierName));
-						Row->SetBoolField(
-							TEXT("visible"),
-							IsFullyVisibleWithin(CodeWidget, Scroll)
-								&& IsFullyVisibleWithin(NameWidget, Scroll)
-								&& IsFullyVisibleWithin(ValueWidget, Scroll)
-								&& IsFullyVisibleWithin(ModifierWidget, Scroll));
-						CharacterRows.Add(MakeShared<FJsonValueObject>(Row));
-					}
-					Entry->SetArrayField(TEXT("character_rows"), CharacterRows);
-
-					struct FResourcePresentation
-					{
-						const TCHAR* Id;
-						const TCHAR* LabelName;
-						const TCHAR* ValueName;
-					};
-					const FResourcePresentation Resources[] = {
-						{ TEXT("health"), TEXT("ResourceLabel_health"), TEXT("ResourceValue_health") },
-						{ TEXT("stamina"), TEXT("ResourceLabel_stamina"), TEXT("ResourceValue_stamina") },
-						{ TEXT("spellpoints"), TEXT("ResourceLabel_spellpoints"), TEXT("ResourceValue_spellpoints") },
-						{ TEXT("posture"), TEXT("ResourceLabel_posture"), TEXT("ResourceValue_posture") }
-					};
-					TArray<TSharedPtr<FJsonValue>> ResourceRows;
-					for (const FResourcePresentation& Resource : Resources)
-					{
-						const UTextBlock* LabelWidget = TextWidget(Resource.LabelName);
-						const UTextBlock* ValueWidget = TextWidget(Resource.ValueName);
-						const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
-						Row->SetStringField(TEXT("id"), Resource.Id);
-						Row->SetStringField(TEXT("label"), TextValue(Resource.LabelName));
-						Row->SetStringField(TEXT("value"), TextValue(Resource.ValueName));
-						Row->SetBoolField(
-							TEXT("visible"),
-							IsFullyVisibleWithin(LabelWidget, Scroll)
-								&& IsFullyVisibleWithin(ValueWidget, Scroll));
-						ResourceRows.Add(MakeShared<FJsonValueObject>(Row));
-					}
-					Entry->SetArrayField(TEXT("resource_rows"), ResourceRows);
-				}
-				Widgets.Add(MakeShared<FJsonValueObject>(Entry));
+				Widgets.Add(MakeShared<FJsonValueObject>(MakeWidgetEntry(Widget, Transform)));
 			}
 			return MakeShared<FJsonValueArray>(Widgets);
 		}
@@ -1756,5 +1557,214 @@ namespace MordecaiAgentBridge::State
 		return MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
 			MakeNumber(TopLeft.X, 1), MakeNumber(TopLeft.Y, 1),
 			MakeNumber(BottomRight.X - TopLeft.X, 1), MakeNumber(BottomRight.Y - TopLeft.Y, 1) });
+	}
+
+	TSharedRef<FJsonObject> MakeWidgetEntry(const UUserWidget* Widget, const FMordecaiAgentBridgeViewportTransform& Transform)
+	{
+		using namespace StatePrivate;
+		const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		if (!Widget)
+		{
+			return Entry;
+		}
+		Entry->SetStringField(TEXT("class"), Widget->GetClass()->GetName());
+		Entry->SetStringField(TEXT("name"), Widget->GetName());
+		const FString OwnerName = GetWidgetOwnerName(Widget);
+		if (!OwnerName.IsEmpty())
+		{
+			Entry->SetStringField(TEXT("owner"), OwnerName);
+		}
+		Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));
+		TArray<TSharedPtr<FJsonValue>> Texts;
+		TArray<TSharedPtr<FJsonValue>> Buttons;
+		if (Widget->WidgetTree)
+		{
+			Widget->WidgetTree->ForEachWidget([&](UWidget* Child)
+			{
+				if (const UTextBlock* Text = Cast<UTextBlock>(Child))
+				{
+					const FString String = Text->GetText().ToString();
+					if (!String.IsEmpty() && IsWidgetOnScreen(Text))
+					{
+						Texts.Add(StringValue(String));
+					}
+				}
+				else if (const UButton* Button = Cast<UButton>(Child))
+				{
+					if (IsWidgetOnScreen(Button))
+					{
+						Buttons.Add(MakeShared<FJsonValueObject>(MakeButtonEntry(Button, Transform)));
+					}
+				}
+				else if (const UMordecaiKeycapWidget* ChildCap = Cast<UMordecaiKeycapWidget>(Child))
+				{
+					if (IsWidgetOnScreen(ChildCap) && ChildCap->IsBoundForActiveDevice() && !ChildCap->HasStockGlyphBrush())
+					{
+						const FString CapLabel = ChildCap->GetDisplayText().ToString();
+						if (!CapLabel.IsEmpty())
+						{
+							Texts.Add(StringValue(CapLabel));
+						}
+					}
+				}
+			});
+		}
+		Entry->SetArrayField(TEXT("texts"), Texts);
+		Entry->SetArrayField(TEXT("buttons"), Buttons);
+		if (const UMordecaiKeycapWidget* KeycapWidget = Cast<UMordecaiKeycapWidget>(Widget))
+		{
+			auto DeviceFamilyName = [](EMordecaiKeycapDeviceFamily Family) -> FString
+			{
+				switch (Family)
+				{
+				case EMordecaiKeycapDeviceFamily::Xbox: return TEXT("xbox");
+				case EMordecaiKeycapDeviceFamily::PlayStation: return TEXT("playstation");
+				case EMordecaiKeycapDeviceFamily::KeyboardMouse:
+				default: return TEXT("kbm");
+				}
+			};
+			auto StateName = [](EMordecaiKeycapState KeyState) -> FString
+			{
+				switch (KeyState)
+				{
+				case EMordecaiKeycapState::Pressed: return TEXT("pressed");
+				case EMordecaiKeycapState::Disabled: return TEXT("disabled");
+				case EMordecaiKeycapState::Unbound: return TEXT("unbound");
+				case EMordecaiKeycapState::Normal:
+				default: return TEXT("normal");
+				}
+			};
+			auto ShapeName = [](EMordecaiKeycapShape Shape) -> FString
+			{
+				switch (Shape)
+				{
+				case EMordecaiKeycapShape::Round: return TEXT("round");
+				case EMordecaiKeycapShape::Pill: return TEXT("pill");
+				case EMordecaiKeycapShape::Mouse: return TEXT("mouse");
+				case EMordecaiKeycapShape::DPad: return TEXT("dpad");
+				case EMordecaiKeycapShape::Square:
+				default: return TEXT("square");
+				}
+			};
+			const TSharedRef<FJsonObject> KeycapJson = MakeShared<FJsonObject>();
+			KeycapJson->SetBoolField(TEXT("valid"), true);
+			KeycapJson->SetBoolField(TEXT("visible"), IsWidgetOnScreen(KeycapWidget));
+			KeycapJson->SetStringField(TEXT("device_family"), DeviceFamilyName(KeycapWidget->GetActiveDeviceFamily()));
+			KeycapJson->SetStringField(TEXT("key"), KeycapWidget->GetActiveKey().IsValid() ? KeycapWidget->GetActiveKey().GetFName().ToString() : FString());
+			KeycapJson->SetStringField(TEXT("state"), StateName(KeycapWidget->GetEffectiveState()));
+			KeycapJson->SetBoolField(TEXT("bound"), KeycapWidget->IsBoundForActiveDevice());
+			KeycapJson->SetStringField(TEXT("shape"), ShapeName(KeycapWidget->GetActiveShape()));
+			KeycapJson->SetStringField(TEXT("label"), KeycapWidget->GetDisplayText().ToString());
+			KeycapJson->SetStringField(TEXT("glyph_asset"), KeycapWidget->GetGlyphAssetPath());
+			KeycapJson->SetBoolField(TEXT("has_glyph"), KeycapWidget->HasStockGlyphBrush());
+			Entry->SetObjectField(TEXT("keycap"), KeycapJson);
+		}
+		if (const UMordecaiCharacterSheetWidget* CharacterSheet =
+			Cast<UMordecaiCharacterSheetWidget>(Widget))
+		{
+			const UWidget* Scroll =
+				CharacterSheet->WidgetTree->FindWidget(TEXT("CharacterScrollBox"));
+			auto IsFullyVisibleWithin = [](const UWidget* Child, const UWidget* Clip)
+			{
+				if (!IsWidgetOnScreen(Child) || !IsWidgetOnScreen(Clip))
+				{
+					return false;
+				}
+				const FGeometry& ChildGeometry = Child->GetCachedGeometry();
+				const FGeometry& ClipGeometry = Clip->GetCachedGeometry();
+				const FVector2D ChildPosition(ChildGeometry.GetAbsolutePosition());
+				const FVector2D ChildSize(ChildGeometry.GetAbsoluteSize());
+				const FVector2D ClipPosition(ClipGeometry.GetAbsolutePosition());
+				const FVector2D ClipSize(ClipGeometry.GetAbsoluteSize());
+				if (ChildSize.X <= 0.f || ChildSize.Y <= 0.f
+					|| ClipSize.X <= 0.f || ClipSize.Y <= 0.f)
+				{
+					return false;
+				}
+				const FSlateRect ChildRect =
+					FSlateRect::FromPointAndExtent(ChildPosition, ChildSize);
+				const FSlateRect ClipRect =
+					FSlateRect::FromPointAndExtent(ClipPosition, ClipSize);
+				bool bOverlapping = false;
+				const FSlateRect Intersection =
+					ChildRect.IntersectionWith(ClipRect, bOverlapping);
+				return bOverlapping
+					&& Intersection.GetArea() + 1.f >= ChildRect.GetArea();
+			};
+			auto TextValue = [CharacterSheet](const FString& Name)
+			{
+				const UTextBlock* Text =
+					CharacterSheet->WidgetTree->FindWidget<UTextBlock>(FName(*Name));
+				return Text ? Text->GetText().ToString() : FString();
+			};
+			auto TextWidget = [CharacterSheet](const FString& Name)
+			{
+				return CharacterSheet->WidgetTree->FindWidget<UTextBlock>(FName(*Name));
+			};
+
+			const TCHAR* AttributeIds[] = {
+				TEXT("strength"), TEXT("dexterity"), TEXT("endurance"),
+				TEXT("constitution"), TEXT("resistance"), TEXT("discipline"),
+				TEXT("intelligence"), TEXT("wisdom"), TEXT("charisma")
+			};
+			TArray<TSharedPtr<FJsonValue>> CharacterRows;
+			for (const TCHAR* AttributeId : AttributeIds)
+			{
+				const FString Id(AttributeId);
+				const FString CodeName = FString::Printf(TEXT("PrimaryLabel_%s"), AttributeId);
+				const FString DisplayName = FString::Printf(TEXT("PrimaryName_%s"), AttributeId);
+				const FString ValueName = FString::Printf(TEXT("PrimaryValue_%s"), AttributeId);
+				const FString ModifierName =
+					FString::Printf(TEXT("PrimaryEffectiveMod_%s"), AttributeId);
+				const UTextBlock* CodeWidget = TextWidget(CodeName);
+				const UTextBlock* NameWidget = TextWidget(DisplayName);
+				const UTextBlock* ValueWidget = TextWidget(ValueName);
+				const UTextBlock* ModifierWidget = TextWidget(ModifierName);
+				const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
+				Row->SetStringField(TEXT("id"), Id);
+				Row->SetStringField(TEXT("code"), TextValue(CodeName));
+				Row->SetStringField(TEXT("name"), TextValue(DisplayName));
+				Row->SetStringField(TEXT("value"), TextValue(ValueName));
+				Row->SetStringField(TEXT("modifier"), TextValue(ModifierName));
+				Row->SetBoolField(
+					TEXT("visible"),
+					IsFullyVisibleWithin(CodeWidget, Scroll)
+						&& IsFullyVisibleWithin(NameWidget, Scroll)
+						&& IsFullyVisibleWithin(ValueWidget, Scroll)
+						&& IsFullyVisibleWithin(ModifierWidget, Scroll));
+				CharacterRows.Add(MakeShared<FJsonValueObject>(Row));
+			}
+			Entry->SetArrayField(TEXT("character_rows"), CharacterRows);
+
+			struct FResourcePresentation
+			{
+				const TCHAR* Id;
+				const TCHAR* LabelName;
+				const TCHAR* ValueName;
+			};
+			const FResourcePresentation Resources[] = {
+				{ TEXT("health"), TEXT("ResourceLabel_health"), TEXT("ResourceValue_health") },
+				{ TEXT("stamina"), TEXT("ResourceLabel_stamina"), TEXT("ResourceValue_stamina") },
+				{ TEXT("spellpoints"), TEXT("ResourceLabel_spellpoints"), TEXT("ResourceValue_spellpoints") },
+				{ TEXT("posture"), TEXT("ResourceLabel_posture"), TEXT("ResourceValue_posture") }
+			};
+			TArray<TSharedPtr<FJsonValue>> ResourceRows;
+			for (const FResourcePresentation& Resource : Resources)
+			{
+				const UTextBlock* LabelWidget = TextWidget(Resource.LabelName);
+				const UTextBlock* ValueWidget = TextWidget(Resource.ValueName);
+				const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
+				Row->SetStringField(TEXT("id"), Resource.Id);
+				Row->SetStringField(TEXT("label"), TextValue(Resource.LabelName));
+				Row->SetStringField(TEXT("value"), TextValue(Resource.ValueName));
+				Row->SetBoolField(
+					TEXT("visible"),
+					IsFullyVisibleWithin(LabelWidget, Scroll)
+						&& IsFullyVisibleWithin(ValueWidget, Scroll));
+				ResourceRows.Add(MakeShared<FJsonValueObject>(Row));
+			}
+			Entry->SetArrayField(TEXT("resource_rows"), ResourceRows);
+		}
+		return Entry;
 	}
 }
