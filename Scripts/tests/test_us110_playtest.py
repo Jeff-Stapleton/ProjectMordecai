@@ -40,8 +40,8 @@ class TestUs110Playtests(unittest.TestCase):
 
     def test_pickups_script_fails_when_nametag_absent(self):
         class MissingTagWorld(fake_bridge.FakeWorld):
-            def _actors(self, radius=None, all_actors=False):
-                actors = super()._actors(radius=radius, all_actors=all_actors)
+            def _actors(self, radius, include_all):
+                actors = super()._actors(radius, include_all)
                 for a in actors:
                     if a.get("kind") == "pickup":
                         a["text_labels"] = []
@@ -71,7 +71,7 @@ class TestUs110Playtests(unittest.TestCase):
         class NoPopWidgetCombatWorld(fake_bridge.FakeWorld):
             def __init__(self):
                 super().__init__(
-                    map_name="CombatTestMap",
+                    map="/MordecaiCore/Game/Maps/CombatTestMap",
                     enemies=[
                         {"label": "BP_MordecaiEnemy_TestDummy_C_0",
                          "class": "BP_MordecaiEnemy_TestDummy_C",
@@ -88,8 +88,8 @@ class TestUs110Playtests(unittest.TestCase):
                 self.damage_pops = []
                 self.tick_t = 1.0
 
-            def click(self, x, y, button="Left"):
-                res = super().click(x, y, button=button)
+            def mouse_down(self, conn_id, x, y, button):
+                res = super().mouse_down(conn_id, x, y, button)
                 if button == "Left":
                     dummy = self.enemies[0]
                     dummy["health"] = max(0.0, dummy["health"] - 16.0)
@@ -103,8 +103,10 @@ class TestUs110Playtests(unittest.TestCase):
                     })
                 return res
 
-            def state(self, sections=None, radius=None, all_actors=False):
-                st = super().state(sections=sections, radius=radius, all_actors=all_actors)
+            def state(self, sections=None, radius=1500.0, include_all_actors=False):
+                st = super().state(
+                    sections=sections, radius=radius,
+                    include_all_actors=include_all_actors)
                 if "player" in st and isinstance(st["player"], dict):
                     st["player"]["damage_pops"] = list(self.damage_pops)
                 if "widgets" in st and isinstance(st["widgets"], list):
