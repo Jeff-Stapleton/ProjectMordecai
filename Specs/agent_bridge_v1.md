@@ -504,10 +504,18 @@ These were found while mapping Phase 2. They are game bugs to file, and the brid
 - **Spells had no cooldown tag (FIXED by #35).**
 - **The three red bars** are the health bars of three invisible `BP_MordecaiEnemy_Frontliner` enemies. They have no mesh.
 
-## 10. Dialog metadata in `widgets[]` (US-109)
+## 10. Dialog and ItemCard metadata in `widgets[]` (US-109)
 
 Visible `UMordecaiConfirmationDialog` / `UMordecaiErrorDialog` widgets reported in `state.widgets[]` carry a `dialog` object alongside `texts` and `buttons`:
 - `is_error` (bool), `title` (string), `body` (string), `layer` (string or `null`, e.g. `"UI.Layer.Modal"`)
 - `safe_button_index` (int), `focused_index` (int or `null` when none has keyboard focus)
+- `plate_rect` (`[x, y, w, h]` or `null`): viewport rect of `DialogPlateOverlay`
+- `hint_bar_rect` (`[x, y, w, h]` or `null`): viewport rect of `DialogHintBar` when visible on screen (`null` on single-button dialogs)
 - `buttons[]`: `{index, label, primary, focused, center, rect}` for every `UMordecaiDialogButton` inside `EntryBox_Buttons` (no `id` or `enabled`)
 - `URichTextBlock` descendants also contribute plain text to `widgets[].texts` so dialog body copy is inspectable.
+
+Visible `UMordecaiItemCardWidget` widgets reported in `state.widgets[]` carry an `item_card` object alongside `texts`:
+- `card_rect` (`[x, y, w, h]` or `null`): viewport rect of the card container (`ItemCardTagOverlay`)
+- `last_text` (string or `null`): text of the bottom-most visible non-empty `UTextBlock` inside the card
+- `last_text_rect` (`[x, y, w, h]` or `null`): viewport rect of `last_text`
+- `all_texts_inside_card` (bool): `true` when every visible non-empty `UTextBlock` inside the card lies within `card_rect` (within 1.5 px tolerance).

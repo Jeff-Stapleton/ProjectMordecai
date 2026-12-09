@@ -220,10 +220,13 @@ FMordecaiItemCardData UMordecaiItemCardWidget::BuildCardDataFromInstance(
 	}
 
 	const bool bUnidentified = Def->UsesIdentification && !Instance.IsIdentified();
+	const bool bPartialOff = bUnidentified && !Def->ShowPartialInfoBeforeIdentify;
 	Data.Rarity = Def->Rarity;
 	Data.ItemType = Def->ItemType;
-	Data.DisplayName = UMordecaiItemLibrary::GetDisplayName(Instance);
-	Data.SubtypeLabel = !Def->Subtype.IsNone()
+	Data.DisplayName = bPartialOff
+		? LOCTEXT("UnknownItemName", "Unknown Item")
+		: UMordecaiItemLibrary::GetDisplayName(Instance);
+	Data.SubtypeLabel = (!bPartialOff && !Def->Subtype.IsNone())
 		? FText::FromName(Def->Subtype)
 		: GetItemTypeDisplayName(Def->ItemType);
 	Data.Quantity = Instance.Quantity;
@@ -231,7 +234,9 @@ FMordecaiItemCardData UMordecaiItemCardWidget::BuildCardDataFromInstance(
 	Data.bIsUnidentified = bUnidentified;
 	Data.bShowPartialInfoBeforeIdentify = Def->ShowPartialInfoBeforeIdentify;
 	Data.bIsEquipped = Instance.IsEquipped;
-	Data.Description = UMordecaiItemLibrary::GetDescription(Instance);
+	Data.Description = bPartialOff
+		? FText::GetEmpty()
+		: UMordecaiItemLibrary::GetDescription(Instance);
 
 	if (!bUnidentified)
 	{
@@ -572,6 +577,11 @@ void UMordecaiItemCardWidget::ApplyExplicitTheme(EMordecaiUITheme Theme, const F
 	ApplyTheme(Theme, Colors);
 }
 
+const UWidget* UMordecaiItemCardWidget::GetCardContainerWidget() const
+{
+	return CardTagOverlay ? static_cast<const UWidget*>(CardTagOverlay) : static_cast<const UWidget*>(this);
+}
+
 void UMordecaiItemCardWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
 {
 	CurrentTheme = Theme;
@@ -595,6 +605,11 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 	}
 
 	const float OutlineW = CurrentTheme == EMordecaiUITheme::HighContrast ? 3.f : 2.f;
+	const float CardWidth = bCompactMode ? CompactCardWidth : FullCardWidth;
+	// Inner body width: CardWidth - 8 (overlay padding) - 36 (BodyWrap L+R padding) = CardWidth - 44.
+	const float BodyWrapW = FMath::Max(160.f, CardWidth - 44.f);
+	const bool bPartialOff = CardData.bIsUnidentified && !CardData.bShowPartialInfoBeforeIdentify;
+	const bool bShowUnidStamp = CardData.bIsUnidentified && !bPartialOff;
 
 	// ActionBar always stays collapsed for blocked Equip/Use (D24 / N22).
 	if (ActionBar)
@@ -679,17 +694,17 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 	if (RarityBandText)
 	{
 		const FText RarityWordUpper = FText::FromString(GetRarityDisplayName(CardData.Rarity).ToString().ToUpper());
-		const FText SubLabel = !CardData.SubtypeLabel.IsEmpty()
+		const FText SubLabel = (!bPartialOff && !CardData.SubtypeLabel.IsEmpty())
 			? CardData.SubtypeLabel
 			: GetItemTypeDisplayName(CardData.ItemType);
 		RarityBandText->SetText(FText::Format(LOCTEXT("RarityBandFmt", "{0} · {1}"), RarityWordUpper, SubLabel));
 		RarityBandText->SetColorAndOpacity(FSlateColor(BandFg));
 	}
 
-	// Name & Unidentified "?" stamp
+	// Name & Unidentified "?" stamp (suppressed when partial-info-before-identify is false)
 	if (UnidentifiedStamp)
 	{
-		UnidentifiedStamp->SetVisibility(CardData.bIsUnidentified ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		UnidentifiedStamp->SetVisibility(bShowUnidStamp ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		UnidentifiedStamp->SetBrush(MakeRoundedBrush(CurrentThemeColors.PlateRaised, 6.f, CurrentThemeColors.Ink, OutlineW));
 		if (UnidentifiedStampText)
 		{
@@ -699,11 +714,14 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 
 	if (ItemNameText)
 	{
-		FText NameOut = CardData.DisplayName;
-		if (CardData.bShowQuantity && CardData.Quantity > 1)
+		FText NameOut = bPartialOff
+			? LOCTEXT("UnknownItemName", "Unknown Item")
+			: CardData.DisplayName;
+		if (!bPartialOff && CardData.bShowQuantity && CardData.Quantity > 1)
 		{
 			NameOut = FText::Format(LOCTEXT("NameQtyFmt", "{0} x{1}"), CardData.DisplayName, FText::AsNumber(CardData.Quantity));
 		}
+		ItemNameText->SetWrapTextAt(FMath::Max(120.f, BodyWrapW - (bShowUnidStamp ? 44.f : 0.f)));
 		ItemNameText->SetText(NameOut);
 		ItemNameText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 		ItemNameText->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -731,8 +749,8 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		}
 	}
 
-	// Unidentified Mage Tower note row (full card only; hidden in compact mode per ItemCard/README.md)
-	const bool bShowUnidNote = CardData.bIsUnidentified && !bCompactMode;
+	// Unidentified Mage Tower note row (full card only, and only when partial info is enabled)
+	const bool bShowUnidNote = CardData.bIsUnidentified && !bPartialOff && !bCompactMode;
 	if (UnidentifiedNoteRow)
 	{
 		if (bShowUnidNote)
@@ -752,6 +770,8 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 	}
 	if (UnidentifiedNote)
 	{
+		// Account for UnidentifiedNoteRow L+R padding (24) + icon (20) + gap (10) = 54px.
+		UnidentifiedNote->SetWrapTextAt(FMath::Max(120.f, BodyWrapW - 54.f));
 		if (bShowUnidNote)
 		{
 			UnidentifiedNote->SetText(LOCTEXT("MageTowerNote", "Unidentified — the Mage Tower can read this."));
@@ -771,7 +791,11 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		StatList->ClearChildren();
 		StatStripBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.EnamelShade, 6.f, CurrentThemeColors.Ink, 1.f));
 
-		if (CardData.bIsUnidentified)
+		if (bPartialOff)
+		{
+			StatStripBorder->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else if (CardData.bIsUnidentified)
 		{
 			UTextBlock* UnknownRow = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			UnknownRow->SetText(LOCTEXT("PropertiesUnknown", "Properties ???"));
@@ -879,6 +903,7 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 				UTextBlock* Line = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 				Line->SetText(EffectText);
 				Line->SetAutoWrapText(true);
+				Line->SetWrapTextAt(BodyWrapW);
 				MordecaiUITypography::Apply(Line, TEXT("ui_label"));
 				Line->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 				if (UVerticalBoxSlot* EffectSlot = EffectList->AddChildToVerticalBox(Line))
@@ -894,10 +919,11 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		}
 	}
 
-	// DescriptionText
+	// DescriptionText (suppressed when unidentified with partial info off)
 	if (DescriptionText)
 	{
-		if (!CardData.Description.IsEmpty())
+		DescriptionText->SetWrapTextAt(BodyWrapW);
+		if (!bPartialOff && !CardData.Description.IsEmpty())
 		{
 			DescriptionText->SetText(CardData.Description);
 			DescriptionText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.InkMuted));
@@ -905,6 +931,7 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		}
 		else
 		{
+			DescriptionText->SetText(FText::GetEmpty());
 			DescriptionText->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}

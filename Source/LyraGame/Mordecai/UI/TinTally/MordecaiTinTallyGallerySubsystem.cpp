@@ -2042,6 +2042,10 @@ namespace
 		UMordecaiItemCardWidget* RareCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
 			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Rare"),
 			FVector2D(120.f, 120.f), FVector2D(384.f, 520.f));
+		if (UCanvasPanelSlot* RareSlot = Cast<UCanvasPanelSlot>(RareCard->Slot))
+		{
+			RareSlot->SetAutoSize(true);
+		}
 		FMordecaiItemCardData RareData;
 		RareData.Rarity = EMordecaiItemRarity::Blue;
 		RareData.ItemType = EMordecaiItemType::Weapon;
@@ -2077,6 +2081,10 @@ namespace
 		UMordecaiItemCardWidget* UnidCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
 			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Unid"),
 			FVector2D(768.f, 120.f), FVector2D(384.f, 440.f));
+		if (UCanvasPanelSlot* UnidSlot = Cast<UCanvasPanelSlot>(UnidCard->Slot))
+		{
+			UnidSlot->SetAutoSize(true);
+		}
 		FMordecaiItemCardData UnidData;
 		UnidData.Rarity = EMordecaiItemRarity::Purple;
 		UnidData.ItemType = EMordecaiItemType::MagicalItem;
@@ -2092,6 +2100,10 @@ namespace
 		UMordecaiItemCardWidget* GoldCard = EmbedShippedWidget<UMordecaiItemCardWidget>(
 			Owner, Tree, Canvas, TEXT("GalleryRealItemCard_Gold"),
 			FVector2D(1416.f, 120.f), FVector2D(384.f, 520.f));
+		if (UCanvasPanelSlot* GoldSlot = Cast<UCanvasPanelSlot>(GoldCard->Slot))
+		{
+			GoldSlot->SetAutoSize(true);
+		}
 		FMordecaiItemCardData GoldData;
 		GoldData.Rarity = EMordecaiItemRarity::Gold;
 		GoldData.ItemType = EMordecaiItemType::Weapon;
@@ -2567,6 +2579,111 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 			MakeShared<FJsonValueNumber>(480), MakeShared<FJsonValueNumber>(120),
 			MakeShared<FJsonValueNumber>(960), MakeShared<FJsonValueNumber>(720) });
 	}
+	if (GalleryWidget && GalleryWidget->WidgetTree)
+	{
+		auto MakeRectArray = [](const UWidget* W) -> TArray<TSharedPtr<FJsonValue>>
+		{
+			const FGeometry& G = W->GetCachedGeometry();
+			const FVector2D P(G.GetAbsolutePosition());
+			const FVector2D S(G.GetAbsoluteSize());
+			return {
+				MakeShared<FJsonValueNumber>(P.X),
+				MakeShared<FJsonValueNumber>(P.Y),
+				MakeShared<FJsonValueNumber>(S.X),
+				MakeShared<FJsonValueNumber>(S.Y),
+			};
+		};
+		const TSharedRef<FJsonObject> GalleryGeom = MakeShared<FJsonObject>();
+		if (Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase))
+		{
+			if (const UMordecaiConfirmationDialog* Confirm =
+				GalleryWidget->WidgetTree->FindWidget<UMordecaiConfirmationDialog>(TEXT("GalleryRealConfirmDialog")))
+			{
+				const UWidget* Plate = Confirm->GetDialogPlateWidget();
+				const UWidget* Hint = Confirm->GetHintBarWidget();
+				if (Plate && Hint)
+				{
+					GalleryGeom->SetArrayField(TEXT("confirm_plate_rect"), MakeRectArray(Plate));
+					GalleryGeom->SetArrayField(TEXT("confirm_hint_bar_rect"), MakeRectArray(Hint));
+					const FGeometry& PG = Plate->GetCachedGeometry();
+					const FGeometry& HG = Hint->GetCachedGeometry();
+					const FVector2D PP(PG.GetAbsolutePosition()), PS(PG.GetAbsoluteSize());
+					const FVector2D HP(HG.GetAbsolutePosition()), HS(HG.GetAbsoluteSize());
+					const bool bInside = PS.X > 0.f && PS.Y > 0.f && HS.X > 0.f && HS.Y > 0.f
+						&& HP.X >= PP.X - 1.5f && HP.Y >= PP.Y - 1.5f
+						&& HP.X + HS.X <= PP.X + PS.X + 1.5f
+						&& HP.Y + HS.Y <= PP.Y + PS.Y + 1.5f;
+					GalleryGeom->SetBoolField(TEXT("hint_bar_inside_plate"), bInside);
+				}
+			}
+			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
+		}
+		else if (Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase))
+		{
+			const TCHAR* const CardNames[] = {
+				TEXT("GalleryRealItemCard_Rare"),
+				TEXT("GalleryRealItemCard_Unid"),
+				TEXT("GalleryRealItemCard_Gold"),
+			};
+			const TSharedRef<FJsonObject> CardsJson = MakeShared<FJsonObject>();
+			for (const TCHAR* CardName : CardNames)
+			{
+				if (const UMordecaiItemCardWidget* Card =
+					GalleryWidget->WidgetTree->FindWidget<UMordecaiItemCardWidget>(CardName))
+				{
+					const UWidget* Container = Card->GetCardContainerWidget();
+					const FGeometry CG = Container ? Container->GetCachedGeometry() : FGeometry();
+					const FVector2D CP(CG.GetAbsolutePosition()), CS(CG.GetAbsoluteSize());
+					const UTextBlock* BottomText = nullptr;
+					float MaxBottom = -FLT_MAX;
+					bool bAllInside = CS.X > 0.f && CS.Y > 0.f;
+					if (Card->WidgetTree)
+					{
+						Card->WidgetTree->ForEachWidget([&](UWidget* Child)
+						{
+							if (const UTextBlock* T = Cast<UTextBlock>(Child))
+							{
+								if (!T->GetText().IsEmpty() && T->IsVisible())
+								{
+									const FGeometry& TG = T->GetCachedGeometry();
+									const FVector2D TP(TG.GetAbsolutePosition()), TS(TG.GetAbsoluteSize());
+									if (TS.X > 0.f && TS.Y > 0.f)
+									{
+										if (TP.Y + TS.Y >= MaxBottom)
+										{
+											MaxBottom = TP.Y + TS.Y;
+											BottomText = T;
+										}
+										if (TP.X < CP.X - 1.5f || TP.Y < CP.Y - 1.5f
+											|| TP.X + TS.X > CP.X + CS.X + 1.5f
+											|| TP.Y + TS.Y > CP.Y + CS.Y + 1.5f)
+										{
+											bAllInside = false;
+										}
+									}
+								}
+							}
+						});
+					}
+					const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+					if (Container)
+					{
+						Entry->SetArrayField(TEXT("card_rect"), MakeRectArray(Container));
+					}
+					if (BottomText)
+					{
+						Entry->SetStringField(TEXT("last_text"), BottomText->GetText().ToString());
+						Entry->SetArrayField(TEXT("last_text_rect"), MakeRectArray(BottomText));
+					}
+					Entry->SetBoolField(TEXT("all_texts_inside_card"), bAllInside);
+					CardsJson->SetObjectField(CardName, Entry);
+				}
+			}
+			GalleryGeom->SetObjectField(TEXT("cards"), CardsJson);
+			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
+		}
+	}
+
 	FString Json;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
 	FJsonSerializer::Serialize(Metadata, Writer);

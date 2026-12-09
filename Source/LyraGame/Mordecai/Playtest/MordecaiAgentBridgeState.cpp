@@ -16,6 +16,7 @@
 #include "Components/RichTextBlock.h"
 #include "Mordecai/UI/MordecaiConfirmationDialog.h"
 #include "Mordecai/UI/MordecaiDialogButton.h"
+#include "Mordecai/UI/MordecaiItemCardWidget.h"
 #include "CoreGlobals.h"
 #include "Components/ArrowComponent.h"
 #include "Components/Button.h"
@@ -924,7 +925,70 @@ namespace MordecaiAgentBridge::State
 						}
 					}
 					DialogJson->SetField(TEXT("layer"), DialogLayerName.IsEmpty() ? NullValue() : StringValue(DialogLayerName));
+					const UWidget* PlateWidget = DialogWidget->GetDialogPlateWidget();
+					const UWidget* HintBarWidget = DialogWidget->GetHintBarWidget();
+					DialogJson->SetField(TEXT("plate_rect"),
+						PlateWidget && IsWidgetOnScreen(PlateWidget) ? WidgetRect(PlateWidget, Transform) : NullValue());
+					DialogJson->SetField(TEXT("hint_bar_rect"),
+						HintBarWidget && IsWidgetOnScreen(HintBarWidget) ? WidgetRect(HintBarWidget, Transform) : NullValue());
 					Entry->SetObjectField(TEXT("dialog"), DialogJson);
+				}
+				if (const UMordecaiItemCardWidget* ItemCardWidget =
+					Cast<UMordecaiItemCardWidget>(Widget))
+				{
+					const UWidget* CardContainer = ItemCardWidget->GetCardContainerWidget();
+					const TSharedRef<FJsonObject> CardJson = MakeShared<FJsonObject>();
+					CardJson->SetField(TEXT("card_rect"),
+						CardContainer && IsWidgetOnScreen(CardContainer) ? WidgetRect(CardContainer, Transform) : NullValue());
+					const UTextBlock* BottomMostText = nullptr;
+					float MaxBottom = -FLT_MAX;
+					bool bAllInside = true;
+					const FGeometry CardGeom = CardContainer ? CardContainer->GetCachedGeometry() : FGeometry();
+					const FVector2D CardPos(CardGeom.GetAbsolutePosition());
+					const FVector2D CardSize(CardGeom.GetAbsoluteSize());
+					const bool bCardValid = CardContainer && IsWidgetOnScreen(CardContainer)
+						&& CardSize.X > 0.f && CardSize.Y > 0.f;
+					if (ItemCardWidget->WidgetTree)
+					{
+						ItemCardWidget->WidgetTree->ForEachWidget([&](UWidget* Child)
+						{
+							if (const UTextBlock* Text = Cast<UTextBlock>(Child))
+							{
+								if (!Text->GetText().IsEmpty() && IsWidgetOnScreen(Text))
+								{
+									const FGeometry& TG = Text->GetCachedGeometry();
+									const FVector2D TPos(TG.GetAbsolutePosition());
+									const FVector2D TSize(TG.GetAbsoluteSize());
+									if (TSize.X > 0.f && TSize.Y > 0.f)
+									{
+										const float TBottom = TPos.Y + TSize.Y;
+										if (TBottom >= MaxBottom)
+										{
+											MaxBottom = TBottom;
+											BottomMostText = Text;
+										}
+										if (bCardValid)
+										{
+											const float Tol = 1.5f;
+											if (TPos.X < CardPos.X - Tol
+												|| TPos.Y < CardPos.Y - Tol
+												|| TPos.X + TSize.X > CardPos.X + CardSize.X + Tol
+												|| TPos.Y + TSize.Y > CardPos.Y + CardSize.Y + Tol)
+											{
+												bAllInside = false;
+											}
+										}
+									}
+								}
+							}
+						});
+					}
+					CardJson->SetField(TEXT("last_text"),
+						BottomMostText ? StringValue(BottomMostText->GetText().ToString()) : NullValue());
+					CardJson->SetField(TEXT("last_text_rect"),
+						BottomMostText ? WidgetRect(BottomMostText, Transform) : NullValue());
+					CardJson->SetBoolField(TEXT("all_texts_inside_card"), bCardValid && bAllInside);
+					Entry->SetObjectField(TEXT("item_card"), CardJson);
 				}
 				if (const UMordecaiCharacterSheetWidget* CharacterSheet =
 					Cast<UMordecaiCharacterSheetWidget>(Widget))

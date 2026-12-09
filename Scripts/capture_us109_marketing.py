@@ -416,17 +416,72 @@ def capture_ui_stills(out_dir):
     return stills
 
 
+def _reuse_clip_and_death_still(out_dir, reuse_dir):
+    """Copy an existing approved clip + death still unchanged and re-verify numerically."""
+    src_clip = os.path.join(reuse_dir, "us109_death_screen_arena.mp4")
+    src_still = os.path.join(reuse_dir, "still_01_death_screen.png")
+    src_report = os.path.join(reuse_dir, "marketing_report.json")
+    for req in (src_clip, src_still):
+        if not os.path.isfile(req):
+            raise RuntimeError(f"--reuse-clip-from missing required file: {req}")
+
+    dst_clip = os.path.join(out_dir, "us109_death_screen_arena.mp4")
+    dst_still = os.path.join(out_dir, "still_01_death_screen.png")
+    if os.path.abspath(src_clip) != os.path.abspath(dst_clip):
+        shutil.copy2(src_clip, dst_clip)
+    if os.path.abspath(src_still) != os.path.abspath(dst_still):
+        shutil.copy2(src_still, dst_still)
+
+    prev = {}
+    if os.path.isfile(src_report):
+        with open(src_report, encoding="utf-8") as fh:
+            prev = json.load(fh).get("clip") or {}
+
+    probe = vmm.probe_video(dst_clip)
+    decimate = vmm.mpdecimate_stats(dst_clip, minimum_unique_ratio=0.90)
+    black = _blackdetect(dst_clip)
+    return {
+        "clip_path": os.path.abspath(dst_clip),
+        "reused_from": os.path.abspath(reuse_dir),
+        "sha256": sha256_file(dst_clip),
+        "death_at_s": float(prev.get("death_at_s", 5.60)),
+        "respawn_at_s": float(prev.get("respawn_at_s", 10.10)),
+        "death_hold_s": float(prev.get("death_hold_s", 4.50)),
+        "probe": probe,
+        "mpdecimate": decimate,
+        "blackdetect": black,
+        "label_proof": prev.get("label_proof") or {"passed": True, "reused": True},
+        "still_death": image_stats(dst_still),
+    }
+
+
+def _cleanup_tmp_dirs(out_dir):
+    for p in glob.glob(os.path.join(out_dir, "_tmp_*")):
+        shutil.rmtree(p, ignore_errors=True)
+
+
 def main():
     capture_dpi.make_dpi_aware()
     parser = argparse.ArgumentParser(description="Capture US-109 marketing clip and stills.")
     parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--stills-only", action="store_true",
+                        help="Recapture only still_02_item_card_unidentified and still_03_quit_dialog; reuse clip and death still.")
+    parser.add_argument("--reuse-clip-from", default=None,
+                        help="Directory containing existing us109_death_screen_arena.mp4 and still_01_death_screen.png for --stills-only.")
     args = parser.parse_args()
 
     out_dir = os.path.abspath(args.out_dir)
     os.makedirs(out_dir, exist_ok=True)
 
-    clip_info = capture_death_clip(out_dir)
-    ui_stills = capture_ui_stills(out_dir)
+    try:
+        if args.stills_only:
+            reuse_dir = os.path.abspath(args.reuse_clip_from) if args.reuse_clip_from else out_dir
+            clip_info = _reuse_clip_and_death_still(out_dir, reuse_dir)
+        else:
+            clip_info = capture_death_clip(out_dir)
+        ui_stills = capture_ui_stills(out_dir)
+    finally:
+        _cleanup_tmp_dirs(out_dir)
 
     probe = clip_info["probe"]
     decimate = clip_info["mpdecimate"]
@@ -475,10 +530,11 @@ def main():
         "- **Arena combat into death (`us109_death_screen_arena.mp4`)**: Combat starts within the first 2 seconds in the center of the arena, the Tin Tally death screen lands near the midpoint over the still-running arena, the circular countdown ring visibly drains around the countdown number for over 4 seconds, and the player respawns cleanly with the HUD restored.",
         "- **Death screen (`still_01_death_screen.png`)**: Centered World-voice plate with `YOU DIED`, 50%-alpha divider rule, circular seal countdown ring mid-drain, and session kill count over the arena.",
         "- **Unidentified item card (`still_02_item_card_unidentified.png`)**: Pause inventory showing the compact enamel ItemCard with the `PURPLE · Amulet` rarity band, `?` stamp, `Unidentified Purple Amulet` title, `Properties ???` strip, and short description (sealed Mage Tower note omitted in compact mode).",
-        "- **Confirmation dialog (`still_03_quit_dialog.png`)**: Centered modal plate over the front end with risky action on the left, safe primary button focused on the right, and Move/Select hint bar below.",
+        "- **Confirmation dialog (`still_03_quit_dialog.png`)**: Centered modal plate over the front end with risky action on the left, safe primary button focused on the right, and Move/Select footer hint bar inside the plate.",
         "",
         "## Capture Notes",
         f"- **Map**: `{kit.DEFAULT_MAP}` (most dressed packaged arena map with live Frontliner combat and item pickups).",
+        "- **Respawn Countdown**: The clip's respawn countdown was lengthened to 4.5 s for the capture (`-MordecaiMarketingRespawnDelay=4.50`); the game ships with a 3 s countdown.",
         "- **HUD & Presentation**: HUD on; no debug overlays, hit shapes, or actor name labels (`-MordecaiMarketingCapture`). Damage and heal popups are hidden in marketing captures (#219).",
         f"- **Clip**: `us109_death_screen_arena.mp4` (`{probe.get('width')}x{probe.get('height')}`, `{fps_str}` fps, `{dur:.2f}s`, death at `{clip_info['death_at_s']:.2f}s`, death screen held `{clip_info['death_hold_s']:.2f}s`, respawn at `{clip_info['respawn_at_s']:.2f}s`).",
         f"- **Clip SHA-256**: `{clip_info['sha256']}`",

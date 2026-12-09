@@ -1510,7 +1510,13 @@ class FakeWorld:
                     out.append({"class": "MordecaiItemCardWidget", "name": "SelectedItemCard",
                                 "rect": [740, 220, 360, 420],
                                 "texts": card_texts,
-                                "buttons": []})
+                                "buttons": [],
+                                "item_card": {
+                                    "card_rect": [740, 220, 360, 420],
+                                    "last_text": card_texts[-1] if card_texts else None,
+                                    "last_text_rect": [762, 580, 316, 42],
+                                    "all_texts_inside_card": True,
+                                }})
         if self.simulate_frontend_dialog and self.frontend_dialog_open:
             dlg_buttons = [
                 {"index": 0, "label": "Yes", "primary": False, "focused": self.frontend_dialog_focus == 0,
@@ -1532,6 +1538,8 @@ class FakeWorld:
                     "layer": "UI.Layer.Modal",
                     "safe_button_index": 1,
                     "focused_index": self.frontend_dialog_focus,
+                    "plate_rect": [360, 220, 560, 280],
+                    "hint_bar_rect": [480, 456, 320, 32],
                     "buttons": dlg_buttons,
                 },
             })

@@ -130,6 +130,21 @@ def capture_gallery_sheet(exe, out_dir, component, theme, commit_sha):
     return stats
 
 
+def _rect_inside(inner, outer, tol=2.0):
+    if not (isinstance(inner, list) and len(inner) == 4 and isinstance(outer, list) and len(outer) == 4):
+        return False
+    ix, iy, iw, ih = [float(v) for v in inner]
+    ox, oy, ow, oh = [float(v) for v in outer]
+    if iw <= 0.0 or ih <= 0.0 or ow <= 0.0 or oh <= 0.0:
+        return False
+    return (
+        ix >= ox - tol
+        and iy >= oy - tol
+        and (ix + iw) <= (ox + ow) + tol
+        and (iy + ih) <= (oy + oh) + tol
+    )
+
+
 def capture_live_surfaces(out_dir, theme):
     live_dir = os.path.join(out_dir, "live", theme.lower())
     os.makedirs(live_dir, exist_ok=True)
@@ -142,7 +157,7 @@ def capture_live_surfaces(out_dir, theme):
         f"-ExecCmds={pb.quote_value('r.SetRes 1920x1080w')}",
         f"-MordecaiUITheme={theme}",
     )
-    out = {"theme": theme, "screenshots": {}, "errors": []}
+    out = {"theme": theme, "screenshots": {}, "geometry": {}, "errors": []}
 
     # 1. Front-end Quit dialog
     b = None
@@ -169,6 +184,21 @@ def capture_live_surfaces(out_dir, theme):
         )
         b.tap("Right", hold_s=0.1)  # switch hints cleanly back to KBM while keeping safe focus
         b.wait(0.3)
+        st_dlg = b.state(["widgets"])
+        dlg_w = next(
+            (w for w in (st_dlg.get("widgets") or [])
+             if isinstance(w, dict) and "mordecaiconfirmationdialog" in str(w.get("class") or "").lower()),
+            None,
+        )
+        dlg_meta = (dlg_w or {}).get("dialog") if isinstance(dlg_w, dict) else None
+        if isinstance(dlg_meta, dict):
+            pr = dlg_meta.get("plate_rect")
+            hr = dlg_meta.get("hint_bar_rect")
+            out["geometry"]["live_dialog"] = {
+                "plate_rect": pr,
+                "hint_bar_rect": hr,
+                "hint_bar_inside_plate": _rect_inside(hr, pr),
+            }
         fe_shot = os.path.join(live_dir, f"live_dialog_{theme}.png")
         b.screenshot(fe_shot)
         out["screenshots"]["live_dialog"] = image_stats(fe_shot)
@@ -198,6 +228,22 @@ def capture_live_surfaces(out_dir, theme):
         b.tap("I", hold_s=0.1)
         b.wait_until('pause_menu.open==true && pause_menu.active_tab=="inventory"', timeout_s=5.0)
         b.wait(0.3)
+        st_unid = b.state(["widgets"])
+        card_w = next(
+            (w for w in (st_unid.get("widgets") or [])
+             if isinstance(w, dict) and "mordecaiitemcardwidget" in str(w.get("class") or "").lower()),
+            None,
+        )
+        card_meta = (card_w or {}).get("item_card") if isinstance(card_w, dict) else None
+        if isinstance(card_meta, dict):
+            cr = card_meta.get("card_rect")
+            lr = card_meta.get("last_text_rect")
+            out["geometry"]["live_itemcard_unid"] = {
+                "card_rect": cr,
+                "last_text": card_meta.get("last_text"),
+                "last_text_rect": lr,
+                "all_texts_inside_card": bool(card_meta.get("all_texts_inside_card")) and _rect_inside(lr, cr),
+            }
         inv_unid = os.path.join(live_dir, f"live_itemcard_unid_{theme}.png")
         b.screenshot(inv_unid)
         out["screenshots"]["live_itemcard_unid"] = image_stats(inv_unid)
@@ -209,6 +255,22 @@ def capture_live_surfaces(out_dir, theme):
             c = id_btn["center"]
             b.click(float(c[0]), float(c[1]), button="Left")
             b.wait(0.4)
+            st_id = b.state(["widgets"])
+            card_w2 = next(
+                (w for w in (st_id.get("widgets") or [])
+                 if isinstance(w, dict) and "mordecaiitemcardwidget" in str(w.get("class") or "").lower()),
+                None,
+            )
+            card_meta2 = (card_w2 or {}).get("item_card") if isinstance(card_w2, dict) else None
+            if isinstance(card_meta2, dict):
+                cr2 = card_meta2.get("card_rect")
+                lr2 = card_meta2.get("last_text_rect")
+                out["geometry"]["live_itemcard_id"] = {
+                    "card_rect": cr2,
+                    "last_text": card_meta2.get("last_text"),
+                    "last_text_rect": lr2,
+                    "all_texts_inside_card": bool(card_meta2.get("all_texts_inside_card")) and _rect_inside(lr2, cr2),
+                }
             inv_id = os.path.join(live_dir, f"live_itemcard_id_{theme}.png")
             b.screenshot(inv_id)
             out["screenshots"]["live_itemcard_id"] = image_stats(inv_id)
@@ -288,6 +350,20 @@ def main():
             report["gallery"][comp][theme] = st
             ok = "error" not in st and bool(st.get("non_blank"))
             check(f"gallery/{comp}/{theme}: non-blank", ok, str(st.get("error") or f"{st.get('width')}x{st.get('height')} stddev={st.get('max_stddev')}"))
+            meta_geom = (st.get("metadata") or {}).get("gallery_geometry") if isinstance(st.get("metadata"), dict) else None
+            if comp == "Dialog":
+                inside = isinstance(meta_geom, dict) and bool(meta_geom.get("hint_bar_inside_plate"))
+                check(f"gallery/Dialog/{theme}: hint bar inside plate", inside, str(meta_geom))
+            elif comp == "ItemCard":
+                cards = meta_geom.get("cards") if isinstance(meta_geom, dict) else None
+                for cname in ("GalleryRealItemCard_Rare", "GalleryRealItemCard_Unid", "GalleryRealItemCard_Gold"):
+                    cinfo = cards.get(cname) if isinstance(cards, dict) else None
+                    c_ok = (
+                        isinstance(cinfo, dict)
+                        and bool(cinfo.get("all_texts_inside_card"))
+                        and _rect_inside(cinfo.get("last_text_rect"), cinfo.get("card_rect"))
+                    )
+                    check(f"gallery/ItemCard/{theme}/{cname}: last text inside card", c_ok, str(cinfo))
         sa = report["gallery"][comp].get("diorama") or {}
         sb = report["gallery"][comp].get("high-contrast") or {}
         if "error" not in sa and "error" not in sb:
@@ -306,6 +382,13 @@ def main():
             for key, st in res["screenshots"].items():
                 check(f"live/{theme}/{key}: non-blank", bool(st.get("non_blank")),
                       f"{st.get('width')}x{st.get('height')} stddev={st.get('max_stddev')}")
+            dlg_g = (res.get("geometry") or {}).get("live_dialog")
+            check(f"live/{theme}/live_dialog: hint bar inside plate",
+                  isinstance(dlg_g, dict) and bool(dlg_g.get("hint_bar_inside_plate")), str(dlg_g))
+            for card_key in ("live_itemcard_unid", "live_itemcard_id"):
+                cg = (res.get("geometry") or {}).get(card_key)
+                check(f"live/{theme}/{card_key}: last text inside card",
+                      isinstance(cg, dict) and bool(cg.get("all_texts_inside_card")), str(cg))
         for key in ("live_dialog", "live_itemcard_unid", "live_itemcard_id", "live_death"):
             sa = (report["live"].get("Diorama") or {}).get("screenshots", {}).get(key)
             sb = (report["live"].get("HighContrast") or {}).get("screenshots", {}).get(key)

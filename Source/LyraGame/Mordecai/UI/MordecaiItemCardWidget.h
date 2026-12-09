@@ -151,6 +151,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|ItemCard")
 	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 
+	const UWidget* GetCardContainerWidget() const;
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
