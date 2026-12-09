@@ -15,6 +15,7 @@
 #include "Components/Button.h"
 #include "Components/DynamicEntryBox.h"
 #include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/SizeBox.h"
@@ -525,9 +526,11 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		ON_SCOPE_EXIT { SubCollection.Deinitialize(); };
 
 		UMordecaiControllerDisconnectSubsystem* DisconnectSub =
-			SubCollection.GetSubsystem<UMordecaiControllerDisconnectSubsystem>();
+			SubCollection.GetSubsystem<UMordecaiControllerDisconnectSubsystem>(
+				UMordecaiControllerDisconnectSubsystem::StaticClass());
 		UCommonInputSubsystem* CommonInput =
-			SubCollection.GetSubsystem<UCommonInputSubsystem>();
+			SubCollection.GetSubsystem<UCommonInputSubsystem>(
+				UCommonInputSubsystem::StaticClass());
 		TestNotNull("ControllerDisconnectSubsystem initialized via subsystem collection", DisconnectSub);
 		TestNotNull("UCommonInputSubsystem dependency initialized via InitializeDependency", CommonInput);
 
@@ -920,8 +923,9 @@ bool FMordecai_UI_SpellCard_AvailableDataOnly::RunTest(const FString& Parameters
 				if (LText && VText && LText->GetText().ToString() == TEXT("Targeting"))
 				{
 					bCheckedTargetingRow = true;
-					TestEqual("Targeting value is right-aligned",
-						VText->GetJustification(), ETextJustify::Right);
+					const UHorizontalBoxSlot* VSlot = Cast<UHorizontalBoxSlot>(VText->Slot);
+					TestTrue("Targeting value slot is right-aligned",
+						VSlot && VSlot->GetHorizontalAlignment() == HAlign_Right);
 					TestTrue("Targeting value wraps if narrow", VText->GetAutoWrapText());
 					TestEqual("Targeting value uses concise README format ('Projectile, 18 m')",
 						VText->GetText().ToString(), FString(TEXT("Projectile, 18 m")));
