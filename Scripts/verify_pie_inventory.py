@@ -200,9 +200,9 @@ def _run():
                   name_tag.get_widget_space() == unreal.WidgetSpace.SCREEN,
                   f"Got {name_tag.get_widget_space()}")
             check(f"{label}: NameTag is visible", name_tag.is_visible())
-            widget_cls = name_tag.get_widget_class()
+            widget_cls = name_tag.get_editor_property('widget_class')
             check(f"{label}: NameTag hosts UMordecaiPickupLabelWidget",
-                  widget_cls == unreal.MordecaiPickupLabelWidget,
+                  widget_cls == unreal.MordecaiPickupLabelWidget.static_class(),
                   f"Got {widget_cls}")
             check(f"{label}: display name non-empty ('{item_name}')", bool(item_name.strip()))
 
