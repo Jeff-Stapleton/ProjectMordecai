@@ -3162,3 +3162,9 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 3. **Pause spike / queue rail shell (PM call, 2026-12-08):** The pause spike/queue rail shell may be present but empty; ticket history and behavior belong to US-114.
 4. **Inventory FilterBar placement (PM call, 2026-12-08):** "Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story."
 5. **Focus ring on mouse-caused focus (PM call, 2026-12-08):** Accept for US-108 that the tab focus ring also shows after a mouse click and on open (the spec's :focus-visible behaviour is deferred to a follow-up issue). AC-108.6 ticked by the coordinator after comparing the package 751330ad captures with the rendered previews in both themes.
+
+## 2026-12-08 — US-110 / GitHub #109: Tin Tally Enemy Tags, Damage Numbers, and Pickup Labels PM Calls Logged
+
+1. **PickupLabel far threshold (PM call, 2026-12-08):** Use the PickupLabel design card's example distance (`1400.0f` cm) and name it as a single constant (`PickupLabelFarThresholdCm`) so it can be tuned later.
+2. **Physical damage glyph (PM call, 2026-12-08):** Physical damage glyph stays absent (D15).
+3. **HEADLESS scope & art (PM call, 2026-12-08):** US-110 is HEADLESS: code-only, no designer WBP, only existing cooked Tin Tally foundation assets, and no new art.

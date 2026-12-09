@@ -71,4 +71,9 @@ Native widgets/components use already-cooked foundation assets; no designer WBP 
 - [ ] Pushed; story moves to `stories/done/` only after all checks pass
 
 ## Completion Notes
-<Filled in by the implementing agent.>
+### PM Calls (2026-12-08)
+1. **PickupLabel far threshold:** Use the design card's example value (`1400.0f` cm) named as a single constant (`PickupLabelFarThresholdCm`) so it can be tuned later.
+2. **Physical damage glyph:** Physical damage glyph stays absent (D15).
+3. **HEADLESS scope & art:** Code-only, no designer WBP, only existing cooked Tin Tally foundation assets, no new art.
+
+(Implementation and verification evidence in progress.)

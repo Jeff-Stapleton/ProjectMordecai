@@ -27,10 +27,15 @@ import sys
 # Paths
 # ---------------------------------------------------------------------------
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+import ue_engine_path  # noqa: E402
+
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 UPROJECT = os.path.join(PROJECT_ROOT, "ProjectMordecai.uproject")
+ENGINE_DIR = ue_engine_path.resolve_engine_dir(PROJECT_ROOT)
 EDITOR_CMD = os.path.join(
-    os.path.dirname(PROJECT_ROOT), "UnrealEngine", "Engine", "Binaries", "Win64", "UnrealEditor-Cmd.exe",
+    ENGINE_DIR, "Engine", "Binaries", "Win64", "UnrealEditor-Cmd.exe",
 )
 
 RESULT_RE = re.compile(r"Test Completed\. Result=\{(?P<result>[^}]*)\} Name=\{(?P<name>[^}]*)\} Path=\{(?P<path>[^}]*)\}")
