@@ -902,7 +902,7 @@ namespace MordecaiAgentBridge::State
 					DialogJson->SetArrayField(TEXT("buttons"), DialogButtons);
 					DialogJson->SetField(TEXT("focused_index"), FocusedIdx != INDEX_NONE ? MakeNumber(FocusedIdx) : NullValue());
 					FString DialogLayerName;
-					if (UPrimaryGameLayout* Layout = UPrimaryGameLayout::GetPrimaryGameLayout(PC))
+					if (UPrimaryGameLayout* Layout = UPrimaryGameLayout::GetPrimaryGameLayout(DialogWidget->GetOwningPlayer()))
 					{
 						static const TCHAR* const LayerTagNames[] = {
 							TEXT("UI.Layer.Modal"),
