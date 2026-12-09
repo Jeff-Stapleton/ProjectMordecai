@@ -7,8 +7,9 @@ Drives the packaged game via real Slate keyboard/mouse events only:
      8 filter buttons have 8/8 design-px padding from bridge geometry (when emitted), and ItemCard is hidden.
   2. Walk to and pick up Unidentified Purple Amulet (-400, 0) and Rusty Sword (-300, -300).
   3. Open Inventory: click the unidentified amulet row (FAIL if row button missing); verify
-     MordecaiItemCardWidget renders colour rarity word ('PURPLE'), 'Unidentified Purple Amulet',
-     'Properties ???', Mage Tower note, and no Equip/Use action buttons (D24 / N22).
+     compact MordecaiItemCardWidget renders colour rarity word ('PURPLE'), '?' stamp,
+     'Unidentified Purple Amulet', 'Properties ???', omits Mage Tower note in compact mode,
+     and has no Equip/Use action buttons (D24 / N22).
   4. Click Identify on the amulet row: verify ItemCard updates to 'Mysterious Amulet' with
      'Properties ???' gone.
   5. Click Armor filter (empty): verify ItemCard hides and 'No items match this filter.' shows;
@@ -61,7 +62,7 @@ SWORD_STOP = {
 
 SCREENSHOTS = {
     "empty_inventory": "Empty Inventory tab showing 8/8 filter padding, centered 'Inventory is empty.' tag, and no ItemCard",
-    "card_unidentified": "Inventory tab with Unidentified Purple Amulet selected: ItemCard shows PURPLE band, '?', 'Properties ???', Mage Tower note, and no Equip/Use buttons",
+    "card_unidentified": "Inventory tab with Unidentified Purple Amulet selected: compact ItemCard shows PURPLE band, '?', 'Properties ???', omits Mage Tower note in compact mode, and has no Equip/Use buttons",
     "card_identified": "Inventory tab after clicking Identify: ItemCard updates to 'Mysterious Amulet' with 'Properties ???' removed",
     "after_escape": "DevTestMap arena with combat HUD after closing pause menu via Escape",
 }
@@ -80,8 +81,8 @@ PLAN = (
     Step("pickup_sword", "focus TestPickup_RustySword and tap F -> inventory.count >= 2"),
     Step(
         "item_card_unidentified",
-        "tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders colour rarity word ('PURPLE'), "
-        "'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button",
+        "tap I -> click unidentified amulet row -> compact MordecaiItemCardWidget renders colour rarity word ('PURPLE'), "
+        "'?' stamp, 'Unidentified Purple Amulet', 'Properties ???', omits Mage Tower note in compact mode, and has no Equip/Use button",
         proves=("AC-109.3",),
     ),
     Step(
@@ -317,10 +318,12 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
             missing = []
             if not any(UNIDENTIFIED_NAME in t for t in texts):
                 missing.append(f"name '{UNIDENTIFIED_NAME}'")
+            if not any(t.strip() == "?" for t in texts):
+                missing.append("'?' stamp")
             if not any(PROPERTIES_UNKNOWN in t for t in texts):
                 missing.append(f"'{PROPERTIES_UNKNOWN}'")
-            if not any(MAGE_TOWER_NOTE in t for t in texts):
-                missing.append(f"'{MAGE_TOWER_NOTE}'")
+            if any(MAGE_TOWER_NOTE in t for t in texts):
+                missing.append(f"unexpected '{MAGE_TOWER_NOTE}' in compact mode")
             band_texts = [t.strip() for t in texts if UNIDENTIFIED_NAME not in t]
             if not any(any(t.upper().startswith(rw) for rw in RARITY_WORDS) for t in band_texts):
                 missing.append(f"rarity band starting with colour word in {RARITY_WORDS}")
@@ -336,7 +339,7 @@ class Us109InventoryCardsRun(kit.PlaytestRun):
                 return "FAIL", f"ItemCard unidentified check failed ({'; '.join(missing)}); texts={joined}", None
 
             self.shot("card_unidentified")
-            return "PASS", f"ItemCard renders unidentified amulet with colour rarity word, '{PROPERTIES_UNKNOWN}', Mage Tower note, and no Equip/Use ({joined})", None
+            return "PASS", f"Compact ItemCard renders unidentified amulet with colour rarity word, '?' stamp, '{PROPERTIES_UNKNOWN}', Mage Tower note hidden in compact mode, and no Equip/Use ({joined})", None
 
         self.attempt(
             "item_card_unidentified",

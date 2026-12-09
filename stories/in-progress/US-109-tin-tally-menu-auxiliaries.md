@@ -78,7 +78,7 @@ Native fallback widgets consume the foundation and existing gameplay data.
 | 4 | `walk_sword_waypoint` | walk_to(-250, -150) -> waypoint clear of Box_02 | - |
 | 5 | `walk_sword` | walk_to(-300, -300) -> within 60 cm of TestPickup_RustySword | - |
 | 6 | `pickup_sword` | focus TestPickup_RustySword and tap F -> inventory.count >= 2 | - |
-| 7 | `item_card_unidentified` | tap I -> click unidentified amulet row -> MordecaiItemCardWidget renders colour rarity word ('PURPLE'), 'Unidentified Purple Amulet', 'Properties ???', Mage Tower note, and no Equip/Use button | AC-109.3 |
+| 7 | `item_card_unidentified` | tap I -> click unidentified amulet row -> compact MordecaiItemCardWidget renders colour rarity word ('PURPLE'), '?' stamp, 'Unidentified Purple Amulet', 'Properties ???', omits Mage Tower note in compact mode, and has no Equip/Use button | AC-109.3 |
 | 8 | `item_card_identified` | click amulet Identify button -> MordecaiItemCardWidget updates to 'Mysterious Amulet' without 'Properties ???' and with no Equip/Use button | AC-109.3 |
 | 9 | `item_card_filter_empty` | click Armor filter -> 'No items match this filter.' shown and ItemCard hidden; click All filter -> ItemCard reappears; tap Escape -> pause menu closes | AC-109.3 |
 

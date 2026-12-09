@@ -1505,7 +1505,6 @@ class FakeWorld:
                             sel["display_name"],
                             sel.get("type", "Item"),
                             "?",
-                            "Unidentified — the Mage Tower can read this.",
                             "Properties ???",
                         ]
                     out.append({"class": "MordecaiItemCardWidget", "name": "SelectedItemCard",

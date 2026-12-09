@@ -182,18 +182,19 @@ def capture_death_clip(out_dir):
         if not proof["passed"]:
             raise RuntimeError(f"marketing presentation check failed: {proof}")
 
-        # Walk slightly away from spawn pickups toward the center arena Frontliners
-        # so combat happens in the center third with no pickup prompt.
-        bridge.hold("W", 0.5)
+        # Walk toward the center arena Frontliners so combat starts immediately
+        # in the center third with no pickup prompt and continuous camera motion.
+        bridge.hold("W", 0.6)
         bridge.tap("Q", hold_s=0.1)  # Fireball cast -> hit -> result in first 1-2s
-        bridge.wait(0.6)
+        bridge.hold("D", 0.35)
         bridge.click(960.0, 540.0, button="Left")
-        bridge.wait(0.4)
+        bridge.hold("A", 0.35)
         bridge.click(960.0, 540.0, button="Left")
 
-        # Keep engaging near center while Frontliners bring player HP down to death
+        # Keep actively strafing and swinging near center while Frontliners bring player HP down
         deadline = time.monotonic() + 90.0
-        swing_t = time.monotonic()
+        move_keys = ("W", "D", "S", "A")
+        move_idx = 0
         while time.monotonic() < deadline:
             st = bridge.state(["player"])
             pl = st.get("player") or {}
@@ -201,17 +202,16 @@ def capture_death_clip(out_dir):
                 death_frame = _count_frames(movie_dir)
                 break
             hp = float((pl.get("attributes") or {}).get("health") or 100.0)
-            # Nudge gently toward nearest enemy if health isn't dropping yet
-            if time.monotonic() - swing_t > 1.4 and hp > 35.0:
+            bridge.hold(move_keys[move_idx % len(move_keys)], 0.25)
+            move_idx += 1
+            if hp > 30.0:
                 bridge.click(960.0, 540.0, button="Left")
-                swing_t = time.monotonic()
-            time.sleep(0.05)
 
         if death_frame is None:
             raise RuntimeError("player did not die within timeout on DevTestMap")
 
         # Wait through the full >=4.5s death screen countdown ring drain until respawn
-        respawn_deadline = time.monotonic() + 60.0
+        respawn_deadline = time.monotonic() + 90.0
         while time.monotonic() < respawn_deadline:
             st = bridge.state(["player"])
             pl = st.get("player") or {}
@@ -223,11 +223,13 @@ def capture_death_clip(out_dir):
         if respawn_frame is None:
             raise RuntimeError("player did not respawn after death screen")
 
-        # Capture ~1.5s of live respawn after the death screen clears
+        # Capture ~1.5s of active live movement after the death screen clears
+        bridge.hold("W", 0.5)
+        bridge.hold("D", 0.5)
         target_end = respawn_frame + int(FPS * 1.5)
         tail_deadline = time.monotonic() + 30.0
         while _count_frames(movie_dir) < target_end and time.monotonic() < tail_deadline:
-            time.sleep(0.05)
+            bridge.hold("A", 0.25)
 
         bridge.quit()
         bridge = None
@@ -393,11 +395,12 @@ def main():
     probe = clip_info["probe"]
     decimate = clip_info["mpdecimate"]
     black = clip_info["blackdetect"]
-    dur = float(probe.get("duration") or 0.0)
+    dur = float(probe.get("duration_seconds") or 0.0)
+    fps_str = str(probe.get("frame_rate") or "")
 
     checks = {
         "resolution_1080p": probe.get("width") == 1920 and probe.get("height") == 1080,
-        "fps_30": probe.get("r_frame_rate") in ("30/1", "30000/1000"),
+        "fps_30": fps_str in ("30/1", "30000/1000"),
         "duration_10_to_15s": MIN_CLIP_S <= dur <= MAX_CLIP_S,
         "death_near_middle": 3.0 <= clip_info["death_at_s"] <= (dur - 4.0),
         "death_hold_ge_4s": clip_info["death_hold_s"] >= MIN_DEATH_HOLD_S,
@@ -435,15 +438,15 @@ def main():
         "## Look For",
         "- **Arena combat into death (`us109_death_screen_arena.mp4`)**: Combat starts within the first 2 seconds in the center of the arena, the Tin Tally death screen lands near the midpoint over the still-running arena, the circular countdown ring visibly drains around the countdown number for over 4 seconds, and the player respawns cleanly with the HUD restored.",
         "- **Death screen (`still_01_death_screen.png`)**: Centered World-voice plate with `YOU DIED`, 50%-alpha divider rule, circular seal countdown ring mid-drain, and session kill count over the arena.",
-        "- **Unidentified item card (`still_02_item_card_unidentified.png`)**: Pause inventory showing the enamel ItemCard with the `PURPLE · Amulet` rarity band, `?` stamp, bordered Mage Tower note row with icon, and `Properties ???` strip.",
+        "- **Unidentified item card (`still_02_item_card_unidentified.png`)**: Pause inventory showing the compact enamel ItemCard with the `PURPLE · Amulet` rarity band, `?` stamp, `Unidentified Purple Amulet` title, `Properties ???` strip, and short description (sealed Mage Tower note omitted in compact mode).",
         "- **Confirmation dialog (`still_03_quit_dialog.png`)**: Centered modal plate over the front end with risky action on the left, safe primary button focused on the right, and Move/Select hint bar below.",
         "",
         "## Capture Notes",
         f"- **Map**: `{kit.DEFAULT_MAP}` (most dressed packaged arena map with live Frontliner combat and item pickups).",
         "- **HUD & Presentation**: HUD on; no debug overlays, hit shapes, or actor name labels (`-MordecaiMarketingCapture`). Damage and heal popups are hidden in marketing captures (#219).",
-        f"- **Clip**: `us109_death_screen_arena.mp4` (`{probe.get('width')}x{probe.get('height')}`, `{probe.get('r_frame_rate')}` fps, `{dur:.2f}s`, death at `{clip_info['death_at_s']:.2f}s`, death screen held `{clip_info['death_hold_s']:.2f}s`, respawn at `{clip_info['respawn_at_s']:.2f}s`).",
+        f"- **Clip**: `us109_death_screen_arena.mp4` (`{probe.get('width')}x{probe.get('height')}`, `{fps_str}` fps, `{dur:.2f}s`, death at `{clip_info['death_at_s']:.2f}s`, death screen held `{clip_info['death_hold_s']:.2f}s`, respawn at `{clip_info['respawn_at_s']:.2f}s`).",
         f"- **Clip SHA-256**: `{clip_info['sha256']}`",
-        f"- **Unique Frames (mpdecimate)**: `{decimate.get('kept_frames')}/{decimate.get('total_frames')}` (`{100.0 * float(decimate.get('unique_ratio') or 0.0):.2f}%`).",
+        f"- **Unique Frames (mpdecimate)**: `{decimate.get('kept_frames')}/{decimate.get('input_frames')}` (`{100.0 * float(decimate.get('unique_frame_ratio') or 0.0):.2f}%`).",
         f"- **Black Frames (blackdetect)**: `{len(black.get('black_segments') or [])}` segments.",
         "",
         "## Assets",

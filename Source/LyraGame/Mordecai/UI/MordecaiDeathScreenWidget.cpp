@@ -601,7 +601,9 @@ float UMordecaiDeathScreenWidget::GetCountdownProgress() const
 void UMordecaiDeathScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	TickCountdown(InDeltaTime);
+	const UWorld* World = GetWorld();
+	const float EffectiveDelta = (World && World->GetDeltaSeconds() > 0.f) ? World->GetDeltaSeconds() : InDeltaTime;
+	TickCountdown(EffectiveDelta);
 }
 
 void UMordecaiDeathScreenWidget::TickCountdown(float DeltaSeconds)
