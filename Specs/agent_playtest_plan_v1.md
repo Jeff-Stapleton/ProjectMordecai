@@ -627,3 +627,8 @@ The contract is `Specs/story_playtests_v1.md`.
    - Mordecai's crouch is the spec'd "Sneak (Toggle)" (Ctrl / R3, `Specs/control_bindings_v1.1.md`). The Sneaking skill is "crouched movement" (`Specs/skill_sheet_v1.1.md`), owned by US-034, which is blocked on placeholder skill values.
    - T1 builds no crouch geometry or check. No crouch control is bound today: N23's C++ fix removed Lyra's crouch binding, and no C++ maps or binds `IA_Mordecai_Sneak`.
    - Recorded in `Specs/design_decisions_log.md` (2026-10-29).
+
+## Bridge Gaps (Appended)
+- **B6 Controller device connect/disconnect cannot be driven by the agent bridge (US-109 / issue #108, 2026-12-08).**
+  - `UMordecaiAgentBridgeSubsystem` injects Slate key/axis/mouse/click events only and cannot synthesize OS/platform `IPlatformInputDeviceMapper` hardware device connect or disconnect events in a packaged build.
+  - Impact: AC-109.2's `UMordecaiControllerDisconnectedScreen` / `UMordecaiControllerDisconnectSubsystem` live disconnect/reconnect flow is recorded as `PENDING TIER 4 (bridge cannot drive: device connect/disconnect)`. Tier 1 verifies `Initialize()` (`Collection.InitializeDependency<UCommonInputSubsystem>()`), real `OnInputMethodChangedNative` / `GetOnInputDeviceConnectionChange()` delegate binding, deferred layout retry, and remaining-gamepad scan.

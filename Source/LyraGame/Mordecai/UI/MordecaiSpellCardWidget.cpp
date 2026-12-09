@@ -40,6 +40,51 @@ namespace MordecaiSpellCardPrivate
 		Brush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(Radius), FSlateColor(Outline), OutlineWidth);
 		return Brush;
 	}
+
+	/** Clean enamel card primitive (Print + Outline + Face) with NO mid-card grommet. */
+	static FMordecaiUIPrimitiveSpec MakeEnamelCardSpec(
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUIPrintDepth PrintDepth,
+		EMordecaiUITheme Theme)
+	{
+		const bool bHC = Theme == EMordecaiUITheme::HighContrast;
+		const float Shift = bHC ? 1.f : 0.f;
+		const float OuterR = 13.f + Shift;
+		const float FaceR = 10.f;
+		const float PrintY = PrintDepth == EMordecaiUIPrintDepth::Menu ? 6.f : 4.f;
+		FLinearColor PrintCol = Colors.Ink;
+		PrintCol.A = bHC ? 1.f : 0.55f;
+
+		auto MakeLayer = [](FName Name, const FLinearColor& Fill, float Radius, const FMargin& Pad = FMargin(0.f), const FVector2D& Trans = FVector2D::ZeroVector)
+		{
+			FMordecaiUIPrimitiveLayer L;
+			L.Name = Name;
+			L.Brush = MakeRoundedBrush(Fill, Radius, FLinearColor::Transparent, 0.f);
+			L.Padding = Pad;
+			L.Translation = Trans;
+			return L;
+		};
+
+		FMordecaiUIPrimitiveSpec Spec;
+		Spec.OuterOutlineWidth = bHC ? 4.f : 3.f;
+		Spec.Layers = {
+			MakeLayer(TEXT("Print"), PrintCol, OuterR, FMargin(0.f), FVector2D(0.f, PrintY)),
+			MakeLayer(TEXT("Outline"), Colors.Ink, OuterR),
+			MakeLayer(TEXT("Face"), Colors.Enamel, FaceR, FMargin(3.f + Shift))
+		};
+		return Spec;
+	}
+
+	static FString FormatMetersClean(float RangeUu)
+	{
+		const float Meters = RangeUu / 100.f;
+		const float Rounded = FMath::RoundToFloat(Meters);
+		if (FMath::IsNearlyEqual(Meters, Rounded, 0.05f))
+		{
+			return FString::Printf(TEXT("%.0f m"), Rounded);
+		}
+		return FString::Printf(TEXT("%.1f m"), Meters);
+	}
 }
 
 UMordecaiSpellCardWidget::UMordecaiSpellCardWidget(const FObjectInitializer& ObjectInitializer)
@@ -119,9 +164,9 @@ void UMordecaiSpellCardWidget::BuildDefaultLayout()
 	CardWidthBox->SetVisibility(ESlateVisibility::HitTestInvisible);
 	WidgetTree->RootWidget = CardWidthBox;
 
-	const FMordecaiUIPrimitiveSpec TagSpec = FMordecaiUIPrimitiveBuilder::Tag(
+	const FMordecaiUIPrimitiveSpec CardSpec = MakeEnamelCardSpec(
 		CurrentThemeColors, EMordecaiUIPrintDepth::Menu, CurrentTheme);
-	CardTagOverlay = FMordecaiUIPrimitiveBuilder::Build(WidgetTree, TagSpec, TEXT("SpellCardTagOverlay"));
+	CardTagOverlay = FMordecaiUIPrimitiveBuilder::Build(WidgetTree, CardSpec, TEXT("SpellCardTagOverlay"));
 	CardWidthBox->SetContent(CardTagOverlay);
 
 	UVerticalBox* CardStack = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SpellCardStack"));
@@ -263,9 +308,9 @@ void UMordecaiSpellCardWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordeca
 	CurrentThemeColors = Colors;
 	if (CardTagOverlay)
 	{
-		const FMordecaiUIPrimitiveSpec TagSpec = FMordecaiUIPrimitiveBuilder::Tag(
+		const FMordecaiUIPrimitiveSpec CardSpec = MordecaiSpellCardPrivate::MakeEnamelCardSpec(
 			Colors, EMordecaiUIPrintDepth::Menu, Theme);
-		FMordecaiUIPrimitiveBuilder::Apply(CardTagOverlay, TagSpec);
+		FMordecaiUIPrimitiveBuilder::Apply(CardTagOverlay, CardSpec);
 	}
 	RefreshVisuals();
 }
@@ -378,18 +423,27 @@ void UMordecaiSpellCardWidget::RefreshVisuals()
 			LText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.InkMuted));
 			if (UHorizontalBoxSlot* LSlot = Row->AddChildToHorizontalBox(LText))
 			{
-				LSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				FSlateChildSize LabelSize(ESlateSizeRule::Fill);
+				LabelSize.Value = 0.42f;
+				LSlot->SetSize(LabelSize);
+				LSlot->SetHorizontalAlignment(HAlign_Left);
 				LSlot->SetVerticalAlignment(VAlign_Center);
 			}
 
 			UTextBlock* VText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 			VText->SetText(Value);
+			VText->SetJustification(ETextJustify::Right);
+			VText->SetAutoWrapText(true);
 			MordecaiUITypography::Apply(VText, TEXT("num_s"));
 			VText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 			if (UHorizontalBoxSlot* VSlot = Row->AddChildToHorizontalBox(VText))
 			{
+				FSlateChildSize ValSize(ESlateSizeRule::Fill);
+				ValSize.Value = 0.58f;
+				VSlot->SetSize(ValSize);
+				VSlot->SetHorizontalAlignment(HAlign_Right);
 				VSlot->SetVerticalAlignment(VAlign_Center);
-				VSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+				VSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 			}
 
 			if (UVerticalBoxSlot* RSlot = StatList->AddChildToVerticalBox(Row))
@@ -417,7 +471,7 @@ void UMordecaiSpellCardWidget::RefreshVisuals()
 		FText TargetVal = FormatTargetingType(Spell->TargetingType);
 		if (Spell->TargetingType != EMordecaiSpellTargetingType::Self && Spell->Range > 0.f)
 		{
-			TargetVal = FText::FromString(FString::Printf(TEXT("%s · %.1f m"), *TargetVal.ToString(), Spell->Range / 100.f));
+			TargetVal = FText::FromString(FString::Printf(TEXT("%s, %s"), *TargetVal.ToString(), *FormatMetersClean(Spell->Range)));
 		}
 		AddStatRow(LOCTEXT("StatTargeting", "Targeting"), TargetVal);
 

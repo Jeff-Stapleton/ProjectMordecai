@@ -32,6 +32,7 @@ namespace MordecaiItemCardPrivate
 	constexpr float RarityBandHeight = 48.f;
 
 	static const TCHAR* const GlyphPinPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_pin.T_UI_Glyph_pin");
+	static const TCHAR* const GlyphMageTowerPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_mage_tower.T_UI_Glyph_mage_tower");
 	static const TCHAR* const GlyphArrowUpPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_up.T_UI_Glyph_arrow_up");
 	static const TCHAR* const GlyphArrowDownPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_down.T_UI_Glyph_arrow_down");
 
@@ -46,6 +47,40 @@ namespace MordecaiItemCardPrivate
 		Brush.TintColor = FSlateColor(Fill);
 		Brush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(Radius), FSlateColor(Outline), OutlineWidth);
 		return Brush;
+	}
+
+	/** Clean enamel card primitive (Print + Outline + Face) with NO mid-card grommet. */
+	static FMordecaiUIPrimitiveSpec MakeEnamelCardSpec(
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUIPrintDepth PrintDepth,
+		EMordecaiUITheme Theme)
+	{
+		const bool bHC = Theme == EMordecaiUITheme::HighContrast;
+		const float Shift = bHC ? 1.f : 0.f;
+		const float OuterR = 13.f + Shift;
+		const float FaceR = 10.f;
+		const float PrintY = PrintDepth == EMordecaiUIPrintDepth::Menu ? 6.f : 4.f;
+		FLinearColor PrintCol = Colors.Ink;
+		PrintCol.A = bHC ? 1.f : 0.55f;
+
+		auto MakeLayer = [](FName Name, const FLinearColor& Fill, float Radius, const FMargin& Pad = FMargin(0.f), const FVector2D& Trans = FVector2D::ZeroVector)
+		{
+			FMordecaiUIPrimitiveLayer L;
+			L.Name = Name;
+			L.Brush = MakeRoundedBrush(Fill, Radius, FLinearColor::Transparent, 0.f);
+			L.Padding = Pad;
+			L.Translation = Trans;
+			return L;
+		};
+
+		FMordecaiUIPrimitiveSpec Spec;
+		Spec.OuterOutlineWidth = bHC ? 4.f : 3.f;
+		Spec.Layers = {
+			MakeLayer(TEXT("Print"), PrintCol, OuterR, FMargin(0.f), FVector2D(0.f, PrintY)),
+			MakeLayer(TEXT("Outline"), Colors.Ink, OuterR),
+			MakeLayer(TEXT("Face"), Colors.Enamel, FaceR, FMargin(3.f + Shift))
+		};
+		return Spec;
 	}
 
 	static FString FormatFloatClean(float Value, int32 Decimals)
@@ -117,11 +152,11 @@ FText UMordecaiItemCardWidget::GetRarityDisplayName(EMordecaiItemRarity Rarity)
 	switch (Rarity)
 	{
 	case EMordecaiItemRarity::Common: return LOCTEXT("RarityCommon", "Common");
-	case EMordecaiItemRarity::Green:  return LOCTEXT("RarityGreen", "Uncommon");
-	case EMordecaiItemRarity::Blue:   return LOCTEXT("RarityBlue", "Rare");
-	case EMordecaiItemRarity::Purple: return LOCTEXT("RarityPurple", "Epic");
-	case EMordecaiItemRarity::Red:    return LOCTEXT("RarityRed", "Mythic");
-	case EMordecaiItemRarity::Gold:   return LOCTEXT("RarityGold", "Legendary");
+	case EMordecaiItemRarity::Green:  return LOCTEXT("RarityGreen", "Green");
+	case EMordecaiItemRarity::Blue:   return LOCTEXT("RarityBlue", "Blue");
+	case EMordecaiItemRarity::Purple: return LOCTEXT("RarityPurple", "Purple");
+	case EMordecaiItemRarity::Red:    return LOCTEXT("RarityRed", "Red");
+	case EMordecaiItemRarity::Gold:   return LOCTEXT("RarityGold", "Gold");
 	default:                          return LOCTEXT("RarityCommon", "Common");
 	}
 }
@@ -275,9 +310,9 @@ void UMordecaiItemCardWidget::BuildDefaultLayout()
 	CardWidthBox->SetVisibility(ESlateVisibility::HitTestInvisible);
 	WidgetTree->RootWidget = CardWidthBox;
 
-	const FMordecaiUIPrimitiveSpec TagSpec = FMordecaiUIPrimitiveBuilder::Tag(
+	const FMordecaiUIPrimitiveSpec CardSpec = MakeEnamelCardSpec(
 		CurrentThemeColors, EMordecaiUIPrintDepth::Menu, CurrentTheme);
-	CardTagOverlay = FMordecaiUIPrimitiveBuilder::Build(WidgetTree, TagSpec, TEXT("ItemCardTagOverlay"));
+	CardTagOverlay = FMordecaiUIPrimitiveBuilder::Build(WidgetTree, CardSpec, TEXT("ItemCardTagOverlay"));
 	CardWidthBox->SetContent(CardTagOverlay);
 
 	UVerticalBox* CardStack = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ItemCardStack"));
@@ -311,7 +346,6 @@ void UMordecaiItemCardWidget::BuildDefaultLayout()
 	}
 
 	RarityBandText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("RarityBandText"));
-	RarityBandText->SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
 	MordecaiUITypography::Apply(RarityBandText, TEXT("ui_label"));
 	if (UHorizontalBoxSlot* BandTextSlot = BandRow->AddChildToHorizontalBox(RarityBandText))
 	{
@@ -414,15 +448,42 @@ void UMordecaiItemCardWidget::BuildDefaultLayout()
 		PillOuterSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// Unidentified note
+	// Unidentified Mage Tower bordered note row (icon left, text wrapping beside it; hidden in compact mode)
+	UnidentifiedNoteRow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("UnidentifiedNoteRow"));
+	UnidentifiedNoteRow->SetPadding(FMargin(12.f, 8.f, 12.f, 8.f));
+	UnidentifiedNoteRow->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* UnidSlot = BodyStack->AddChildToVerticalBox(UnidentifiedNoteRow))
+	{
+		UnidSlot->SetHorizontalAlignment(HAlign_Fill);
+		UnidSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+	}
+
+	UHorizontalBox* UnidBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("UnidentifiedNoteBox"));
+	UnidentifiedNoteRow->SetContent(UnidBox);
+
+	USizeBox* TowerIconSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("UnidentifiedNoteIconSize"));
+	TowerIconSize->SetWidthOverride(20.f);
+	TowerIconSize->SetHeightOverride(20.f);
+	UnidentifiedNoteIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("UnidentifiedNoteIcon"));
+	if (UTexture2D* TowerTex = Cast<UTexture2D>(FSoftObjectPath(GlyphMageTowerPath).TryLoad()))
+	{
+		UnidentifiedNoteIcon->SetBrushFromTexture(TowerTex, false);
+	}
+	TowerIconSize->SetContent(UnidentifiedNoteIcon);
+	if (UHorizontalBoxSlot* IconSlot = UnidBox->AddChildToHorizontalBox(TowerIconSize))
+	{
+		IconSlot->SetVerticalAlignment(VAlign_Center);
+		IconSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+	}
+
 	UnidentifiedNote = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("UnidentifiedNote"));
 	UnidentifiedNote->SetAutoWrapText(true);
 	MordecaiUITypography::Apply(UnidentifiedNote, TEXT("ui_body"));
 	UnidentifiedNote->SetVisibility(ESlateVisibility::Collapsed);
-	if (UVerticalBoxSlot* UnidSlot = BodyStack->AddChildToVerticalBox(UnidentifiedNote))
+	if (UHorizontalBoxSlot* NoteTextSlot = UnidBox->AddChildToHorizontalBox(UnidentifiedNote))
 	{
-		UnidSlot->SetHorizontalAlignment(HAlign_Fill);
-		UnidSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		NoteTextSlot->SetVerticalAlignment(VAlign_Center);
+		NoteTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
 
 	// StatList inside enamel-shade strip
@@ -503,6 +564,7 @@ void UMordecaiItemCardWidget::SetCompactMode(bool bInCompact)
 	{
 		CardWidthBox->SetWidthOverride(bCompactMode ? MordecaiItemCardPrivate::CompactCardWidth : MordecaiItemCardPrivate::FullCardWidth);
 	}
+	RefreshVisuals();
 }
 
 void UMordecaiItemCardWidget::ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
@@ -516,9 +578,9 @@ void UMordecaiItemCardWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecai
 	CurrentThemeColors = Colors;
 	if (CardTagOverlay)
 	{
-		const FMordecaiUIPrimitiveSpec TagSpec = FMordecaiUIPrimitiveBuilder::Tag(
+		const FMordecaiUIPrimitiveSpec CardSpec = MordecaiItemCardPrivate::MakeEnamelCardSpec(
 			Colors, EMordecaiUIPrintDepth::Menu, Theme);
-		FMordecaiUIPrimitiveBuilder::Apply(CardTagOverlay, TagSpec);
+		FMordecaiUIPrimitiveBuilder::Apply(CardTagOverlay, CardSpec);
 	}
 	RefreshVisuals();
 }
@@ -548,7 +610,12 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		if (ItemTypeText) ItemTypeText->SetVisibility(ESlateVisibility::Collapsed);
 		if (EquippedPill) EquippedPill->SetVisibility(ESlateVisibility::Collapsed);
 		if (UnidentifiedStamp) UnidentifiedStamp->SetVisibility(ESlateVisibility::Collapsed);
-		if (UnidentifiedNote) UnidentifiedNote->SetVisibility(ESlateVisibility::Collapsed);
+		if (UnidentifiedNoteRow) UnidentifiedNoteRow->SetVisibility(ESlateVisibility::Collapsed);
+		if (UnidentifiedNote)
+		{
+			UnidentifiedNote->SetText(FText::GetEmpty());
+			UnidentifiedNote->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		if (StatStripBorder) StatStripBorder->SetVisibility(ESlateVisibility::Collapsed);
 		if (EffectList) EffectList->SetVisibility(ESlateVisibility::Collapsed);
 		if (DescriptionText) DescriptionText->SetVisibility(ESlateVisibility::Collapsed);
@@ -611,11 +678,11 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 
 	if (RarityBandText)
 	{
-		const FText RarityWord = GetRarityDisplayName(CardData.Rarity);
+		const FText RarityWordUpper = FText::FromString(GetRarityDisplayName(CardData.Rarity).ToString().ToUpper());
 		const FText SubLabel = !CardData.SubtypeLabel.IsEmpty()
 			? CardData.SubtypeLabel
 			: GetItemTypeDisplayName(CardData.ItemType);
-		RarityBandText->SetText(FText::Format(LOCTEXT("RarityBandFmt", "{0} · {1}"), RarityWord, SubLabel));
+		RarityBandText->SetText(FText::Format(LOCTEXT("RarityBandFmt", "{0} · {1}"), RarityWordUpper, SubLabel));
 		RarityBandText->SetColorAndOpacity(FSlateColor(BandFg));
 	}
 
@@ -664,17 +731,36 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 		}
 	}
 
-	// Unidentified note
+	// Unidentified Mage Tower note row (full card only; hidden in compact mode per ItemCard/README.md)
+	const bool bShowUnidNote = CardData.bIsUnidentified && !bCompactMode;
+	if (UnidentifiedNoteRow)
+	{
+		if (bShowUnidNote)
+		{
+			UnidentifiedNoteRow->SetBrush(MakeRoundedBrush(CurrentThemeColors.EnamelShade, 6.f, CurrentThemeColors.InkMuted, 2.f));
+			UnidentifiedNoteRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			UnidentifiedNoteRow->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	if (UnidentifiedNoteIcon)
+	{
+		UnidentifiedNoteIcon->SetColorAndOpacity(CurrentThemeColors.Ink);
+		UnidentifiedNoteIcon->SetVisibility(bShowUnidNote ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (UnidentifiedNote)
 	{
-		if (CardData.bIsUnidentified)
+		if (bShowUnidNote)
 		{
 			UnidentifiedNote->SetText(LOCTEXT("MageTowerNote", "Unidentified — the Mage Tower can read this."));
-			UnidentifiedNote->SetColorAndOpacity(FSlateColor(CurrentThemeColors.InkMuted));
+			UnidentifiedNote->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 			UnidentifiedNote->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 		else
 		{
+			UnidentifiedNote->SetText(FText::GetEmpty());
 			UnidentifiedNote->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
@@ -723,15 +809,15 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 					VSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
 				}
 
-				// Redundant comparison delta: arrow glyph + sign + Tin Tally DeltaUp/DeltaDown (never StaminaGreen/Red, D6/D7)
+				// Redundant comparison delta: filled delta-up/delta-down pill with Ink border, arrow glyph, sign, and Ink text (ItemCard/README.md)
 				if (Stat.DeltaDirection != EMordecaiStatDeltaDirection::None && !Stat.DeltaText.IsEmpty())
 				{
 					const bool bBetter = Stat.DeltaDirection == EMordecaiStatDeltaDirection::Better;
-					const FLinearColor DeltaColor = bBetter ? CurrentThemeColors.DeltaUp : CurrentThemeColors.DeltaDown;
+					const FLinearColor DeltaFill = bBetter ? CurrentThemeColors.DeltaUp : CurrentThemeColors.DeltaDown;
 
 					UBorder* DeltaPill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-					DeltaPill->SetPadding(FMargin(6.f, 2.f, 6.f, 2.f));
-					DeltaPill->SetBrush(MakeRoundedBrush(CurrentThemeColors.Plate, 6.f, DeltaColor, 1.5f));
+					DeltaPill->SetPadding(FMargin(8.f, 3.f, 8.f, 3.f));
+					DeltaPill->SetBrush(MakeRoundedBrush(DeltaFill, 12.f, CurrentThemeColors.Ink, OutlineW));
 
 					UHorizontalBox* DeltaRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 					DeltaPill->SetContent(DeltaRow);
@@ -744,7 +830,7 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 						ArrowBox->SetHeightOverride(12.f);
 						UImage* ArrowImg = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 						ArrowImg->SetBrushFromTexture(ArrowTex, false);
-						ArrowImg->SetColorAndOpacity(DeltaColor);
+						ArrowImg->SetColorAndOpacity(CurrentThemeColors.Ink);
 						ArrowBox->SetContent(ArrowImg);
 						if (UHorizontalBoxSlot* ASlot = DeltaRow->AddChildToHorizontalBox(ArrowBox))
 						{
@@ -756,7 +842,7 @@ void UMordecaiItemCardWidget::RefreshVisuals()
 					UTextBlock* DeltaText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 					DeltaText->SetText(Stat.DeltaText);
 					MordecaiUITypography::Apply(DeltaText, TEXT("num_s"));
-					DeltaText->SetColorAndOpacity(FSlateColor(DeltaColor));
+					DeltaText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 					if (UHorizontalBoxSlot* DSlot = DeltaRow->AddChildToHorizontalBox(DeltaText))
 					{
 						DSlot->SetVerticalAlignment(VAlign_Center);

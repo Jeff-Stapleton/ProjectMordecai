@@ -752,6 +752,8 @@ class FakeWorld:
         self.simulate_frontend_dialog = False
         self.frontend_dialog_open = False
         self.frontend_dialog_focus = 1
+        self.frontend_dialog_initial_focus = 1
+        self.frontend_dialog_back_cancels = True
         self.cursor = None
         self.virtual_cursor = False
         self.events = []           # (due real time, fn(world))
@@ -972,11 +974,15 @@ class FakeWorld:
                 elif key in ("Right", "Gamepad_DPad_Right"):
                     self.frontend_dialog_focus = 1
                 elif key in ("Escape", "Gamepad_FaceButton_Right"):
-                    self.frontend_dialog_open = False
+                    if self.frontend_dialog_back_cancels:
+                        self.frontend_dialog_open = False
+                elif key in ("Enter", "Gamepad_FaceButton_Bottom"):
+                    if self.frontend_dialog_focus == 1:
+                        self.frontend_dialog_open = False
                 return
             if key == "Gamepad_FaceButton_Bottom":
                 self.frontend_dialog_open = True
-                self.frontend_dialog_focus = 1
+                self.frontend_dialog_focus = self.frontend_dialog_initial_focus
                 return
             return
         if self.menu_open:
@@ -1484,8 +1490,8 @@ class FakeWorld:
                     sel = next((it for it in vis_items if it["instance_id"] == self.selected_item_id),
                                vis_items[0])
                     rarity_word = {
-                        "Common": "COMMON", "White": "COMMON", "Green": "UNCOMMON",
-                        "Blue": "RARE", "Purple": "EPIC", "Red": "LEGENDARY",
+                        "Common": "COMMON", "White": "COMMON", "Green": "GREEN",
+                        "Blue": "BLUE", "Purple": "PURPLE", "Red": "RED", "Gold": "GOLD",
                     }.get(sel.get("rarity", "Common"), sel.get("rarity", "COMMON").upper())
                     if sel["identified"]:
                         card_texts = [
@@ -1508,22 +1514,23 @@ class FakeWorld:
                                 "buttons": []})
         if self.simulate_frontend_dialog and self.frontend_dialog_open:
             dlg_buttons = [
-                {"id": "DialogBtn_0", "label": "Quit", "center": [540, 420], "enabled": True,
-                 "index": 0, "primary": False, "focused": self.frontend_dialog_focus == 0},
-                {"id": "DialogBtn_1", "label": "Cancel", "center": [740, 420], "enabled": True,
-                 "index": 1, "primary": True, "focused": self.frontend_dialog_focus == 1},
+                {"index": 0, "label": "Yes", "primary": False, "focused": self.frontend_dialog_focus == 0,
+                 "center": [540, 420], "rect": [464, 392, 152, 56]},
+                {"index": 1, "label": "No", "primary": True, "focused": self.frontend_dialog_focus == 1,
+                 "center": [740, 420], "rect": [664, 392, 152, 56]},
             ]
             out.append({
                 "class": "MordecaiConfirmationDialog",
                 "name": "MordecaiConfirmationDialog_0",
                 "rect": [360, 220, 560, 280],
-                "texts": ["Quit Game", "Are you sure you want to quit the game?", "Quit", "Cancel"],
-                "buttons": [{"id": b["id"], "label": b["label"], "center": b["center"], "enabled": True}
+                "texts": ["Exit Game", "Are you sure you want to quit the game?", "Yes", "No"],
+                "buttons": [{"id": f"DialogBtn_{b['index']}", "label": b["label"], "center": b["center"], "enabled": True}
                             for b in dlg_buttons],
                 "dialog": {
                     "is_error": False,
-                    "title": "Quit Game",
+                    "title": "Exit Game",
                     "body": "Are you sure you want to quit the game?",
+                    "layer": "UI.Layer.Modal",
                     "safe_button_index": 1,
                     "focused_index": self.frontend_dialog_focus,
                     "buttons": dlg_buttons,

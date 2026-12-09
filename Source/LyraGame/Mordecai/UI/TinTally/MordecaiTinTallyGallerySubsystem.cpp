@@ -2035,7 +2035,7 @@ namespace
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		AddText(Tree, Canvas, TEXT("ITEM CARDS · IDENTIFIED COMPARE · UNIDENTIFIED · LEGENDARY (NO EQUIP/USE)"),
+		AddText(Tree, Canvas, TEXT("ITEM CARDS · IDENTIFIED COMPARE · UNIDENTIFIED · GOLD (NO EQUIP/USE)"),
 			TEXT("kicker"), Colors.Text, 80.f, 44.f, 1760.f, 28.f);
 
 		// 1. Rare identified weapon with equipped pill + comparison deltas

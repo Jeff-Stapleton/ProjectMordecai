@@ -213,6 +213,12 @@ private:
 	TObjectPtr<UTextBlock> UnidentifiedStampText;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UBorder> UnidentifiedNoteRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> UnidentifiedNoteIcon;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> StatStripBorder;
 
 	UPROPERTY(Transient)
