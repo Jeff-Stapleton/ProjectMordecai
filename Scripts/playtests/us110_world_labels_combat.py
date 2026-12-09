@@ -191,11 +191,16 @@ def _poll_hit_with_pop(bridge, before_hp, before_max_t, target_fn, before_pop_sn
     last_state = None
     new_pops = []
     seen_new_pop_texts = set()
+    stale_snap = dict(before_pop_snap or {})
     after_hp = before_hp
     while time.monotonic() < deadline:
         st = bridge.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
         last_state = st
-        for txt in _new_pop_widget_texts(st.get("widgets"), before_pop_snap):
+        cur_snap = _pop_widget_snapshot(st.get("widgets"))
+        for name in list(stale_snap.keys()):
+            if name not in cur_snap:
+                del stale_snap[name]
+        for txt in _new_pop_widget_texts(st.get("widgets"), stale_snap):
             seen_new_pop_texts.add(txt)
         pops = list((st.get("player") or {}).get("damage_pops") or [])
         new_pops = [p for p in pops if float(p.get("spawn_world_time", 0.0)) > before_max_t]
@@ -486,13 +491,18 @@ class Run(kit.PlaytestRun):
 
             heal_pops = []
             heal_texts = set()
+            stale_heal_snap = dict(pre_pop_snap)
             post_hp = pre_hp
             deadline = time.monotonic() + 6.0
             while time.monotonic() < deadline:
                 st = b.state(("player", "widgets"))
                 cur_hp, _ = _player_hp(st)
                 post_hp = cur_hp
-                for txt in _new_pop_widget_texts(st.get("widgets"), pre_pop_snap):
+                cur_snap = _pop_widget_snapshot(st.get("widgets"))
+                for name in list(stale_heal_snap.keys()):
+                    if name not in cur_snap:
+                        del stale_heal_snap[name]
+                for txt in _new_pop_widget_texts(st.get("widgets"), stale_heal_snap):
                     heal_texts.add(txt)
                 pops = list((st.get("player") or {}).get("damage_pops") or [])
                 heal_pops = [

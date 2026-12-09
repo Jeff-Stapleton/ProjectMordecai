@@ -1928,7 +1928,7 @@ namespace
 		}
 
 		// BottomCanvas (local y 0..716, full card y 870..1586): Modifiers 4x2 grid + SpecBand
-		AddText(Tree, BottomCanvas, TEXT("Modifiers"), TEXT("ui_label"), Colors.Text, 24.f, 16.f, 912.f, 28.f);
+		AddText(Tree, BottomCanvas, TEXT("Modifiers"), TEXT("ui_label"), Colors.Text, 24.f, 46.f, 912.f, 28.f);
 
 		struct FModCell
 		{
@@ -1957,23 +1957,23 @@ namespace
 			const int32 Row = idx / 4;
 			const int32 Col = idx % 4;
 			const float X = 24.f + Col * (ModW + ModGap);
-			const float Y = 56.f + Row * 168.f;
-			AddBox(Tree, BottomCanvas, ModCells[idx].Floor, X, Y, ModW, 124.f, 12.f);
-			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 124.f);
+			const float Y = 88.f + Row * 168.f;
+			AddBox(Tree, BottomCanvas, ModCells[idx].Floor, X, Y, ModW, 120.f, 12.f);
+			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 120.f);
 			if (ModCells[idx].bNoPop)
 			{
 				const float CX = X + ModW * 0.5f;
-				AddBox(Tree, BottomCanvas, Colors.WorldShade, CX - 38.f, Y + 88.f, 76.f, 20.f, 10.f);
-				AddBox(Tree, BottomCanvas, BodyBasic, CX - 19.f, Y + 26.f, 38.f, 70.f, 17.f);
+				AddBox(Tree, BottomCanvas, Colors.WorldShade, CX - 38.f, Y + 86.f, 76.f, 20.f, 10.f);
+				AddBox(Tree, BottomCanvas, BodyBasic, CX - 19.f, Y + 24.f, 38.f, 70.f, 17.f);
 			}
 			else
 			{
-				PlacePopCentered(BottomCanvas, *FString::Printf(TEXT("DN_M_%s"), ModCells[idx].Id), X + ModW * 0.5f, Y + 62.f, ModCells[idx].Entry);
+				PlacePopCentered(BottomCanvas, *FString::Printf(TEXT("DN_M_%s"), ModCells[idx].Id), X + ModW * 0.5f, Y + 60.f, ModCells[idx].Entry);
 			}
-			AddText(Tree, BottomCanvas, ModCells[idx].Caption, TEXT("ui_label"), Colors.Text, X, Y + 130.f, ModW, 28.f, ETextJustify::Center);
+			AddText(Tree, BottomCanvas, ModCells[idx].Caption, TEXT("ui_label"), Colors.Text, X, Y + 126.f, ModW, 28.f, ETextJustify::Center);
 		}
 
-		AddSpecBand(Tree, BottomCanvas, Colors, 420.f, 296.f,
+		AddSpecBand(Tree, BottomCanvas, Colors, 490.f, 226.f,
 			TEXT("Glyph rule"),
 			TEXT("Every non-Physical number carries its type glyph in the stamp. Physical, Slash, Pierce and Blunt carry none: colour alone marks melee."),
 			TEXT("Stamp"),
