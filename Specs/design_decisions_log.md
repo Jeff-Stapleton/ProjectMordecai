@@ -753,3 +753,11 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 
 - Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story.
 - Source: PM call (2026-12-08, decided by the coordinator for Jeff for US-108 / issue #107).
+
+---
+
+## 2026-12-08 — DECIDED (coordinator for Jeff): Pause shell focus ring follows `:focus-visible` (US-242 / issue #242, supersedes 2026-12-08 US-108 mouse-focus ring call)
+
+- Supersedes the 2026-12-08 US-108 PM call ("Accept for US-108 that the tab focus ring also shows after a mouse click and on open", `stories/PLANNER_LOG.md:3164`).
+- `UMordecaiPauseMenuWidget` now follows the PauseShell card's `:focus-visible` rule: `TabFocusRing` is shown when the pause menu opens via keyboard/gamepad and on keyboard/gamepad-caused focus (`EFocusCause::Navigation`, `EFocusCause::SetDirectly`, or Gamepad input mode), and is hidden on mouse-caused focus (`EFocusCause::Mouse`) and pointer clicks (`OnMouseButtonDown`, including clicking an already-focused tab).
+- Source: PM call (2026-12-08, decided by the coordinator for Jeff for US-242 / issue #242).

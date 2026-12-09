@@ -3162,3 +3162,7 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 3. **Pause spike / queue rail shell (PM call, 2026-12-08):** The pause spike/queue rail shell may be present but empty; ticket history and behavior belong to US-114.
 4. **Inventory FilterBar placement (PM call, 2026-12-08):** "Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story."
 5. **Focus ring on mouse-caused focus (PM call, 2026-12-08):** Accept for US-108 that the tab focus ring also shows after a mouse click and on open (the spec's :focus-visible behaviour is deferred to a follow-up issue). AC-108.6 ticked by the coordinator after comparing the package 751330ad captures with the rendered previews in both themes.
+
+## 2026-12-08 — US-242 / GitHub #242: Pause Shell Follow-ups PM Call Logged
+
+1. **Focus ring `:focus-visible` (PM call, 2026-12-08, supersedes item 5 above):** The pause shell focus ring (`TabFocusRing`) now follows `:focus-visible`: visible on menu open via keyboard/gamepad and on keyboard/gamepad-caused focus (`EFocusCause::Navigation`, `EFocusCause::SetDirectly`, or Gamepad input mode); hidden after mouse-caused focus (`EFocusCause::Mouse`) and pointer clicks (`OnMouseButtonDown`, including clicking an already keyboard-focused tab). Logged alongside `Specs/design_decisions_log.md`.
