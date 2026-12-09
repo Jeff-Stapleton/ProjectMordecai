@@ -72,6 +72,7 @@ class TestUs110Playtests(unittest.TestCase):
             def __init__(self):
                 super().__init__(
                     map="/MordecaiCore/Game/Maps/CombatTestMap",
+                    arena_walls=False,
                     enemies=[
                         {"label": "BP_MordecaiEnemy_TestDummy_C_0",
                          "class": "BP_MordecaiEnemy_TestDummy_C",
@@ -93,6 +94,7 @@ class TestUs110Playtests(unittest.TestCase):
                 if button == "Left":
                     dummy = self.enemies[0]
                     dummy["health"] = max(0.0, dummy["health"] - 16.0)
+                    dummy["posture"] = max(0.0, dummy["posture"] - 12.0)
                     self.tick_t += 1.0
                     self.damage_pops.append({
                         "amount": 16,
@@ -102,6 +104,18 @@ class TestUs110Playtests(unittest.TestCase):
                         "spawn_world_time": self.tick_t,
                     })
                 return res
+
+            def _actors(self, radius, include_all):
+                actors = super()._actors(radius, include_all)
+                for a in actors:
+                    if a.get("kind") == "enemy":
+                        for e in self.enemies:
+                            if e["label"] == a.get("label"):
+                                a["posture"] = {
+                                    "current": float(e["posture"]),
+                                    "max": float(e["max_posture"]),
+                                }
+                return actors
 
             def state(self, sections=None, radius=1500.0, include_all_actors=False):
                 st = super().state(
@@ -137,6 +151,7 @@ class TestUs110Playtests(unittest.TestCase):
                 by_name = {c["name"]: c for c in rep.get("checks") or []}
                 self.assertEqual(by_name["kbm_hit_pop_and_tag"]["status"], "FAIL",
                                  by_name.get("kbm_hit_pop_and_tag"))
+                self.assertIn("pop", (by_name["kbm_hit_pop_and_tag"].get("detail") or "").lower())
             finally:
                 server.stop()
 
