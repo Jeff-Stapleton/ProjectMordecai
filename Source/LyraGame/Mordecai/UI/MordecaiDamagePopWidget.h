@@ -46,6 +46,12 @@ public:
 		EMordecaiUITheme Theme,
 		const FMordecaiUIThemeColors& Colors);
 
+	/**
+	 * Set fade alpha cleanly over the last 300ms without Slate turning digits grey:
+	 * enables bSeparateFillAlpha on the ink outline and drops shadow alpha when fading.
+	 */
+	void SetFadeAlpha(float Alpha);
+
 	/** Pure formatting rules for Tier 1 testing & deterministic display. */
 	static FString FormatDisplayText(const FMordecaiDamagePopEntry& Entry);
 
@@ -92,6 +98,9 @@ private:
 	TObjectPtr<UTextBlock> DigitsText;
 
 	UPROPERTY()
+	TObjectPtr<USizeBox> StampSizeBox;
+
+	UPROPERTY()
 	TObjectPtr<UBorder> StampOuterInk;
 
 	UPROPERTY()
@@ -102,4 +111,7 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UImage> ModifierGlyphImage;
+
+	FLinearColor CachedInkColor = FMordecaiUIThemeColors::MakeDiorama().Ink;
+	bool bCachedUseHaloShadow = false;
 };

@@ -39,7 +39,6 @@ namespace MordecaiEnemyTagPrivate
 	static constexpr float TrailDrainPerSecond = 1.f / 0.45f;
 	static constexpr int32 MaxVisibleStatusTokens = 3;
 	static constexpr float StatusTokenSizePx = 30.f;
-	static constexpr float CriticalThreshold = 0.25f;
 
 	static const TCHAR* PatternFillMaterialPath =
 		TEXT("/MordecaiCore/UI/TinTally/Materials/M_UI_PatternFill.M_UI_PatternFill");
@@ -140,6 +139,11 @@ void UMordecaiEnemyIndicatorWidget::NativeTick(const FGeometry& MyGeometry, floa
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	if (bFreezePreviewState)
+	{
+		return;
+	}
+
 	const float TargetPercent = (CachedMaxHealth > 0.f)
 		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
 		: 0.f;
@@ -176,46 +180,110 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 	Root->SetVisibility(ESlateVisibility::HitTestInvisible);
 	WidgetTree->RootWidget = Root;
 
-	// --- Row 1: TierMarks + NamePill ---
+	// --- Row 1: Optional Miniboss ribbon wings + Rounded NamePill (with TierMarks INSIDE) ---
 	HeaderRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
 	if (UVerticalBoxSlot* HeaderSlot = Root->AddChildToVerticalBox(HeaderRow))
 	{
 		HeaderSlot->SetHorizontalAlignment(HAlign_Center);
-		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 3.f));
+		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 	}
 
-	TierMarks = WidgetTree->ConstructWidget<UHorizontalBox>(
-		UHorizontalBox::StaticClass(), TEXT("TierMarks"));
-	if (UHorizontalBoxSlot* MarksSlot = HeaderRow->AddChildToHorizontalBox(TierMarks))
+	USizeBox* LeftRibbonSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("MinibossRibbonLeftSize"));
+	LeftRibbonSize->SetWidthOverride(24.f);
+	LeftRibbonSize->SetHeightOverride(26.f);
+	MinibossRibbonLeft = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("MinibossRibbonLeft"));
+	MinibossRibbonLeft->SetVisibility(ESlateVisibility::Collapsed);
+	LeftRibbonSize->SetContent(MinibossRibbonLeft);
+	if (UHorizontalBoxSlot* LSlot = HeaderRow->AddChildToHorizontalBox(LeftRibbonSize))
 	{
-		MarksSlot->SetHorizontalAlignment(HAlign_Center);
-		MarksSlot->SetVerticalAlignment(VAlign_Center);
-		MarksSlot->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
+		LSlot->SetVerticalAlignment(VAlign_Center);
+		LSlot->SetPadding(FMargin(0.f, 0.f, -6.f, 0.f));
 	}
 
-	NamePill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("NamePill"));
-	NamePill->SetPadding(FMargin(8.f, 2.f, 8.f, 2.f));
-	NamePill->SetVisibility(ESlateVisibility::Collapsed);
-	if (UHorizontalBoxSlot* PillSlot = HeaderRow->AddChildToHorizontalBox(NamePill))
+	NamePillInkBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("NamePillInkBorder"));
+	NamePillInkBorder->SetPadding(FMargin(3.f, 3.f, 3.f, 6.f));
+	NamePillInkBorder->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* PillSlot = HeaderRow->AddChildToHorizontalBox(NamePillInkBorder))
 	{
 		PillSlot->SetHorizontalAlignment(HAlign_Center);
 		PillSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
+	USizeBox* NamePillSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("NamePillSize"));
+	NamePillSize->SetHeightOverride(32.f);
+	NamePillInkBorder->SetContent(NamePillSize);
+
+	NamePill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("NamePill"));
+	NamePill->SetPadding(FMargin(12.f, 2.f, 12.f, 2.f));
+	NamePill->SetVisibility(ESlateVisibility::Collapsed);
+	NamePillSize->SetContent(NamePill);
+
+	NamePillRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("NamePillRow"));
+	NamePill->SetContent(NamePillRow);
+
+	// Tier diamonds / summon glyph live INSIDE NamePill, left of NameText (EnemyTag.css)
+	TierMarks = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("TierMarks"));
+	TierMarks->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* MarksSlot = NamePillRow->AddChildToHorizontalBox(TierMarks))
+	{
+		MarksSlot->SetHorizontalAlignment(HAlign_Center);
+		MarksSlot->SetVerticalAlignment(VAlign_Center);
+		MarksSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	}
+
 	NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("NameText"));
 	NameText->SetText(FText::GetEmpty());
 	MordecaiUITypography::Apply(NameText, TEXT("ui_label"));
-	NamePill->SetContent(NameText);
+	if (UHorizontalBoxSlot* NameSlot = NamePillRow->AddChildToHorizontalBox(NameText))
+	{
+		NameSlot->SetVerticalAlignment(VAlign_Center);
+	}
 
-	// --- Row 2: 150px Dual-Edged Gauge (Health + Posture) ---
+	USizeBox* RightRibbonSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("MinibossRibbonRightSize"));
+	RightRibbonSize->SetWidthOverride(24.f);
+	RightRibbonSize->SetHeightOverride(26.f);
+	MinibossRibbonRight = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("MinibossRibbonRight"));
+	MinibossRibbonRight->SetVisibility(ESlateVisibility::Collapsed);
+	RightRibbonSize->SetContent(MinibossRibbonRight);
+	if (UHorizontalBoxSlot* RSlot = HeaderRow->AddChildToHorizontalBox(RightRibbonSize))
+	{
+		RSlot->SetVerticalAlignment(VAlign_Center);
+		RSlot->SetPadding(FMargin(-6.f, 0.f, 0.f, 0.f));
+	}
+
+	// --- Row 2: [FarTierMarks (Far LOD only)] + 150px/112px Dual-Edged Gauge (Health + Posture) ---
+	UHorizontalBox* GaugeRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("GaugeRow"));
+	if (UVerticalBoxSlot* GaugeRowSlot = Root->AddChildToVerticalBox(GaugeRow))
+	{
+		GaugeRowSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+
+	FarTierMarks = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("FarTierMarks"));
+	FarTierMarks->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* FarMarksSlot = GaugeRow->AddChildToHorizontalBox(FarTierMarks))
+	{
+		FarMarksSlot->SetVerticalAlignment(VAlign_Center);
+		FarMarksSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	}
+
 	HealthBarSize = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("HealthBarSize"));
 	HealthBarSize->SetWidthOverride(NearGaugeWidthPx);
-	HealthBarSize->SetHeightOverride(27.f);
-	if (UVerticalBoxSlot* BarSlot = Root->AddChildToVerticalBox(HealthBarSize))
+	HealthBarSize->SetHeightOverride(31.f);
+	if (UHorizontalBoxSlot* BarSlot = GaugeRow->AddChildToHorizontalBox(HealthBarSize))
 	{
-		BarSlot->SetHorizontalAlignment(HAlign_Center);
+		BarSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
 	UOverlay* GaugeOuterOverlay = WidgetTree->ConstructWidget<UOverlay>(
@@ -224,7 +292,7 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 
 	GaugeInkBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GaugeInkBorder"));
-	GaugeInkBorder->SetPadding(FMargin(3.f));
+	GaugeInkBorder->SetPadding(FMargin(3.f, 3.f, 3.f, 6.f));
 	if (UOverlaySlot* InkSlot = GaugeOuterOverlay->AddChildToOverlay(GaugeInkBorder))
 	{
 		InkSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -236,10 +304,15 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 	GaugeRimBorder->SetPadding(FMargin(2.f));
 	GaugeInkBorder->SetContent(GaugeRimBorder);
 
+	GaugeInnerInk = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("GaugeInnerInk"));
+	GaugeInnerInk->SetPadding(FMargin(2.f));
+	GaugeRimBorder->SetContent(GaugeInnerInk);
+
 	GaugeWellBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GaugeWellBorder"));
 	GaugeWellBorder->SetPadding(FMargin(0.f));
-	GaugeRimBorder->SetContent(GaugeWellBorder);
+	GaugeInnerInk->SetContent(GaugeWellBorder);
 
 	UVerticalBox* LanesBox = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("GaugeLanes"));
@@ -418,6 +491,7 @@ void UMordecaiEnemyIndicatorWidget::BindIndicator_Implementation(UIndicatorDescr
 	{
 		EnemyTier = Enemy->EnemyTier;
 		EnemyDisplayName = Enemy->EnemyDisplayName;
+		bFreezePreviewState = false;
 
 		if (UMordecaiPostureSystem* PostureSys = Enemy->GetPostureSystem())
 		{
@@ -720,7 +794,7 @@ void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
 	}
 	if (HealthBarSize && !bIsFarLOD)
 	{
-		HealthBarSize->SetHeightOverride(bVulnerable ? 30.f : 27.f);
+		HealthBarSize->SetHeightOverride(bVulnerable ? 34.f : 31.f);
 	}
 	if (CriticalBrackets)
 	{
@@ -733,10 +807,14 @@ void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
 {
 	using namespace MordecaiEnemyTagPrivate;
 
-	if (TierMarks && WidgetTree)
+	auto PopulateMarks = [this](UHorizontalBox* TargetBox, bool bIncludeSummon)
 	{
-		TierMarks->ClearChildren();
-		if (EnemyTier == EMordecaiEnemyTier::Summon)
+		if (!TargetBox || !WidgetTree)
+		{
+			return;
+		}
+		TargetBox->ClearChildren();
+		if (bIncludeSummon && EnemyTier == EMordecaiEnemyTier::Summon)
 		{
 			UImage* SummonIcon = WidgetTree->ConstructWidget<UImage>(
 				UImage::StaticClass(), NAME_None);
@@ -744,54 +822,86 @@ void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
 			{
 				SummonIcon->SetBrushFromTexture(Tex);
 			}
-			SummonIcon->SetColorAndOpacity(CurrentThemeColors.Rim);
-			SummonIcon->SetDesiredSizeOverride(FVector2D(14.f, 14.f));
-			if (UHorizontalBoxSlot* HSlot = TierMarks->AddChildToHorizontalBox(SummonIcon))
+			SummonIcon->SetColorAndOpacity(CurrentThemeColors.TextMuted);
+			SummonIcon->SetDesiredSizeOverride(FVector2D(20.f, 20.f));
+			if (UHorizontalBoxSlot* HSlot = TargetBox->AddChildToHorizontalBox(SummonIcon))
 			{
 				HSlot->SetVerticalAlignment(VAlign_Center);
 			}
-			TierMarks->SetVisibility(ESlateVisibility::HitTestInvisible);
+			TargetBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+			return;
+		}
+
+		int32 DiamondCount = 0;
+		switch (EnemyTier)
+		{
+		case EMordecaiEnemyTier::Elite:    DiamondCount = 1; break;
+		case EMordecaiEnemyTier::Champion: DiamondCount = 2; break;
+		case EMordecaiEnemyTier::Miniboss: DiamondCount = 3; break;
+		default:                           DiamondCount = 0; break;
+		}
+		for (int32 i = 0; i < DiamondCount; ++i)
+		{
+			USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+			Box->SetWidthOverride(11.f);
+			Box->SetHeightOverride(11.f);
+			UBorder* Diamond = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+			Diamond->SetBrush(MakeRoundedBrush(
+				CurrentThemeColors.Good, 1.f, CurrentThemeColors.Ink, 2.f));
+			Diamond->SetRenderTransformAngle(45.f);
+			Box->AddChild(Diamond);
+			if (UHorizontalBoxSlot* HSlot = TargetBox->AddChildToHorizontalBox(Box))
+			{
+				HSlot->SetVerticalAlignment(VAlign_Center);
+				HSlot->SetPadding(FMargin(3.f, 0.f, 3.f, 0.f));
+			}
+		}
+		TargetBox->SetVisibility(
+			DiamondCount > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	};
+
+	PopulateMarks(TierMarks, /*bIncludeSummon=*/true);
+	if (FarTierMarks)
+	{
+		if (bIsFarLOD)
+		{
+			PopulateMarks(FarTierMarks, /*bIncludeSummon=*/false);
 		}
 		else
 		{
-			int32 DiamondCount = 0;
-			switch (EnemyTier)
-			{
-			case EMordecaiEnemyTier::Elite:    DiamondCount = 1; break;
-			case EMordecaiEnemyTier::Champion: DiamondCount = 2; break;
-			case EMordecaiEnemyTier::Miniboss: DiamondCount = 3; break;
-			default:                           DiamondCount = 0; break;
-			}
-			for (int32 i = 0; i < DiamondCount; ++i)
-			{
-				USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-				Box->SetWidthOverride(8.f);
-				Box->SetHeightOverride(8.f);
-				UBorder* Diamond = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-				Diamond->SetBrush(MakeRoundedBrush(
-					CurrentThemeColors.Good, 1.f, CurrentThemeColors.Ink, 1.5f));
-				Diamond->SetRenderTransformAngle(45.f);
-				Box->AddChild(Diamond);
-				if (UHorizontalBoxSlot* HSlot = TierMarks->AddChildToHorizontalBox(Box))
-				{
-					HSlot->SetVerticalAlignment(VAlign_Center);
-					HSlot->SetPadding(FMargin(2.f, 0.f, 2.f, 0.f));
-				}
-			}
-			TierMarks->SetVisibility(
-				DiamondCount > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			FarTierMarks->ClearChildren();
+			FarTierMarks->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
 
 	const bool bHasName = !EnemyDisplayName.IsEmpty();
+	const bool bShowPill = !bIsFarLOD && (bHasName || EnemyTier != EMordecaiEnemyTier::Basic);
 	if (NameText)
 	{
 		NameText->SetText(bHasName ? EnemyDisplayName : FText::GetEmpty());
+		NameText->SetVisibility(bHasName ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (NamePillInkBorder)
+	{
+		NamePillInkBorder->SetVisibility(bShowPill ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (NamePill)
 	{
-		NamePill->SetVisibility(
-			(bHasName && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		NamePill->SetVisibility(bShowPill ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	const bool bShowRibbon = !bIsFarLOD && (EnemyTier == EMordecaiEnemyTier::Miniboss);
+	const ESlateVisibility RibbonVis = bShowRibbon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	if (MinibossRibbonLeft)
+	{
+		MinibossRibbonLeft->SetVisibility(RibbonVis);
+	}
+	if (MinibossRibbonRight)
+	{
+		MinibossRibbonRight->SetVisibility(RibbonVis);
+	}
+	if (HeaderRow)
+	{
+		HeaderRow->SetVisibility(bShowPill ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -800,13 +910,9 @@ void UMordecaiEnemyIndicatorWidget::UpdateLODVisibility()
 	if (HealthBarSize)
 	{
 		HealthBarSize->SetWidthOverride(bIsFarLOD ? FarGaugeWidthPx : NearGaugeWidthPx);
-		HealthBarSize->SetHeightOverride(bIsFarLOD ? 20.f : ((bKnockedDown || bPostureBroken) ? 30.f : 27.f));
+		HealthBarSize->SetHeightOverride(bIsFarLOD ? 24.f : ((bKnockedDown || bPostureBroken) ? 34.f : 31.f));
 	}
-	if (NamePill)
-	{
-		const bool bShowName = !EnemyDisplayName.IsEmpty() && !bIsFarLOD;
-		NamePill->SetVisibility(bShowName ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
+	UpdateHeaderDisplay();
 	if (LaneGap)
 	{
 		if (UWidget* GapParent = LaneGap->GetParent())
@@ -984,34 +1090,55 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 
 	const float InkWidth = (CurrentTheme == EMordecaiUITheme::HighContrast) ? 4.f : 3.f;
 
+	if (NamePillInkBorder)
+	{
+		NamePillInkBorder->SetPadding(FMargin(InkWidth, InkWidth, InkWidth, InkWidth + 3.f));
+		NamePillInkBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Ink, 19.f));
+	}
 	if (NamePill)
 	{
 		FLinearColor PillFill = CurrentThemeColors.Plate;
 		FLinearColor TextColor = CurrentThemeColors.Text;
-		if (EnemyTier == EMordecaiEnemyTier::Miniboss)
-		{
-			PillFill = CurrentThemeColors.Enamel;
-			TextColor = CurrentThemeColors.Ink;
-		}
-		else if (EnemyTier == EMordecaiEnemyTier::Summon)
+		if (EnemyTier == EMordecaiEnemyTier::Summon)
 		{
 			PillFill = FMath::Lerp(CurrentThemeColors.Plate, CurrentThemeColors.Rim, 0.18f);
+			NamePill->SetPadding(FMargin(8.f, 2.f, 12.f, 2.f));
 		}
-		NamePill->SetBrush(MakeRoundedBrush(PillFill, 6.f, CurrentThemeColors.Ink, InkWidth));
+		else
+		{
+			NamePill->SetPadding(FMargin(12.f, 2.f, 12.f, 2.f));
+		}
+		NamePill->SetBrush(MakeRoundedBrush(PillFill, 16.f, CurrentThemeColors.Rim, 2.f));
 		if (NameText)
 		{
 			NameText->SetColorAndOpacity(FSlateColor(TextColor));
 		}
 	}
+	if (MinibossRibbonLeft)
+	{
+		MinibossRibbonLeft->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Rim, 2.f, CurrentThemeColors.Ink, InkWidth));
+	}
+	if (MinibossRibbonRight)
+	{
+		MinibossRibbonRight->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Rim, 2.f, CurrentThemeColors.Ink, InkWidth));
+	}
 
 	if (GaugeInkBorder)
 	{
-		GaugeInkBorder->SetPadding(FMargin(InkWidth));
-		GaugeInkBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Ink, 4.f));
+		GaugeInkBorder->SetPadding(FMargin(InkWidth, InkWidth, InkWidth, InkWidth + 3.f));
+		GaugeInkBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Ink, 10.f));
 	}
 	if (GaugeRimBorder)
 	{
-		GaugeRimBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Rim, 2.f));
+		GaugeRimBorder->SetPadding(FMargin(2.f));
+		GaugeRimBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Rim, 8.f));
+	}
+	if (GaugeInnerInk)
+	{
+		GaugeInnerInk->SetPadding(FMargin(2.f));
+		GaugeInnerInk->SetBrush(MakeRoundedBrush(CurrentThemeColors.Ink, 6.f));
 	}
 	if (GaugeWellBorder)
 	{
@@ -1040,7 +1167,7 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	if (UBorder* BracketsBorder = Cast<UBorder>(CriticalBrackets))
 	{
 		BracketsBorder->SetBrush(MakeRoundedBrush(
-			FLinearColor::Transparent, 4.f, CurrentThemeColors.Vital, 2.f));
+			FLinearColor::Transparent, 6.f, CurrentThemeColors.Good, 3.f));
 	}
 	if (LaneGap)
 	{
@@ -1101,6 +1228,7 @@ void UMordecaiEnemyIndicatorWidget::ConfigurePreviewState(
 	bPostureBroken = bInPostureBroken;
 	bKnockedDown = bInKnockedDown;
 	bIsFarLOD = bInFarLOD;
+	bFreezePreviewState = true;
 	ActiveStatusTags = InStatuses;
 
 	UpdateHeaderDisplay();

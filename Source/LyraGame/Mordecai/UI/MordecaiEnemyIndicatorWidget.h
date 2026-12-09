@@ -165,7 +165,22 @@ private:
 	TObjectPtr<UHorizontalBox> HeaderRow;
 
 	UPROPERTY()
+	TObjectPtr<UBorder> MinibossRibbonLeft;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> MinibossRibbonRight;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> NamePillInkBorder;
+
+	UPROPERTY()
 	TObjectPtr<UBorder> NamePill;
+
+	UPROPERTY()
+	TObjectPtr<UHorizontalBox> NamePillRow;
+
+	UPROPERTY()
+	TObjectPtr<UHorizontalBox> FarTierMarks;
 
 	UPROPERTY()
 	TObjectPtr<USizeBox> HealthBarSize;
@@ -175,6 +190,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBorder> GaugeRimBorder;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> GaugeInnerInk;
 
 	UPROPERTY()
 	TObjectPtr<UBorder> GaugeWellBorder;
@@ -218,6 +236,7 @@ private:
 	bool bPostureBroken = false;
 	bool bKnockedDown = false;
 	bool bIsFarLOD = false;
+	bool bFreezePreviewState = false;
 
 	/** Active status tags sorted on rebuild. */
 	TArray<FGameplayTag> ActiveStatusTags;

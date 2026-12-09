@@ -31,6 +31,23 @@ WORLD_LABEL_COMPONENTS = (
     "DamageNumber",
     "PickupLabel",
 )
+# Full-card two-slice layout inside one 1920x1080 capture so every row of each
+# world-label preview card is rendered and compared (EnemyTag 960x1266,
+# DamageNumber 960x1586, PickupLabel 960x1124). Each entry is [x, y, w, h].
+WORLD_LABEL_STITCH_RECTS = {
+    "EnemyTag": [[0, 0, 960, 686], [960, 0, 960, 580]],
+    "DamageNumber": [[0, 0, 960, 870], [960, 0, 960, 716]],
+    "PickupLabel": [[0, 0, 960, 700], [960, 0, 960, 424]],
+}
+# Real Plate pixels on each world-label sheet (no synthetic Plate cutouts):
+#   EnemyTag:     (12, 315) is the Plate caption strip between Sections 1 and 2.
+#   DamageNumber: (12, 12)  is the outer 24px Plate margin around the sheet.
+#   PickupLabel:  (12, 325) is the Plate caption strip between Scenes A and B.
+WORLD_LABEL_PLATE_PROBES = {
+    "enemytag": (12, 315),
+    "damagenumber": (12, 12),
+    "pickuplabel": (12, 325),
+}
 GALLERY_COMPONENTS = FOUNDATION_COMPONENTS + HUD_COMPONENTS + WORLD_LABEL_COMPONENTS
 THEMES = ("diorama", "high-contrast")
 CAPTURE_SIZE = (1920, 1080)
@@ -94,6 +111,24 @@ LOCALIZED_REGIONS = {
             (24, 516, 936, 548),
         ),
     },
+    "enemytag": {
+        "tiers_top": ((0, 0, 960, 289),),
+        "tiers_mid": ((0, 343, 960, 632),),
+        "states_and_far": ((0, 686, 960, 986),),
+        "specband": ((0, 1020, 960, 1266),),
+    },
+    "damagenumber": {
+        "in_context": ((24, 66, 936, 396),),
+        "every_type": ((24, 522, 936, 870),),
+        "modifiers": ((24, 910, 936, 1330),),
+        "specband": ((0, 1340, 960, 1586),),
+    },
+    "pickuplabel": {
+        "light_floor": ((0, 0, 960, 300),),
+        "night_floor": ((0, 350, 960, 650),),
+        "far_rarity_ramp": ((0, 700, 960, 820),),
+        "specband": ((0, 874, 960, 1124),),
+    },
 }
 # Localized comparisons use 12 px density cells, then combine edge-map and
 # foreground-mask overlap. These floors are deliberately stricter than the
@@ -115,6 +150,24 @@ LOCALIZED_MIN_SCORE = {
     "glyphs": {
         "tile_chips": 0.60,
         "labels": 0.60,
+    },
+    "enemytag": {
+        "tiers_top": 0.28,
+        "tiers_mid": 0.28,
+        "states_and_far": 0.28,
+        "specband": 0.20,
+    },
+    "damagenumber": {
+        "in_context": 0.28,
+        "every_type": 0.28,
+        "modifiers": 0.28,
+        "specband": 0.20,
+    },
+    "pickuplabel": {
+        "light_floor": 0.28,
+        "night_floor": 0.28,
+        "far_rarity_ramp": 0.28,
+        "specband": 0.20,
     },
 }
 
@@ -195,16 +248,17 @@ def validate_capture(
     if image.size == CAPTURE_SIZE:
         expected_plate = _theme_plate_rgb(expected_theme)
         component = (expected_component or metadata.get("component", "")).lower()
-        sample_point = (
-            (477, 107)
-            if component == "hudlayout"
-            else (CAPTURE_SIZE[0] - 490, 120 + 710)
-        )
+        if component == "hudlayout":
+            sample_point = (477, 107)
+        elif component in WORLD_LABEL_PLATE_PROBES:
+            sample_point = WORLD_LABEL_PLATE_PROBES[component]
+        else:
+            sample_point = (CAPTURE_SIZE[0] - 490, 120 + 710)
         sample = image.getpixel(sample_point)
         if max(abs(sample[index] - expected_plate[index]) for index in range(3)) > 12:
             reasons.append(
                 "sheet plate pixel does not match the resolved "
-                f"{expected_theme} plate token: got {sample}, expected {expected_plate}"
+                f"{expected_theme} plate token at {sample_point}: got {sample}, expected {expected_plate}"
             )
     return reasons
 
@@ -727,6 +781,25 @@ def _load_json(path):
         return json.load(source)
 
 
+def _crop_capture(full_path, crop_path, crop_rect, stitch_rects=None):
+    """Crop a single sheet rectangle or vertically stitch multi-slice full cards."""
+    with Image.open(full_path) as image:
+        rgb = image.convert("RGB")
+        if stitch_rects:
+            width = max(int(rect[2]) for rect in stitch_rects)
+            total_height = sum(int(rect[3]) for rect in stitch_rects)
+            stitched = Image.new("RGB", (width, total_height))
+            cursor_y = 0
+            for x, y, w, h in stitch_rects:
+                x, y, w, h = int(x), int(y), int(w), int(h)
+                tile = rgb.crop((x, y, x + w, y + h))
+                stitched.paste(tile, (0, cursor_y))
+                cursor_y += h
+            stitched.save(crop_path)
+            return
+        rgb.crop(crop_rect).save(crop_path)
+
+
 def _capture_one(exe, run_dir, build_info, component, theme, state):
     stem = (
         f"{component.lower()}-{theme}"
@@ -818,13 +891,13 @@ def _capture_one(exe, run_dir, build_info, component, theme, state):
         reasons.insert(0, preflight_problem)
     crop_path = os.path.join(run_dir, f"{stem}-crop.png")
     if not reasons:
-        with Image.open(full_path) as image:
-            crop_rect = (
-                (0, 0, 1920, 1080)
-                if component == "HUDLayout"
-                else (480, 120, 1440, 840)
-            )
-            image.crop(crop_rect).save(crop_path)
+        stitch_rects = metadata.get("stitch_rects") or WORLD_LABEL_STITCH_RECTS.get(component)
+        crop_rect = (
+            (0, 0, 1920, 1080)
+            if component == "HUDLayout"
+            else (480, 120, 1440, 840)
+        )
+        _crop_capture(full_path, crop_path, crop_rect, stitch_rects=stitch_rects)
     return {
         "component": component,
         "theme": theme,

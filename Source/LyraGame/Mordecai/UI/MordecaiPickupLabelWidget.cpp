@@ -27,6 +27,9 @@ namespace MordecaiPickupLabelPrivate
 	static const TCHAR* UnknownGlyphPath =
 		TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_unknown.T_UI_Glyph_unknown");
 
+	static const TCHAR* TallyAtlasPath =
+		TEXT("/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas.T_UI_TallyAtlas");
+
 	static FSlateBrush MakeBoxBrush(
 		const FLinearColor& Fill,
 		float Radius,
@@ -42,6 +45,61 @@ namespace MordecaiPickupLabelPrivate
 		Brush.OutlineSettings.Width = OutlineWidth;
 		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
+	}
+
+	static FSlateBrush MakeSolidBrush(const FLinearColor& Fill)
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::Box;
+		Brush.TintColor = FSlateColor(Fill);
+		return Brush;
+	}
+
+	static void ConfigureRarityTallyBrushes(UMordecaiTallyWidget* Tally, float IconPx)
+	{
+		if (!Tally)
+		{
+			return;
+		}
+		UTexture2D* Atlas = LoadObject<UTexture2D>(nullptr, TallyAtlasPath);
+
+		TArray<FSlateBrush> BundleFrames;
+		BundleFrames.SetNum(6);
+		// Frame 0 (Common): hollow circle ring in White so UMordecaiTallyWidget tints it to RarityCommon.
+		{
+			FSlateBrush CommonRing;
+			CommonRing.DrawAs = ESlateBrushDrawType::RoundedBox;
+			CommonRing.TintColor = FSlateColor(FLinearColor::Transparent);
+			CommonRing.ImageSize = FVector2D(IconPx, IconPx);
+			CommonRing.OutlineSettings.CornerRadii = FVector4(IconPx * 0.5f, IconPx * 0.5f, IconPx * 0.5f, IconPx * 0.5f);
+			CommonRing.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			CommonRing.OutlineSettings.Color = FSlateColor(FLinearColor::White);
+			CommonRing.OutlineSettings.Width = 2.5f;
+			CommonRing.OutlineSettings.bUseBrushTransparency = false;
+			BundleFrames[0] = CommonRing;
+		}
+		for (int32 Frame = 1; Frame <= 5; ++Frame)
+		{
+			FSlateBrush Slice;
+			Slice.SetResourceObject(Atlas);
+			Slice.DrawAs = ESlateBrushDrawType::Image;
+			Slice.ImageSize = FVector2D(IconPx, IconPx);
+			Slice.SetUVRegion(FBox2D(
+				FVector2D(static_cast<float>(Frame) / 6.f, 0.f),
+				FVector2D(static_cast<float>(Frame + 1) / 6.f, 1.f)));
+			BundleFrames[Frame] = Slice;
+		}
+
+		TArray<FSlateBrush> GhostFrames;
+		GhostFrames.SetNum(6);
+		for (FSlateBrush& Ghost : GhostFrames)
+		{
+			Ghost.DrawAs = ESlateBrushDrawType::NoDrawType;
+		}
+		FSlateBrush NoCapDot;
+		NoCapDot.DrawAs = ESlateBrushDrawType::NoDrawType;
+
+		Tally->SetFrameBrushes(BundleFrames, GhostFrames, NoCapDot);
 	}
 }
 
@@ -78,14 +136,19 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	OuterColumn->SetVisibility(ESlateVisibility::HitTestInvisible);
 	WidgetTree->RootWidget = OuterColumn;
 
-	// --- Focus ring wrapper (visible only in Focused state) ---
+	// --- Focus keyline + ring wrapper (visible only in Focused state: 2px Ink keyline around 3px Focus ring) ---
+	FocusOuterInk = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("FocusOuterInk"));
+	FocusOuterInk->SetPadding(FMargin(0.f));
+	if (UVerticalBoxSlot* OuterSlot = OuterColumn->AddChildToVerticalBox(FocusOuterInk))
+	{
+		OuterSlot->SetHorizontalAlignment(HAlign_Left);
+	}
+
 	FocusRing = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("FocusRing"));
-	FocusRing->SetPadding(FMargin(3.f));
-	if (UVerticalBoxSlot* RingSlot = OuterColumn->AddChildToVerticalBox(FocusRing))
-	{
-		RingSlot->SetHorizontalAlignment(HAlign_Center);
-	}
+	FocusRing->SetPadding(FMargin(0.f));
+	FocusOuterInk->SetContent(FocusRing);
 
 	// Print shadow behind enamel tag
 	ShadowBorder = WidgetTree->ConstructWidget<UBorder>(
@@ -102,17 +165,17 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	// Enamel tag body
 	TagBody = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("TagBody"));
-	TagBody->SetPadding(FMargin(0.f));
+	TagBody->SetPadding(FMargin(3.f));
 	TagHeightBox->SetContent(TagBody);
 
 	UHorizontalBox* TagRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("TagRow"));
 	TagBody->SetContent(TagRow);
 
-	// Left rarity band + brass grommet eyelet
+	// Left rarity band (22px Near, 24px Focused, 18px Far) + grommet eyelet + 2px ink seam
 	BandSizeBox = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("BandSizeBox"));
-	BandSizeBox->SetWidthOverride(10.f);
+	BandSizeBox->SetWidthOverride(22.f);
 	if (UHorizontalBoxSlot* BandSlot = TagRow->AddChildToHorizontalBox(BandSizeBox))
 	{
 		BandSlot->SetVerticalAlignment(VAlign_Fill);
@@ -127,10 +190,10 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 		UOverlay::StaticClass(), TEXT("GrommetOverlay"));
 	RarityBand->SetContent(GrommetOverlay);
 
-	USizeBox* GrommetOuterSize = WidgetTree->ConstructWidget<USizeBox>(
+	GrommetOuterSize = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("GrommetOuterSize"));
-	GrommetOuterSize->SetWidthOverride(6.f);
-	GrommetOuterSize->SetHeightOverride(6.f);
+	GrommetOuterSize->SetWidthOverride(14.f);
+	GrommetOuterSize->SetHeightOverride(14.f);
 	if (UOverlaySlot* GSlot = GrommetOverlay->AddChildToOverlay(GrommetOuterSize))
 	{
 		GSlot->SetHorizontalAlignment(HAlign_Center);
@@ -138,23 +201,58 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	}
 	GrommetOuter = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GrommetOuter"));
-	GrommetOuter->SetPadding(FMargin(1.5f));
+	GrommetOuter->SetPadding(FMargin(3.f));
 	GrommetOuterSize->SetContent(GrommetOuter);
 
 	GrommetInner = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GrommetInner"));
 	GrommetOuter->SetContent(GrommetInner);
 
-	// Content row inside enamel body
-	UHorizontalBox* ContentRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+	USizeBox* SeamBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("BandSeamBox"));
+	SeamBox->SetWidthOverride(2.f);
+	BandSeam = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("BandSeam"));
+	SeamBox->SetContent(BandSeam);
+	if (UHorizontalBoxSlot* SeamSlot = TagRow->AddChildToHorizontalBox(SeamBox))
+	{
+		SeamSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// Content row inside enamel body: [InteractKey (Focused, LEFT)] -> [RarityChipBorder(RaritySocket)] -> [UnknownMark] -> [NameText]
+	ContentRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("ContentRow"));
 	if (UHorizontalBoxSlot* ContentSlot = TagRow->AddChildToHorizontalBox(ContentRow))
 	{
 		ContentSlot->SetVerticalAlignment(VAlign_Center);
-		ContentSlot->SetPadding(FMargin(8.f, 0.f, 10.f, 0.f));
+		ContentSlot->SetPadding(FMargin(8.f, 0.f, 12.f, 0.f));
 	}
 
-	// Rarity tally socket (D1 allow-list: RarityBadge)
+	// 1. Interact keycap (device-aware, 32x32 tt-key--sm, on the LEFT per PickupLabel card, visible only in Focused state)
+	InteractKeyBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("InteractKeyBox"));
+	InteractKeyBox->SetWidthOverride(32.f);
+	InteractKeyBox->SetHeightOverride(32.f);
+	InteractKeyBox->SetVisibility(ESlateVisibility::Collapsed);
+	InteractKey = CreateWidget<UMordecaiKeycapWidget>(
+		this, UMordecaiKeycapWidget::StaticClass(), TEXT("InteractKey"));
+	if (InteractKey)
+	{
+		InteractKey->SetAction(EMordecaiKeycapAction::Interact);
+		InteractKey->SetVisibility(ESlateVisibility::Collapsed);
+		InteractKeyBox->SetContent(InteractKey);
+	}
+	if (UHorizontalBoxSlot* KeySlot = ContentRow->AddChildToHorizontalBox(InteractKeyBox))
+	{
+		KeySlot->SetVerticalAlignment(VAlign_Center);
+		KeySlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	}
+
+	// 2. Dark Ink rarity chip wrapping the rarity tally socket (D1 allow-list: RarityBadge)
+	RarityChipBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("RarityChipBorder"));
+	RarityChipBorder->SetPadding(FMargin(5.f, 4.f));
+	RarityChipBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
 	RaritySocket = CreateWidget<UMordecaiTallyWidget>(
 		this, UMordecaiTallyWidget::StaticClass(), TEXT("RaritySocket"));
 	if (RaritySocket)
@@ -162,17 +260,19 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 		RaritySocket->SetUsage(EMordecaiTallyUsage::RarityBadge);
 		RaritySocket->SetRarityTier(CurrentRarity);
 		RaritySocket->SetCountAndMax(GetTallyCountForRarity(CurrentRarity), 5);
-		if (UHorizontalBoxSlot* SockSlot = ContentRow->AddChildToHorizontalBox(RaritySocket))
-		{
-			SockSlot->SetVerticalAlignment(VAlign_Center);
-			SockSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
-		}
+		MordecaiPickupLabelPrivate::ConfigureRarityTallyBrushes(RaritySocket, 18.f);
+		RarityChipBorder->SetContent(RaritySocket);
+	}
+	if (UHorizontalBoxSlot* SockSlot = ContentRow->AddChildToHorizontalBox(RarityChipBorder))
+	{
+		SockSlot->SetVerticalAlignment(VAlign_Center);
+		SockSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
 	}
 
-	// Unidentified question mark glyph (shown only when bUnidentified)
+	// 3. Unidentified question mark glyph (20x20, shown only when !bFar && bUnidentified)
 	UnknownMark = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("UnknownMark"));
-	UnknownMark->SetDesiredSizeOverride(FVector2D(16.f, 16.f));
+	UnknownMark->SetDesiredSizeOverride(FVector2D(20.f, 20.f));
 	if (UTexture2D* UnknownTex = LoadObject<UTexture2D>(nullptr, MordecaiPickupLabelPrivate::UnknownGlyphPath))
 	{
 		UnknownMark->SetBrushFromTexture(UnknownTex);
@@ -181,10 +281,10 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	if (UHorizontalBoxSlot* UnkSlot = ContentRow->AddChildToHorizontalBox(UnknownMark))
 	{
 		UnkSlot->SetVerticalAlignment(VAlign_Center);
-		UnkSlot->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
+		UnkSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
 	}
 
-	// Identification-aware display name
+	// 4. Identification-aware display name (15 pt ui_label per PickupLabel card)
 	NameText = WidgetTree->ConstructWidget<UTextBlock>(
 		UTextBlock::StaticClass(), TEXT("NameText"));
 	MordecaiUITypography::Apply(NameText, TEXT("ui_label"));
@@ -193,28 +293,15 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 		NameSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// Interact keycap (device-aware, visible only in Focused state)
-	InteractKey = CreateWidget<UMordecaiKeycapWidget>(
-		this, UMordecaiKeycapWidget::StaticClass(), TEXT("InteractKey"));
-	if (InteractKey)
-	{
-		InteractKey->SetAction(EMordecaiKeycapAction::Interact);
-		InteractKey->SetVisibility(ESlateVisibility::Collapsed);
-		if (UHorizontalBoxSlot* KeySlot = ContentRow->AddChildToHorizontalBox(InteractKey))
-		{
-			KeySlot->SetVerticalAlignment(VAlign_Center);
-			KeySlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
-		}
-	}
-
-	// Cord tail below tag pointing down to the world item (outside the tag)
+	// Cord tail below tag pointing down to the world item (4px Rim core + 1px Ink sides, under left eyelet)
 	CordSizeBox = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("CordSizeBox"));
-	CordSizeBox->SetWidthOverride(3.f);
+	CordSizeBox->SetWidthOverride(6.f);
 	CordSizeBox->SetHeightOverride(30.f);
 	if (UVerticalBoxSlot* CordSlot = OuterColumn->AddChildToVerticalBox(CordSizeBox))
 	{
-		CordSlot->SetHorizontalAlignment(HAlign_Center);
+		CordSlot->SetHorizontalAlignment(HAlign_Left);
+		CordSlot->SetPadding(FMargin(11.f, 0.f, 0.f, 0.f));
 	}
 	CordLine = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("CordLine"));
@@ -321,57 +408,114 @@ void UMordecaiPickupLabelWidget::RefreshPresentation()
 	const bool bFar = (CurrentState == EMordecaiPickupLabelState::Far);
 	const bool bFocused = (CurrentState == EMordecaiPickupLabelState::Focused);
 	const float InkWidth = bHC ? 4.f : 3.f;
+	const float BandW = bFocused ? 24.f : (bFar ? 18.f : 22.f);
+	const float HolePx = bFar ? 6.f : 8.f;
+	const float GrommetOuterPx = HolePx + 6.f;
+	const float IconPx = bFar ? 16.f : 18.f;
 	const FLinearColor RarityColor = GetRarityBandColor(CurrentRarity, CurrentColors);
 
-	// Tag dimensions per PickupLabel card: Far 30h, Near 36h, Focused 44h
+	// Tag dimensions per PickupLabel.css: Far 30h, Near 36h, Focused 44h
 	if (TagHeightBox)
 	{
 		TagHeightBox->SetHeightOverride(bFocused ? 44.f : (bFar ? 30.f : 36.f));
 	}
 	if (BandSizeBox)
 	{
-		BandSizeBox->SetWidthOverride(bFar ? 14.f : (bFocused ? 12.f : 10.f));
+		BandSizeBox->SetWidthOverride(BandW);
+	}
+	if (GrommetOuterSize)
+	{
+		GrommetOuterSize->SetWidthOverride(GrommetOuterPx);
+		GrommetOuterSize->SetHeightOverride(GrommetOuterPx);
 	}
 	if (CordSizeBox)
 	{
+		CordSizeBox->SetWidthOverride(6.f);
 		CordSizeBox->SetHeightOverride(bFocused ? 40.f : (bFar ? 18.f : 30.f));
+		if (UVerticalBoxSlot* CordSlot = Cast<UVerticalBoxSlot>(CordSizeBox->Slot))
+		{
+			const float FocusInset = bFocused ? 5.f : 0.f;
+			CordSlot->SetPadding(FMargin(FocusInset + InkWidth + BandW * 0.5f - 3.f, 0.f, 0.f, 0.f));
+		}
 	}
 
+	if (FocusOuterInk)
+	{
+		FocusOuterInk->SetPadding(FMargin(bFocused ? 2.f : 0.f));
+		FocusOuterInk->SetBrush(bFocused
+			? MakeBoxBrush(CurrentColors.Ink, 12.f)
+			: MakeBoxBrush(FLinearColor::Transparent, 0.f));
+	}
 	if (FocusRing)
 	{
 		FocusRing->SetPadding(FMargin(bFocused ? 3.f : 0.f));
 		FocusRing->SetBrush(bFocused
-			? MakeBoxBrush(FLinearColor::Transparent, 9.f, CurrentColors.Focus, 3.f)
+			? MakeBoxBrush(CurrentColors.Focus, 10.f)
 			: MakeBoxBrush(FLinearColor::Transparent, 0.f));
 	}
 
 	if (ShadowBorder)
 	{
-		ShadowBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 7.f));
+		ShadowBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 8.f));
 	}
 
 	if (TagBody)
 	{
-		TagBody->SetBrush(MakeBoxBrush(CurrentColors.Enamel, 6.f, CurrentColors.Ink, InkWidth));
+		TagBody->SetPadding(FMargin(InkWidth));
+		TagBody->SetBrush(MakeBoxBrush(CurrentColors.Enamel, 8.f, CurrentColors.Ink, InkWidth));
 	}
 
 	if (RarityBand)
 	{
-		RarityBand->SetBrush(MakeBoxBrush(RarityColor, 3.f, CurrentColors.Ink, 1.5f));
+		RarityBand->SetBrush(MakeSolidBrush(RarityColor));
+	}
+	if (BandSeam)
+	{
+		BandSeam->SetBrush(MakeSolidBrush(CurrentColors.Ink));
 	}
 
 	if (GrommetOuter)
 	{
-		GrommetOuter->SetBrush(MakeBoxBrush(CurrentColors.Rim, 3.f, CurrentColors.Ink, 1.f));
+		GrommetOuter->SetPadding(FMargin(2.f));
+		GrommetOuter->SetBrush(MakeBoxBrush(
+			CurrentColors.EnamelShade, GrommetOuterPx * 0.5f, CurrentColors.Ink, 2.f));
 	}
 	if (GrommetInner)
 	{
-		GrommetInner->SetBrush(MakeBoxBrush(CurrentColors.Ink, 2.f));
+		GrommetInner->SetBrush(MakeBoxBrush(CurrentColors.Well, HolePx * 0.5f));
+	}
+
+	if (ContentRow)
+	{
+		if (UHorizontalBoxSlot* ContentSlot = Cast<UHorizontalBoxSlot>(ContentRow->Slot))
+		{
+			ContentSlot->SetPadding(bFar
+				? FMargin(5.f, 0.f, 5.f, 0.f)
+				: (bFocused ? FMargin(8.f, 0.f, 14.f, 0.f) : FMargin(8.f, 0.f, 12.f, 0.f)));
+		}
+	}
+
+	if (RarityChipBorder)
+	{
+		RarityChipBorder->SetPadding(bFar ? FMargin(4.f, 3.f) : FMargin(5.f, 4.f));
+		RarityChipBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 6.f));
+		RarityChipBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (UHorizontalBoxSlot* SockSlot = Cast<UHorizontalBoxSlot>(RarityChipBorder->Slot))
+		{
+			SockSlot->SetPadding(bFar ? FMargin(0.f) : FMargin(0.f, 0.f, 8.f, 0.f));
+		}
+	}
+	if (RaritySocket)
+	{
+		RaritySocket->SetUsage(EMordecaiTallyUsage::RarityBadge);
+		RaritySocket->SetRarityTier(CurrentRarity);
+		RaritySocket->SetCountAndMax(GetTallyCountForRarity(CurrentRarity), 5);
+		ConfigureRarityTallyBrushes(RaritySocket, IconPx);
 	}
 
 	if (CordLine)
 	{
-		CordLine->SetBrush(MakeBoxBrush(CurrentColors.Lip, 1.f, CurrentColors.Ink, 0.75f));
+		CordLine->SetBrush(MakeBoxBrush(CurrentColors.Rim, 1.f, CurrentColors.Ink, 1.f));
 	}
 
 	if (UnknownMark)
@@ -387,13 +531,19 @@ void UMordecaiPickupLabelWidget::RefreshPresentation()
 		NameText->SetText(CachedDisplayName);
 		NameText->SetColorAndOpacity(FSlateColor(CurrentColors.Ink));
 		FSlateFontInfo Font = NameText->GetFont();
-		Font.Size = bFocused ? 14 : 12;
+		Font.Size = 15.f;
 		NameText->SetFont(Font);
 		NameText->SetVisibility(bFar
 			? ESlateVisibility::Collapsed
 			: ESlateVisibility::HitTestInvisible);
 	}
 
+	if (InteractKeyBox)
+	{
+		InteractKeyBox->SetVisibility(bFocused
+			? ESlateVisibility::HitTestInvisible
+			: ESlateVisibility::Collapsed);
+	}
 	if (InteractKey)
 	{
 		InteractKey->SetVisibility(bFocused

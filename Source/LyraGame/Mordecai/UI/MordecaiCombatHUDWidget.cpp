@@ -474,7 +474,34 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 		return;
 	}
 
+	const TArray<FMordecaiDamagePopEntry>& Entries = PopComp->GetActivePops();
 	const float Lifespan = FMath::Max(0.1f, PopComp->PopLifespanSec);
+
+	// Skip the enemy-tag clamp scan entirely when no live pops are active.
+	bool bHasLivePop = false;
+	for (const FMordecaiDamagePopEntry& Entry : Entries)
+	{
+		const float Elapsed = NowSeconds - Entry.SpawnWorldTime;
+		if (Elapsed >= 0.f && Elapsed < Lifespan)
+		{
+			bHasLivePop = true;
+			break;
+		}
+	}
+	if (!bHasLivePop)
+	{
+		bDamagePopThemeDirty = false;
+		for (int32 i = 0; i < DamagePopPool.Num(); ++i)
+		{
+			if (UMordecaiDamagePopWidget* PopWidget = DamagePopPool[i])
+			{
+				PopWidget->SetVisibility(ESlateVisibility::Collapsed);
+			}
+			DamagePopSlotSequenceIds[i] = 0;
+		}
+		return;
+	}
+
 	const float FadeDuration = 0.30f;
 	const float RiseSpeed = PopComp->PopRiseSpeed;
 	const float DriftSpeed = PopComp->PopDriftSpeed;
@@ -521,7 +548,6 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 		}
 	}
 
-	const TArray<FMordecaiDamagePopEntry>& Entries = PopComp->GetActivePops();
 	int32 SlotIndex = 0;
 
 	for (const FMordecaiDamagePopEntry& Entry : Entries)
@@ -576,7 +602,7 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 			const float Alpha = (Remaining < FadeDuration)
 				? FMath::Clamp(Remaining / FadeDuration, 0.f, 1.f)
 				: 1.f;
-			PopWidget->SetRenderOpacity(Alpha);
+			PopWidget->SetFadeAlpha(Alpha);
 			PopWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UCanvasPanelSlot* PopSlot = Cast<UCanvasPanelSlot>(PopWidget->Slot))
 			{

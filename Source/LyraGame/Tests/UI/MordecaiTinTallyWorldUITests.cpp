@@ -1174,7 +1174,7 @@ bool FMordecai_UI_EnemyTag_VisualConformancePillRibbonTrailAndBrackets::RunTest(
 	UProgressBar* TrailBar = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UProgressBar>(TEXT("HealthTrailBar")) : nullptr;
 	if (TestNotNull("HealthTrailBar exists", TrailBar))
 	{
-		Tag->Tick(FGeometry(), 1.0f);
+		Tag->TakeWidget()->Tick(FGeometry(), 0.0, 1.0f);
 		TestTrue("Frozen preview DamageTrail stays at 0.72 after 1.0s tick",
 			TrailBar->GetPercent() >= 0.71f);
 	}
@@ -1250,7 +1250,7 @@ bool FMordecai_UI_DamageNumber_FadeNoGreyShadowAndCapsuleHeight::RunTest(const F
 
 	// Advance world time to 1.38s (inside last 300ms fade of 1.5s lifespan -> alpha ~ 0.4)
 	Env.World->TimeSeconds += 1.38f;
-	HUD->Tick(FGeometry(), 0.016f);
+	HUD->TakeWidget()->Tick(FGeometry(), 0.0, 0.016f);
 
 	UCanvasPanel* PopCanvas = HUD->GetDamagePopCanvas();
 	UMordecaiDamagePopWidget* ActivePop = (PopCanvas && PopCanvas->GetChildrenCount() > 0)
@@ -1263,6 +1263,74 @@ bool FMordecai_UI_DamageNumber_FadeNoGreyShadowAndCapsuleHeight::RunTest(const F
 			ActivePop->GetDigitsText()->GetFont().OutlineSettings.bSeparateFillAlpha);
 		TestEqual("Fading pop clears drop-shadow alpha so oldest pop fades cleanly without grey shadow",
 			ActivePop->GetDigitsText()->GetShadowColorAndOpacity().A, 0.f);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 15. Mordecai.UI.DamageNumber.ClampAllEnemiesLoopNotOwnTargetOnly (Round 3 SHOULD-FIX)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_ClampAllEnemiesLoopNotOwnTargetOnly,
+	"Mordecai.UI.DamageNumber.ClampAllEnemiesLoopNotOwnTargetOnly",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_ClampAllEnemiesLoopNotOwnTargetOnly::RunTest(const FString& Parameters)
+{
+	// Pop spawned for OwnTarget pushes below OwnTargetTag (y 100..140) directly into NeighborEnemyTag (y 155..195).
+	const FBox2D OwnTargetTag(FVector2D(100.f, 100.f), FVector2D(250.f, 140.f));
+	const FBox2D NeighborEnemyTag(FVector2D(100.f, 155.f), FVector2D(250.f, 195.f));
+	const FVector2D PopSize(84.f, 40.f);
+	const FVector2D StartCenter(175.f, 120.f);
+
+	const FVector2D OwnOnlyClamped = UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+		StartCenter, PopSize, { OwnTargetTag }, 8.f);
+	const FVector2D AllEnemiesClamped = UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+		StartCenter, PopSize, { OwnTargetTag, NeighborEnemyTag }, 8.f);
+
+	// Own-target-only clamp lands inside NeighborEnemyTag (top = 168 - 20 = 148 < 195).
+	TestTrue("Own-target-only clamp would overlap NeighborEnemyTag",
+		(OwnOnlyClamped.Y - PopSize.Y * 0.5f) < NeighborEnemyTag.Max.Y);
+	// All-enemies clamp clears NeighborEnemyTag completely (top >= 195 + 8 = 203).
+	TestTrue("All-enemies clamp clears NeighborEnemyTag with >=8px margin",
+		(AllEnemiesClamped.Y - PopSize.Y * 0.5f) >= NeighborEnemyTag.Max.Y + 8.f - 0.1f);
+	return true;
+}
+
+// ===========================================================================
+// 16. Mordecai.UI.DamageNumber.TargetAlternatingSidePrunesDestroyedTargets (Round 3 SHOULD-FIX)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_TargetAlternatingSidePrunesDestroyedTargets,
+	"Mordecai.UI.DamageNumber.TargetAlternatingSidePrunesDestroyedTargets",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_TargetAlternatingSidePrunesDestroyedTargets::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiDamagePopComponent* PopComp = NewObject<UMordecaiDamagePopComponent>(Env.PC);
+	PopComp->RegisterComponentWithWorld(Env.World);
+
+	AActor* Ephemeral = Env.World->SpawnActor<AActor>(FVector(100.f, 0.f, 0.f), FRotator::ZeroRotator);
+	AActor* Survivor = Env.World->SpawnActor<AActor>(FVector(300.f, 0.f, 0.f), FRotator::ZeroRotator);
+	if (TestNotNull("Ephemeral actor spawned", Ephemeral) && TestNotNull("Survivor actor spawned", Survivor))
+	{
+		PopComp->RequestDamagePopEx(10, MordecaiGameplayTags::Damage_Physical_Slash, FVector::ZeroVector, false, false, 0, false, Ephemeral);
+		TestEqual("TargetAlternatingSide tracks Ephemeral", PopComp->GetTrackedTargetCount(), 1);
+
+		Ephemeral->Destroy();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		PopComp->RequestDamagePopEx(12, MordecaiGameplayTags::Damage_Physical_Slash, FVector::ZeroVector, false, false, 0, false, Survivor);
+		TestEqual("Destroyed Ephemeral entry pruned leaving only Survivor", PopComp->GetTrackedTargetCount(), 1);
 	}
 
 	Env.TeardownWithController();

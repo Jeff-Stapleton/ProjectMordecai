@@ -86,6 +86,7 @@ public:
 	EMordecaiItemRarity GetItemRarity() const { return CurrentRarity; }
 
 	// --- Direct accessors for tests & numerical verification ---
+	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 	UBorder* GetRarityBand() const { return RarityBand; }
 	UMordecaiTallyWidget* GetRaritySocket() const { return RaritySocket; }
 	UImage* GetUnknownMark() const { return UnknownMark; }
@@ -119,10 +120,12 @@ protected:
 private:
 	void BuildDefaultContent();
 	void RefreshPresentation();
-	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 
 	UPROPERTY()
 	TObjectPtr<UVerticalBox> OuterColumn;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> FocusOuterInk;
 
 	UPROPERTY()
 	TObjectPtr<UBorder> ShadowBorder;
@@ -137,10 +140,25 @@ private:
 	TObjectPtr<USizeBox> BandSizeBox;
 
 	UPROPERTY()
+	TObjectPtr<UBorder> BandSeam;
+
+	UPROPERTY()
+	TObjectPtr<USizeBox> GrommetOuterSize;
+
+	UPROPERTY()
 	TObjectPtr<UBorder> GrommetOuter;
 
 	UPROPERTY()
 	TObjectPtr<UBorder> GrommetInner;
+
+	UPROPERTY()
+	TObjectPtr<UHorizontalBox> ContentRow;
+
+	UPROPERTY()
+	TObjectPtr<USizeBox> InteractKeyBox;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> RarityChipBorder;
 
 	UPROPERTY()
 	TObjectPtr<USizeBox> CordSizeBox;

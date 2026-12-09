@@ -149,6 +149,7 @@ public:
 
 	const TArray<FMordecaiDamagePopEntry>& GetActivePops() const { return ActivePops; }
 	int32 GetActivePopCount() const { return ActivePops.Num(); }
+	int32 GetTrackedTargetCount() const { return TargetAlternatingSide.Num(); }
 
 	// --- Configuration (AC-065.2, AC-065.5-10, AC-110.3-4) ---
 

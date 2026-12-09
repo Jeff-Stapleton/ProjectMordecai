@@ -753,3 +753,11 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 
 - Keep the Inventory FilterBar in the left column wrapping 4+3+1 rather than the card's full-width 5+3 bar, because the #37/#176 no-overlap regression tests depend on it; the full-width bar and search field are deferred to the inventory-tab story.
 - Source: PM call (2026-12-08, decided by the coordinator for Jeff for US-108 / issue #107).
+
+---
+
+## 2026-12-09 — DECIDED (coordinator for Jeff): US-110 world-label marketing suppression and critical-bracket window (issue #109, PR #245)
+
+- **Restored marketing suppression (`-MordecaiMarketingCapture`):** during marketing capture, `AMordecaiItemPickup::NameTag` (`UMordecaiPickupLabelWidget`), `UMordecaiEnemyIndicatorComponent` / `UMordecaiEnemyIndicatorWidget`, and world-space `UMordecaiDamagePopWidget` entries stay suppressed both before and after combat aggro/damage, preserving the clean marketing frame policy (`capture_us090_marketing._label_proof`).
+- **Critical brackets on the posture-break window only:** `UMordecaiEnemyIndicatorWidget::CriticalBrackets` appears only during the `State_PostureBroken` / `State_KnockedDown` vulnerable riposte window (and never merely below 25% HP), matching the `EnemyTag` card's `Critical window · riposte` band.
+- Source: PM call (2026-12-09, decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).

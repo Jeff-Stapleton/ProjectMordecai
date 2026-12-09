@@ -1610,35 +1610,64 @@ namespace
 		}
 	}
 
-	void BuildEnemyTagFixture(
-		UMordecaiTinTallyGalleryWidget* Owner,
+	void AddSpecBand(
 		UWidgetTree* Tree,
 		UCanvasPanel* Canvas,
 		const FMordecaiUIThemeColors& Colors,
+		float TopY,
+		float Height,
+		const TCHAR* Title0, const TCHAR* Body0,
+		const TCHAR* Title1, const TCHAR* Body1,
+		const TCHAR* Title2, const TCHAR* Body2)
+	{
+		AddBox(Tree, Canvas, Colors.Plate, 0.f, TopY, 960.f, Height, 0.f);
+		AddBox(Tree, Canvas, Colors.Lip, 0.f, TopY, 960.f, 2.f, 0.f);
+		const TCHAR* Titles[3] = { Title0, Title1, Title2 };
+		const TCHAR* Bodies[3] = { Body0, Body1, Body2 };
+		const float ColW = 296.f;
+		const float ColGap = 12.f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float X = 24.f + i * (ColW + ColGap);
+			AddText(Tree, Canvas, Titles[i], TEXT("ui_label"), Colors.Text, X, TopY + 18.f, ColW, 26.f);
+			AddText(Tree, Canvas, Bodies[i], TEXT("ui_label"), Colors.TextMuted, X, TopY + 48.f, ColW, Height - 60.f, ETextJustify::Left, /*bWrap=*/true);
+		}
+	}
+
+	void BuildEnemyTagFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* TopCanvas,
+		UCanvasPanel* BottomCanvas,
+		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		// Mirror Design/TinTally/ds/project/components/EnemyTag/preview.html (top 960x720 crop):
-		//   Section 1 (y 0..289): 4 equal cols on WorldBlockout + captions (y 289..343)
-		//   Section 2 (y 343..632): 3 cols (1fr 1.2fr 1fr) on WorldSand + captions (y 632..686)
-		//   Section 3 sliver (y 686..720): WorldMire floor (with small Plate probe cutout at 940..960, 702..720)
-		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 289.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 289.f);
-		AddBox(Tree, Canvas, Colors.Plate, 0.f, 289.f, 960.f, 54.f, 0.f);
+		// Full 960x1266 EnemyTag preview card split across TopCanvas (0..686) and BottomCanvas (686..1266):
+		//   TopCanvas:
+		//     Section 1 (y 0..289): 4 equal cols on WorldBlockout + captions (y 289..343, Plate probe at (12, 315))
+		//     Section 2 (y 343..632): 3 cols (1fr 1.2fr 1fr) on WorldSand + captions (y 632..686)
+		//   BottomCanvas (local y = card y - 686):
+		//     Section 3 (local y 0..290): 4 cols (1fr 1fr 1.6fr 0.9fr) on WorldMire + captions (local y 290..344)
+		//     SpecBand (local y 344..580): 3 spec items on Plate
+		AddBox(Tree, TopCanvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 289.f, 0.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 289.f);
+		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 289.f, 960.f, 54.f, 0.f);
 
-		AddBox(Tree, Canvas, Colors.WorldSand, 0.f, 343.f, 960.f, 289.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 343.f, 960.f, 289.f);
-		AddBox(Tree, Canvas, Colors.Plate, 0.f, 632.f, 960.f, 54.f, 0.f);
+		AddBox(Tree, TopCanvas, Colors.WorldSand, 0.f, 343.f, 960.f, 289.f, 0.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 343.f, 960.f, 289.f);
+		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 632.f, 960.f, 54.f, 0.f);
 
-		AddBox(Tree, Canvas, Colors.WorldMire, 0.f, 686.f, 940.f, 34.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldMire, Colors.WorldMireDot, 0.f, 686.f, 940.f, 34.f);
-		AddBox(Tree, Canvas, Colors.WorldMire, 940.f, 686.f, 20.f, 16.f, 0.f);
+		AddBox(Tree, BottomCanvas, Colors.WorldMire, 0.f, 0.f, 960.f, 290.f, 0.f);
+		AddPattern(Tree, BottomCanvas, Colors.WorldMire, Colors.WorldMireDot, 0.f, 0.f, 960.f, 290.f);
+		AddBox(Tree, BottomCanvas, Colors.Plate, 0.f, 290.f, 960.f, 54.f, 0.f);
 
 		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
 		const FLinearColor BodyElite(0.18f, 0.23f, 0.29f, 1.f);
 		const FLinearColor BodySteel(0.35f, 0.34f, 0.31f, 1.f);
 		const FLinearColor BodyGhost(0.31f, 0.50f, 0.56f, 1.f);
 
-		auto PlaceEnemyStandin = [Owner, Tree, Canvas, Theme, &Colors](
+		auto PlaceEnemyStandin = [Owner, Tree, Theme, &Colors](
+			UCanvasPanel* TargetCanvas,
 			const TCHAR* Name,
 			float CenterX,
 			float FloorBottomY,
@@ -1650,13 +1679,18 @@ namespace
 			float HealthPct,
 			float TrailPct,
 			float PosturePct,
-			const TArray<FGameplayTag>& Statuses)
+			const TArray<FGameplayTag>& Statuses,
+			bool bBroken = false,
+			bool bKnockedDown = false,
+			bool bFar = false,
+			float ShadowW = 76.f,
+			float ShadowH = 20.f)
 		{
-			const float ShadowY = FloorBottomY - 20.f;
-			const float BodyBottomY = ShadowY + 10.f;
+			const float ShadowY = FloorBottomY - ShadowH;
+			const float BodyBottomY = ShadowY + ShadowH * 0.5f;
 			const float BodyTopY = BodyBottomY - BodyH;
-			AddBox(Tree, Canvas, Colors.WorldShade, CenterX - 38.f, ShadowY, 76.f, 20.f, 10.f);
-			AddBox(Tree, Canvas, BodyColor, CenterX - BodyW * 0.5f, BodyTopY, BodyW, BodyH, BodyW * 0.45f);
+			AddBox(Tree, TargetCanvas, Colors.WorldShade, CenterX - ShadowW * 0.5f, ShadowY, ShadowW, ShadowH, ShadowH * 0.5f);
+			AddBox(Tree, TargetCanvas, BodyColor, CenterX - BodyW * 0.5f, BodyTopY, BodyW, BodyH, FMath::Min(BodyW, BodyH) * 0.45f);
 
 			UMordecaiEnemyIndicatorWidget* Tag = CreateWidget<UMordecaiEnemyIndicatorWidget>(
 				Owner, UMordecaiEnemyIndicatorWidget::StaticClass(), FName(Name));
@@ -1666,11 +1700,11 @@ namespace
 			}
 			Tag->ConfigurePreviewState(
 				Tier, FText::FromString(DisplayName), HealthPct, TrailPct, PosturePct,
-				/*bBroken=*/false, /*bKnockedDown=*/false, Statuses, /*bFar=*/false, Theme);
-			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Tag))
+				bBroken, bKnockedDown, Statuses, bFar, Theme);
+			if (UCanvasPanelSlot* Slot = TargetCanvas->AddChildToCanvas(Tag))
 			{
 				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
-				Slot->SetPosition(FVector2D(CenterX, BodyTopY - 14.f));
+				Slot->SetPosition(FVector2D(CenterX, BodyTopY - (bFar ? 10.f : 14.f)));
 				Slot->SetAutoSize(true);
 			}
 		};
@@ -1687,52 +1721,112 @@ namespace
 		const TArray<FGameplayTag> FocusedOnly  = { MordecaiGameplayTags::Status_Focused };
 
 		// Section 1: 4 equal columns (centers 120, 360, 600, 840; floor bottom 267)
-		PlaceEnemyStandin(TEXT("ET_Basic"),   120.f, 267.f, 46.f,  92.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Frontliner"),        1.00f, 1.00f, 1.00f, NoStatuses);
-		PlaceEnemyStandin(TEXT("ET_Hit"),     360.f, 267.f, 38.f,  70.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Goblin Skirmisher"), 0.58f, 0.72f, 0.64f, BleedingOnly);
-		PlaceEnemyStandin(TEXT("ET_Low25"),   600.f, 267.f, 46.f,  92.f, BodySteel, EMordecaiEnemyTier::Basic, TEXT("Skeletal Archer"),   0.21f, 0.21f, 1.00f, FourStatuses);
-		PlaceEnemyStandin(TEXT("ET_Elite"),   840.f, 267.f, 58.f, 108.f, BodyElite, EMordecaiEnemyTier::Elite, TEXT("Corrupted Knight"),  0.86f, 0.86f, 0.42f, WeakenedOnly);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Basic"), 120.f, 267.f, 46.f,  92.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Frontliner"),        1.00f, 1.00f, 1.00f, NoStatuses);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Hit"),   360.f, 267.f, 38.f,  70.f, BodyBasic, EMordecaiEnemyTier::Basic, TEXT("Goblin Skirmisher"), 0.58f, 0.72f, 0.64f, BleedingOnly);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Low25"), 600.f, 267.f, 46.f,  92.f, BodySteel, EMordecaiEnemyTier::Basic, TEXT("Skeletal Archer"),   0.21f, 0.21f, 1.00f, FourStatuses);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Elite"), 840.f, 267.f, 58.f, 108.f, BodyElite, EMordecaiEnemyTier::Elite, TEXT("Corrupted Knight"),  0.86f, 0.86f, 0.42f, WeakenedOnly);
 
-		AddText(Tree, Canvas, TEXT("Basic \u00B7 after aggro"),    TEXT("ui_label"), Colors.TextMuted,   8.f, 299.f, 224.f, 28.f, ETextJustify::Center);
-		AddText(Tree, Canvas, TEXT("Hit \u00B7 DamageTrail"),      TEXT("ui_label"), Colors.TextMuted, 248.f, 299.f, 224.f, 28.f, ETextJustify::Center);
-		AddText(Tree, Canvas, TEXT("Under 25% \u00B7 3 + N"),      TEXT("ui_label"), Colors.TextMuted, 488.f, 299.f, 224.f, 28.f, ETextJustify::Center);
-		AddText(Tree, Canvas, TEXT("Elite \u00B7 1 diamond"),      TEXT("ui_label"), Colors.TextMuted, 728.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Basic \u00B7 after aggro"),    TEXT("ui_label"), Colors.TextMuted,   8.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Hit \u00B7 DamageTrail"),      TEXT("ui_label"), Colors.TextMuted, 248.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Under 25% \u00B7 3 + N"),      TEXT("ui_label"), Colors.TextMuted, 488.f, 299.f, 224.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Elite \u00B7 1 diamond"),      TEXT("ui_label"), Colors.TextMuted, 728.f, 299.f, 224.f, 28.f, ETextJustify::Center);
 
 		// Section 2: 3 columns (1fr 1.2fr 1fr = 300, 360, 300 -> centers 150, 480, 810; floor bottom 610)
-		PlaceEnemyStandin(TEXT("ET_Champ"),    150.f, 610.f, 58.f, 108.f, BodySteel, EMordecaiEnemyTier::Champion, TEXT("Sentinel Frame"),    1.00f, 1.00f, 1.00f, FocusedOnly);
-		PlaceEnemyStandin(TEXT("ET_Miniboss"), 480.f, 610.f, 58.f, 108.f, BodyGhost, EMordecaiEnemyTier::Miniboss, TEXT("Drowned Automaton"), 0.64f, 0.64f, 0.80f, NoStatuses);
-		PlaceEnemyStandin(TEXT("ET_Summon"),   810.f, 610.f, 38.f,  70.f, BodyGhost, EMordecaiEnemyTier::Summon,   TEXT("Echo Clone"),        1.00f, 1.00f, 1.00f, NoStatuses);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Champ"),    150.f, 610.f, 58.f, 108.f, BodySteel, EMordecaiEnemyTier::Champion, TEXT("Sentinel Frame"),    1.00f, 1.00f, 1.00f, FocusedOnly);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Miniboss"), 480.f, 610.f, 58.f, 108.f, BodyGhost, EMordecaiEnemyTier::Miniboss, TEXT("Drowned Automaton"), 0.64f, 0.64f, 0.80f, NoStatuses);
+		PlaceEnemyStandin(TopCanvas, TEXT("ET_Summon"),   810.f, 610.f, 38.f,  70.f, BodyGhost, EMordecaiEnemyTier::Summon,   TEXT("Echo Clone"),        1.00f, 1.00f, 1.00f, NoStatuses);
 
-		AddText(Tree, Canvas, TEXT("Champion \u00B7 2 diamonds, buff"), TEXT("ui_label"), Colors.TextMuted,   8.f, 642.f, 284.f, 28.f, ETextJustify::Center);
-		AddText(Tree, Canvas, TEXT("Miniboss \u00B7 3 on a ribbon"),    TEXT("ui_label"), Colors.TextMuted, 308.f, 642.f, 344.f, 28.f, ETextJustify::Center);
-		AddText(Tree, Canvas, TEXT("Summon \u00B7 glyph, lighter pill"),TEXT("ui_label"), Colors.TextMuted, 668.f, 642.f, 284.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Champion \u00B7 2 diamonds, buff"), TEXT("ui_label"), Colors.TextMuted,   8.f, 642.f, 284.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Miniboss \u00B7 3 on a ribbon"),    TEXT("ui_label"), Colors.TextMuted, 308.f, 642.f, 344.f, 28.f, ETextJustify::Center);
+		AddText(Tree, TopCanvas, TEXT("Summon \u00B7 glyph, lighter pill"),TEXT("ui_label"), Colors.TextMuted, 668.f, 642.f, 284.f, 28.f, ETextJustify::Center);
+
+		// Section 3 (BottomCanvas y 0..290): 4 cols (1fr 1fr 1.6fr 0.9fr -> widths 213, 213, 341, 193)
+		//   Col 1 (x 0..213, center 106): Posture Broken
+		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Broken"), 106.f, 268.f, 46.f, 92.f, BodyBasic,
+			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.46f, 0.58f, 0.70f, NoStatuses, /*bBroken=*/true, /*bKnockedDown=*/false);
+
+		//   Col 2 (x 213..426, center 320): Knocked Down (horizontal 92x40 body + 110px shadow)
+		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Down"), 320.f, 268.f, 92.f, 40.f, BodyBasic,
+			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.19f, 0.38f, 0.85f, NoStatuses, /*bBroken=*/false, /*bKnockedDown=*/true, /*bFar=*/false, 110.f, 20.f);
+
+		//   Col 3 (x 426..767, body at x 540, Riposte tag at x 615): Critical window + 4 Good corner brackets + Riposte tag
+		const float CritBodyX = 540.f;
+		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Crit"), CritBodyX, 268.f, 46.f, 92.f, BodyBasic,
+			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.40f, 0.40f, 0.55f, NoStatuses, /*bBroken=*/true, /*bKnockedDown=*/false);
+		auto AddCorner = [Tree, BottomCanvas, &Colors](float X, float Y, float HBarX, float VBarY)
+		{
+			// Ink backing behind each 20x20 Good corner L-bracket (5px arms)
+			AddBox(Tree, BottomCanvas, Colors.Ink, HBarX - 2.f, Y - 2.f, 24.f, 9.f, 2.f);
+			AddBox(Tree, BottomCanvas, Colors.Ink, X - 2.f, VBarY - 2.f, 9.f, 24.f, 2.f);
+			AddBox(Tree, BottomCanvas, Colors.Good, HBarX, Y, 20.f, 5.f, 1.f);
+			AddBox(Tree, BottomCanvas, Colors.Good, X, VBarY, 5.f, 20.f, 1.f);
+		};
+		const float CLeft = CritBodyX - 46.f;
+		const float CRight = CritBodyX + 41.f;
+		const float CTop = 152.f;
+		const float CBot = 266.f;
+		AddCorner(CLeft, CTop, CLeft, CTop);
+		AddCorner(CRight, CTop, CRight - 15.f, CTop);
+		AddCorner(CLeft, CBot, CLeft, CBot - 15.f);
+		AddCorner(CRight, CBot, CRight - 15.f, CBot - 15.f);
+
+		// Riposte tag beside the critical brackets (Plate + Ink outline + LMB keycap + "Riposte")
+		AddBox(Tree, BottomCanvas, Colors.Plate, 610.f, 194.f, 134.f, 42.f, 8.f, Colors.Ink, 3.f);
+		if (UMordecaiKeycapWidget* RiposteKey = EmbedShippedWidget<UMordecaiKeycapWidget>(
+			Owner, Tree, BottomCanvas, TEXT("ET_Riposte_LMB"),
+			FVector2D(616.f, 199.f), FVector2D(32.f, 32.f)))
+		{
+			RiposteKey->SetAction(EMordecaiKeycapAction::LightAttack);
+			RiposteKey->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+			RiposteKey->ApplyExplicitTheme(Theme, Colors);
+		}
+		AddText(Tree, BottomCanvas, TEXT("Riposte"), TEXT("ui_label"), Colors.Text, 654.f, 202.f, 82.f, 26.f);
+
+		//   Col 4 (x 767..960, center 864): Far LOD (> 14 m)
+		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Far"), 864.f, 238.f, 26.f, 50.f, BodyElite,
+			EMordecaiEnemyTier::Elite, TEXT("Corrupted Knight"), 0.72f, 0.72f, 1.00f, NoStatuses,
+			/*bBroken=*/false, /*bKnockedDown=*/false, /*bFar=*/true, 44.f, 12.f);
+
+		AddText(Tree, BottomCanvas, TEXT("Posture Broken \u00B7 1 s"),    TEXT("ui_label"), Colors.TextMuted,   4.f, 300.f, 205.f, 28.f, ETextJustify::Center);
+		AddText(Tree, BottomCanvas, TEXT("Knocked Down \u00B7 2 s"),      TEXT("ui_label"), Colors.TextMuted, 217.f, 300.f, 205.f, 28.f, ETextJustify::Center);
+		AddText(Tree, BottomCanvas, TEXT("Critical window \u00B7 riposte"),TEXT("ui_label"), Colors.TextMuted, 430.f, 300.f, 333.f, 28.f, ETextJustify::Center);
+		AddText(Tree, BottomCanvas, TEXT("Far \u00B7 past 14 m"),         TEXT("ui_label"), Colors.TextMuted, 771.f, 300.f, 185.f, 28.f, ETextJustify::Center);
+
+		AddSpecBand(Tree, BottomCanvas, Colors, 344.f, 236.f,
+			TEXT("Gauge edge"),
+			TEXT("Ink outline outside, a rim line inside: on blockout and sand the ink holds, on mire and night the rim does."),
+			TEXT("Gamepad"),
+			TEXT("The Riposte key swaps to the RT trigger cap with the last input device. Each screen shows one device."),
+			TEXT("Dashed means unavailable"),
+			TEXT("A summon is marked by the summon glyph and the lighter pill, never by a dashed rim."));
 	}
 
 	void BuildDamageNumberFixture(
 		UMordecaiTinTallyGalleryWidget* Owner,
 		UWidgetTree* Tree,
-		UCanvasPanel* Canvas,
+		UCanvasPanel* TopCanvas,
+		UCanvasPanel* BottomCanvas,
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		// Mirror Design/TinTally/ds/project/components/DamageNumber/preview.html (top 960x720 crop):
-		//   24px Plate padding around the sheet (keeps (950, 710) Plate naturally).
-		//   Heading (y 24) -> In-context 912x330 WorldBlockout stage (y 66..396) with Frontliner + 5 fanned pops ->
-		//   Caption (y 412) -> Heading (y 480) -> 5-column light/dark stack grid (y 522..710).
-		AddText(Tree, Canvas,
+		// Full 960x1586 DamageNumber preview card split across TopCanvas (0..870) and BottomCanvas (870..1586):
+		//   TopCanvas (Plate margin at (12, 12)):
+		//     In-context stage (y 66..396) + caption + Every damage type 5x2 grid (y 516..866)
+		//   BottomCanvas (local y = card y - 870):
+		//     Modifiers 4x2 grid (local y 16..386) + SpecBand (local y 406..716)
+		AddText(Tree, TopCanvas,
 			TEXT("In context \u00B7 a Longsword chain, a Fireball and a burn on one Frontliner \u00B7 1:1"),
 			TEXT("ui_label"), Colors.TextMuted, 24.f, 24.f, 912.f, 28.f);
 
-		// Stage: x=24, y=66, w=912, h=330
 		const float StageX = 24.f;
 		const float StageY = 66.f;
-		AddBox(Tree, Canvas, Colors.WorldBlockout, StageX, StageY, 912.f, 330.f, 12.f);
-		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f);
+		AddBox(Tree, TopCanvas, Colors.WorldBlockout, StageX, StageY, 912.f, 330.f, 12.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f);
 
-		// Centered Frontliner + EnemyTag at top=60 inside stage
 		const float FoeCenterX = StageX + 456.f;
 		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
-		AddBox(Tree, Canvas, Colors.WorldShade, FoeCenterX - 38.f, StageY + 260.f, 76.f, 20.f, 10.f);
-		AddBox(Tree, Canvas, BodyBasic, FoeCenterX - 23.f, StageY + 178.f, 46.f, 92.f, 21.f);
+		AddBox(Tree, TopCanvas, Colors.WorldShade, FoeCenterX - 38.f, StageY + 260.f, 76.f, 20.f, 10.f);
+		AddBox(Tree, TopCanvas, BodyBasic, FoeCenterX - 23.f, StageY + 178.f, 46.f, 92.f, 21.f);
 
 		if (UMordecaiEnemyIndicatorWidget* FrontlinerTag = CreateWidget<UMordecaiEnemyIndicatorWidget>(
 			Owner, UMordecaiEnemyIndicatorWidget::StaticClass(), TEXT("DN_Context_Frontliner")))
@@ -1741,7 +1835,7 @@ namespace
 				EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 				0.38f, 0.52f, 0.46f, /*bBroken=*/false, /*bKnockedDown=*/false,
 				{ MordecaiGameplayTags::Status_Burning }, /*bFar=*/false, Theme);
-			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(FrontlinerTag))
+			if (UCanvasPanelSlot* Slot = TopCanvas->AddChildToCanvas(FrontlinerTag))
 			{
 				Slot->SetAlignment(FVector2D(0.5f, 0.0f));
 				Slot->SetPosition(FVector2D(FoeCenterX, StageY + 60.f));
@@ -1749,8 +1843,9 @@ namespace
 			}
 		}
 
-		auto PlacePopCentered = [Owner, Canvas, Theme, &Colors](
-			const TCHAR* Name, float CenterX, float CenterY, const FMordecaiDamagePopEntry& Entry, float Opacity = 1.f)
+		auto PlacePopCentered = [Owner, Theme, &Colors](
+			UCanvasPanel* TargetCanvas, const TCHAR* Name, float CenterX, float CenterY,
+			const FMordecaiDamagePopEntry& Entry, float Opacity = 1.f)
 		{
 			UMordecaiDamagePopWidget* Pop = CreateWidget<UMordecaiDamagePopWidget>(
 				Owner, UMordecaiDamagePopWidget::StaticClass(), FName(Name));
@@ -1759,9 +1854,9 @@ namespace
 				return;
 			}
 			Pop->ApplyPopEntry(Entry, Theme, Colors);
-			Pop->SetRenderOpacity(Opacity);
+			Pop->SetFadeAlpha(Opacity);
 			Pop->SetVisibility(ESlateVisibility::HitTestInvisible);
-			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Pop))
+			if (UCanvasPanelSlot* Slot = TargetCanvas->AddChildToCanvas(Pop))
 			{
 				Slot->SetAlignment(FVector2D(0.5f, 0.5f));
 				Slot->SetPosition(FVector2D(CenterX, CenterY));
@@ -1769,79 +1864,150 @@ namespace
 			}
 		};
 
-		auto MakeEntry = [](int32 Amt, FGameplayTag Tag)
+		auto MakeEntry = [](int32 Amt, FGameplayTag Tag, bool bCrit = false, bool bHeal = false,
+			bool bBlocked = false, int32 ResSign = 0, bool bImmune = false)
 		{
 			FMordecaiDamagePopEntry E;
 			E.DamageAmount = Amt;
 			E.DamageTypeTag = Tag;
+			E.bIsCritical = bCrit;
+			E.bIsHealing = bHeal;
+			E.bBlocked = bBlocked;
+			E.ResistanceSign = ResSign;
+			E.bImmune = bImmune;
 			return E;
 		};
 
-		// 5 fanned pops from preview.html (stage-relative coords -> sheet coords)
-		PlacePopCentered(TEXT("DN_Ctx_12"), StageX + 296.f, StageY + 150.f, MakeEntry(12, MordecaiGameplayTags::Damage_Physical_Slash), 0.4f);
-		PlacePopCentered(TEXT("DN_Ctx_14"), StageX + 600.f, StageY + 166.f, MakeEntry(14, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
-		PlacePopCentered(TEXT("DN_Ctx_18"), StageX + 360.f, StageY + 186.f, MakeEntry(18, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
-		PlacePopCentered(TEXT("DN_Ctx_25"), StageX + 540.f, StageY + 200.f, MakeEntry(25, MordecaiGameplayTags::Damage_Fire),           1.0f);
-		PlacePopCentered(TEXT("DN_Ctx_03"), StageX + 420.f, StageY + 218.f, MakeEntry(3,  MordecaiGameplayTags::Damage_Fire),           1.0f);
+		// 5 fanned pops from preview.html (oldest fades cleanly via SetFadeAlpha(0.4f))
+		PlacePopCentered(TopCanvas, TEXT("DN_Ctx_12"), StageX + 296.f, StageY + 150.f, MakeEntry(12, MordecaiGameplayTags::Damage_Physical_Slash), 0.4f);
+		PlacePopCentered(TopCanvas, TEXT("DN_Ctx_14"), StageX + 600.f, StageY + 166.f, MakeEntry(14, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
+		PlacePopCentered(TopCanvas, TEXT("DN_Ctx_18"), StageX + 360.f, StageY + 186.f, MakeEntry(18, MordecaiGameplayTags::Damage_Physical_Slash), 1.0f);
+		PlacePopCentered(TopCanvas, TEXT("DN_Ctx_25"), StageX + 540.f, StageY + 200.f, MakeEntry(25, MordecaiGameplayTags::Damage_Fire),           1.0f);
+		PlacePopCentered(TopCanvas, TEXT("DN_Ctx_03"), StageX + 420.f, StageY + 218.f, MakeEntry(3,  MordecaiGameplayTags::Damage_Fire),           1.0f);
 
-		AddText(Tree, Canvas,
+		AddText(Tree, TopCanvas,
 			TEXT("Newest at the hit point; older pops fan out and up on alternating sides, never over the tag. Oldest fades over its last 300 ms."),
-			TEXT("ui_label"), Colors.TextMuted, 24.f, 412.f, 912.f, 52.f, ETextJustify::Left, /*bWrap=*/true);
+			TEXT("ui_label"), Colors.TextMuted, 24.f, 412.f, 912.f, 48.f, ETextJustify::Left, /*bWrap=*/true);
 
-		AddText(Tree, Canvas,
+		AddText(Tree, TopCanvas,
 			TEXT("Every damage type \u00B7 light floor over dark floor"),
-			TEXT("ui_label"), Colors.TextMuted, 24.f, 480.f, 912.f, 28.f);
+			TEXT("ui_label"), Colors.TextMuted, 24.f, 474.f, 912.f, 28.f);
 
-		struct FTypeSample { const TCHAR* Name; int32 Amt; FGameplayTag Tag; };
-		const FTypeSample Row1[5] = {
-			{ TEXT("Physical"),  14, MordecaiGameplayTags::Damage_Physical_Slash },
-			{ TEXT("Fire"),      25, MordecaiGameplayTags::Damage_Fire },
-			{ TEXT("Frost"),     21, MordecaiGameplayTags::Damage_Frost },
-			{ TEXT("Lightning"), 17, MordecaiGameplayTags::Damage_Lightning },
-			{ TEXT("Poison"),     4, MordecaiGameplayTags::Damage_Poison },
+		struct FTypeSample { const TCHAR* Id; const TCHAR* Caption; int32 Amt; FGameplayTag Tag; bool bHeal; };
+		const FTypeSample AllTypes[10] = {
+			{ TEXT("Physical"),  TEXT("Physical"),                 14, MordecaiGameplayTags::Damage_Physical_Slash, false },
+			{ TEXT("Fire"),      TEXT("Fire"),                     25, MordecaiGameplayTags::Damage_Fire,           false },
+			{ TEXT("Frost"),     TEXT("Frost"),                    21, MordecaiGameplayTags::Damage_Frost,          false },
+			{ TEXT("Lightning"), TEXT("Lightning"),                17, MordecaiGameplayTags::Damage_Lightning,      false },
+			{ TEXT("Poison"),    TEXT("Poison"),                    4, MordecaiGameplayTags::Damage_Poison,         false },
+			{ TEXT("Corrosive"), TEXT("Corrosive"),                 9, MordecaiGameplayTags::Damage_Corrosive,      false },
+			{ TEXT("Arcane"),    TEXT("Arcane"),                   12, MordecaiGameplayTags::Damage_Arcane,         false },
+			{ TEXT("Shadow"),    TEXT("Shadow \u00B7 inverted"),   16, MordecaiGameplayTags::Damage_Shadow,         false },
+			{ TEXT("Radiant"),   TEXT("Radiant \u00B7 halo"),      22, MordecaiGameplayTags::Damage_Radiant,        false },
+			{ TEXT("Heal"),      TEXT("Heal \u00B7 \"+\""),        40, FGameplayTag(),                              true  },
 		};
 
 		const float ColW = 172.8f;
 		const float ColGap = 12.f;
-		const float GridTop = 522.f;
-		for (int32 i = 0; i < 5; ++i)
+		for (int32 idx = 0; idx < 10; ++idx)
 		{
-			const float ColX = 24.f + i * (ColW + ColGap);
+			const int32 Row = idx / 5;
+			const int32 Col = idx % 5;
+			const float ColX = 24.f + Col * (ColW + ColGap);
+			const float RowTop = 510.f + Row * 180.f;
 			const float CenterX = ColX + ColW * 0.5f;
-			AddBox(Tree, Canvas, Colors.WorldBlockout, ColX, GridTop, ColW, 72.f, 8.f);
-			AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, GridTop, ColW, 72.f);
-			AddBox(Tree, Canvas, Colors.WorldNight, ColX, GridTop + 72.f, ColW, 72.f, 8.f);
-			AddPattern(Tree, Canvas, Colors.WorldNight, Colors.WorldNightDot, ColX, GridTop + 72.f, ColW, 72.f);
+			AddBox(Tree, TopCanvas, Colors.WorldBlockout, ColX, RowTop, ColW, 72.f, 8.f);
+			AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, RowTop, ColW, 72.f);
+			AddBox(Tree, TopCanvas, Colors.WorldNight, ColX, RowTop + 72.f, ColW, 72.f, 8.f);
+			AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, ColX, RowTop + 72.f, ColW, 72.f);
 
-			const FMordecaiDamagePopEntry SampleEntry = MakeEntry(Row1[i].Amt, Row1[i].Tag);
-			PlacePopCentered(*FString::Printf(TEXT("DN_L_%s"), Row1[i].Name), CenterX, GridTop + 36.f, SampleEntry);
-			PlacePopCentered(*FString::Printf(TEXT("DN_D_%s"), Row1[i].Name), CenterX, GridTop + 108.f, SampleEntry);
-			AddText(Tree, Canvas, Row1[i].Name, TEXT("ui_label"), Colors.Text, ColX, GridTop + 152.f, ColW, 28.f, ETextJustify::Center);
+			const FMordecaiDamagePopEntry SampleEntry = MakeEntry(AllTypes[idx].Amt, AllTypes[idx].Tag, false, AllTypes[idx].bHeal);
+			PlacePopCentered(TopCanvas, *FString::Printf(TEXT("DN_L_%s"), AllTypes[idx].Id), CenterX, RowTop + 36.f, SampleEntry);
+			PlacePopCentered(TopCanvas, *FString::Printf(TEXT("DN_D_%s"), AllTypes[idx].Id), CenterX, RowTop + 108.f, SampleEntry);
+			AddText(Tree, TopCanvas, AllTypes[idx].Caption, TEXT("ui_label"), Colors.Text, ColX, RowTop + 148.f, ColW, 26.f, ETextJustify::Center);
 		}
+
+		// BottomCanvas (local y 0..716, full card y 870..1586): Modifiers 4x2 grid + SpecBand
+		AddText(Tree, BottomCanvas, TEXT("Modifiers"), TEXT("ui_label"), Colors.Text, 24.f, 16.f, 912.f, 28.f);
+
+		struct FModCell
+		{
+			const TCHAR* Id;
+			const TCHAR* Caption;
+			FLinearColor Floor;
+			FLinearColor Dot;
+			FMordecaiDamagePopEntry Entry;
+			bool bNoPop;
+		};
+		const FModCell ModCells[8] = {
+			{ TEXT("Crit"),      TEXT("Crit \u00B7 \u00D71.5 and \"!\""), Colors.WorldGrass,    Colors.WorldGrassDot,    MakeEntry(42, MordecaiGameplayTags::Damage_Physical_Slash, true), false },
+			{ TEXT("CritFire"),  TEXT("Crit \u00B7 Fireball"),            Colors.WorldNight,    Colors.WorldNightDot,    MakeEntry(38, MordecaiGameplayTags::Damage_Fire, true),           false },
+			{ TEXT("Blocked"),   TEXT("Blocked \u00B7 80% size"),         Colors.WorldSand,     Colors.WorldSandDot,     MakeEntry(8,  MordecaiGameplayTags::Damage_Physical_Slash, false, false, true), false },
+			{ TEXT("Restore"),   TEXT("Restoration \u00B7 tick"),         Colors.WorldMire,     Colors.WorldMireDot,     MakeEntry(8,  FGameplayTag(), false, true),                       false },
+			{ TEXT("WeakFire"),  TEXT("Weakness \u00B7 fire"),            Colors.WorldSnow,     Colors.WorldSnowDot,     MakeEntry(31, MordecaiGameplayTags::Damage_Fire, false, false, false, +1), false },
+			{ TEXT("ResPoison"), TEXT("Resisted \u00B7 poison"),          Colors.WorldBlockout, Colors.WorldBlockoutLine,MakeEntry(2,  MordecaiGameplayTags::Damage_Poison, false, false, false, -1), false },
+			{ TEXT("ImmFire"),   TEXT("Immune \u00B7 fire"),              Colors.WorldMire,     Colors.WorldMireDot,     MakeEntry(0,  MordecaiGameplayTags::Damage_Fire, false, false, false, 0, true), false },
+			{ TEXT("Evaded"),    TEXT("Evaded or parried \u00B7 no number"), Colors.WorldGrass, Colors.WorldGrassDot,    FMordecaiDamagePopEntry(),                                        true  },
+		};
+
+		const float ModW = 219.f;
+		const float ModGap = 12.f;
+		for (int32 idx = 0; idx < 8; ++idx)
+		{
+			const int32 Row = idx / 4;
+			const int32 Col = idx % 4;
+			const float X = 24.f + Col * (ModW + ModGap);
+			const float Y = 56.f + Row * 168.f;
+			AddBox(Tree, BottomCanvas, ModCells[idx].Floor, X, Y, ModW, 124.f, 12.f);
+			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 124.f);
+			if (ModCells[idx].bNoPop)
+			{
+				const float CX = X + ModW * 0.5f;
+				AddBox(Tree, BottomCanvas, Colors.WorldShade, CX - 38.f, Y + 88.f, 76.f, 20.f, 10.f);
+				AddBox(Tree, BottomCanvas, BodyBasic, CX - 19.f, Y + 26.f, 38.f, 70.f, 17.f);
+			}
+			else
+			{
+				PlacePopCentered(BottomCanvas, *FString::Printf(TEXT("DN_M_%s"), ModCells[idx].Id), X + ModW * 0.5f, Y + 62.f, ModCells[idx].Entry);
+			}
+			AddText(Tree, BottomCanvas, ModCells[idx].Caption, TEXT("ui_label"), Colors.Text, X, Y + 130.f, ModW, 28.f, ETextJustify::Center);
+		}
+
+		AddSpecBand(Tree, BottomCanvas, Colors, 420.f, 296.f,
+			TEXT("Glyph rule"),
+			TEXT("Every non-Physical number carries its type glyph in the stamp. Physical, Slash, Pierce and Blunt carry none: colour alone marks melee."),
+			TEXT("Stamp"),
+			TEXT("At most one type glyph and one modifier glyph. A blocked or resisted Physical hit shows the modifier alone."),
+			TEXT("Build"),
+			TEXT("A pool of 20 UMG pops on the HUD root's damage-pop canvas. No Niagara text."));
 	}
 
 	void BuildPickupLabelFixture(
 		UMordecaiTinTallyGalleryWidget* Owner,
 		UWidgetTree* Tree,
-		UCanvasPanel* Canvas,
+		UCanvasPanel* TopCanvas,
+		UCanvasPanel* BottomCanvas,
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme)
 	{
-		(void)Theme;
-		// Mirror Design/TinTally/ds/project/components/PickupLabel/preview.html (top 960x720 crop):
-		//   Scene A (y 0..300): WorldBlockout with 5 pickups + captions (y 300..350)
-		//   Scene B (y 350..650): WorldNight with 7 pickups + captions (y 650..700)
-		//   Scene C sliver (y 700..720): WorldSand (leaving 940..960, 700..720 Plate for validate_capture)
-		AddBox(Tree, Canvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 300.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 300.f);
-		AddBox(Tree, Canvas, Colors.Plate, 0.f, 300.f, 960.f, 50.f, 0.f);
+		// Full 960x1124 PickupLabel preview card split across TopCanvas (0..700) and BottomCanvas (700..1124):
+		//   TopCanvas:
+		//     Scene A (y 0..300): WorldBlockout with 5 pickups + captions (y 300..350, Plate probe at (12, 325))
+		//     Scene B (y 350..650): WorldNight with 7 pickups + captions (y 650..700)
+		//   BottomCanvas (local y = card y - 700):
+		//     Scene C (local y 0..120): WorldSand with all 6 Far rarity forms + captions (local y 120..168)
+		//     SpecBand (local y 168..424): 3 spec items on Plate
+		AddBox(Tree, TopCanvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 300.f, 0.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 300.f);
+		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 300.f, 960.f, 50.f, 0.f);
 
-		AddBox(Tree, Canvas, Colors.WorldNight, 0.f, 350.f, 960.f, 300.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldNight, Colors.WorldNightDot, 0.f, 350.f, 960.f, 300.f);
-		AddBox(Tree, Canvas, Colors.Plate, 0.f, 650.f, 960.f, 50.f, 0.f);
+		AddBox(Tree, TopCanvas, Colors.WorldNight, 0.f, 350.f, 960.f, 300.f, 0.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, 0.f, 350.f, 960.f, 300.f);
+		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 650.f, 960.f, 50.f, 0.f);
 
-		AddBox(Tree, Canvas, Colors.WorldSand, 0.f, 700.f, 940.f, 20.f, 0.f);
-		AddPattern(Tree, Canvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 700.f, 940.f, 20.f);
+		AddBox(Tree, BottomCanvas, Colors.WorldSand, 0.f, 0.f, 960.f, 120.f, 0.f);
+		AddPattern(Tree, BottomCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 0.f, 960.f, 120.f);
+		AddBox(Tree, BottomCanvas, Colors.Plate, 0.f, 120.f, 960.f, 48.f, 0.f);
 
 		const FLinearColor ItemPotion(0.45f, 0.17f, 0.16f, 1.f);
 		const FLinearColor ItemOre(0.33f, 0.32f, 0.29f, 1.f);
@@ -1850,7 +2016,8 @@ namespace
 		const FLinearColor ItemAmulet(0.24f, 0.30f, 0.38f, 1.f);
 		const FLinearColor ItemSword(0.36f, 0.22f, 0.14f, 1.f);
 
-		auto PlacePickup = [Owner, Tree, Canvas, &Colors](
+		auto PlacePickup = [Owner, Tree, Theme, &Colors](
+			UCanvasPanel* TargetCanvas,
 			const TCHAR* Name,
 			float ItemX, float ItemBaseY,
 			float ItemW, float ItemH, float ItemRadius, const FLinearColor& ItemColor,
@@ -1861,15 +2028,11 @@ namespace
 		{
 			const bool bFar = (State == EMordecaiPickupLabelState::Far);
 			const bool bFocused = (State == EMordecaiPickupLabelState::Focused);
-			const float DropPx = bFar ? 18.f : (bFocused ? 40.f : 30.f);
-			const float TagLeftOffset = bFar ? -9.f : (bFocused ? -12.f : -11.f);
-			const float TagBottomY = ItemBaseY - (ItemH + DropPx + 3.f);
+			const float TagLeftOffset = bFar ? -12.f : (bFocused ? -20.f : -14.f);
 
-			// Ground contact shadow + stand-in item + light cord running from eyelet down to item
-			AddBox(Tree, Canvas, Colors.WorldShade, ItemX - 17.f, ItemBaseY - 6.f, 34.f, 12.f, 6.f);
-			AddBox(Tree, Canvas, ItemColor, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH, ItemRadius);
-			AddBox(Tree, Canvas, Colors.Ink, ItemX - 3.f, TagBottomY - 4.f, 6.f, DropPx + 8.f, 0.f);
-			AddBox(Tree, Canvas, Colors.Rim, ItemX - 2.f, TagBottomY - 4.f, 4.f, DropPx + 8.f, 0.f);
+			// Ground contact shadow + stand-in item; the widget's built-in cord drops to the item top
+			AddBox(Tree, TargetCanvas, Colors.WorldShade, ItemX - 17.f, ItemBaseY - 6.f, 34.f, 12.f, 6.f);
+			AddBox(Tree, TargetCanvas, ItemColor, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH, ItemRadius);
 
 			UMordecaiPickupLabelWidget* Tag = CreateWidget<UMordecaiPickupLabelWidget>(
 				Owner, UMordecaiPickupLabelWidget::StaticClass(), FName(Name));
@@ -1877,38 +2040,67 @@ namespace
 			{
 				return;
 			}
+			Tag->ApplyTheme(Theme, Colors);
 			Tag->ConfigureItem(FText::FromString(DisplayName), Rarity, bUnidentified);
 			Tag->SetLabelState(State);
-			if (UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Tag))
+			if (UCanvasPanelSlot* Slot = TargetCanvas->AddChildToCanvas(Tag))
 			{
 				Slot->SetAlignment(FVector2D(0.0f, 1.0f));
-				Slot->SetPosition(FVector2D(ItemX + TagLeftOffset, TagBottomY));
+				Slot->SetPosition(FVector2D(ItemX + TagLeftOffset, ItemBaseY - ItemH));
 				Slot->SetAutoSize(true);
 			}
 		};
 
 		// Scene A (WorldBlockout, y 0..300)
-		PlacePickup(TEXT("PL_A_Ore"),    60.f, 128.f, 24.f, 22.f,  3.f, ItemOre,    TEXT("Iron Ore"),                   EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_A_Stone"), 330.f, 122.f, 24.f, 22.f,  3.f, ItemStone,  TEXT("Town Stone"),                 EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_A_Sword"), 690.f, 128.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Rusty Sword"),                EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_A_Pot"),    90.f, 270.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_A_Amu"),   440.f, 266.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Focused);
+		PlacePickup(TopCanvas, TEXT("PL_A_Ore"),    60.f, 128.f, 24.f, 22.f,  3.f, ItemOre,    TEXT("Iron Ore"),                   EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_A_Stone"), 330.f, 122.f, 24.f, 22.f,  3.f, ItemStone,  TEXT("Town Stone"),                 EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_A_Sword"), 690.f, 128.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Rusty Sword"),                EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_A_Pot"),    90.f, 270.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"),              EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_A_Amu"),   440.f, 266.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unidentified Purple Amulet"), EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Focused);
 
-		AddText(Tree, Canvas, TEXT("Unfocused \u00B7 Common, blockout"),                  TEXT("ui_label"), Colors.TextMuted,  24.f, 310.f, 360.f, 28.f);
-		AddText(Tree, Canvas, TEXT("Focused \u00B7 nearest in reach \u00B7 keyboard F"),  TEXT("ui_label"), Colors.TextMuted, 420.f, 310.f, 480.f, 28.f);
+		AddText(Tree, TopCanvas, TEXT("Unfocused \u00B7 Common, blockout"),                  TEXT("ui_label"), Colors.TextMuted,  24.f, 310.f, 360.f, 28.f);
+		AddText(Tree, TopCanvas, TEXT("Focused \u00B7 nearest in reach \u00B7 keyboard F"),  TEXT("ui_label"), Colors.TextMuted, 420.f, 310.f, 480.f, 28.f);
 
 		// Scene B (WorldNight, y 350..650)
-		PlacePickup(TEXT("PL_B_Key"),    70.f, 480.f, 24.f, 30.f,  4.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_B_Ember"), 330.f, 476.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Emberfang"),     EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_B_FarP"),  630.f, 450.f, 17.f, 17.f,  8.f, ItemAmulet, TEXT("Purple Relic"),  EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Far);
-		PlacePickup(TEXT("PL_B_FarC"),  730.f, 454.f, 14.f, 20.f,  4.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Far);
-		PlacePickup(TEXT("PL_B_FarB"),  830.f, 448.f, 17.f, 21.f,  3.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Far);
-		PlacePickup(TEXT("PL_B_Unk"),    90.f, 620.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unknown Item"),  EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
-		PlacePickup(TEXT("PL_B_Foc"),   470.f, 618.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Focused);
+		PlacePickup(TopCanvas, TEXT("PL_B_Key"),    70.f, 480.f, 24.f, 30.f,  4.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_B_Ember"), 330.f, 476.f, 12.f, 34.f,  4.f, ItemSword,  TEXT("Emberfang"),     EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_B_FarP"),  630.f, 450.f, 17.f, 17.f,  8.f, ItemAmulet, TEXT("Purple Relic"),  EMordecaiItemRarity::Purple, false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TopCanvas, TEXT("PL_B_FarC"),  730.f, 454.f, 14.f, 20.f,  4.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TopCanvas, TEXT("PL_B_FarB"),  830.f, 448.f, 17.f, 21.f,  3.f, ItemKey,    TEXT("Upgrade Key"),   EMordecaiItemRarity::Blue,   false, EMordecaiPickupLabelState::Far);
+		PlacePickup(TopCanvas, TEXT("PL_B_Unk"),    90.f, 620.f, 24.f, 24.f, 12.f, ItemAmulet, TEXT("Unknown Item"),  EMordecaiItemRarity::Purple, true,  EMordecaiPickupLabelState::Near);
+		PlacePickup(TopCanvas, TEXT("PL_B_Foc"),   470.f, 618.f, 18.f, 28.f,  5.f, ItemPotion, TEXT("Health Potion"), EMordecaiItemRarity::Common, false, EMordecaiPickupLabelState::Focused);
 
-		AddText(Tree, Canvas, TEXT("Partial info off \u00B7 night"), TEXT("ui_label"), Colors.TextMuted,  24.f, 660.f, 320.f, 28.f);
-		AddText(Tree, Canvas, TEXT("Focused \u00B7 night"),          TEXT("ui_label"), Colors.TextMuted, 420.f, 660.f, 240.f, 28.f);
-		AddText(Tree, Canvas, TEXT("Far \u00B7 badge only"),         TEXT("ui_label"), Colors.TextMuted, 700.f, 660.f, 240.f, 28.f);
+		AddText(Tree, TopCanvas, TEXT("Partial info off \u00B7 night"), TEXT("ui_label"), Colors.TextMuted,  24.f, 660.f, 320.f, 28.f);
+		AddText(Tree, TopCanvas, TEXT("Focused \u00B7 night"),          TEXT("ui_label"), Colors.TextMuted, 420.f, 660.f, 240.f, 28.f);
+		AddText(Tree, TopCanvas, TEXT("Far \u00B7 badge only"),         TEXT("ui_label"), Colors.TextMuted, 700.f, 660.f, 240.f, 28.f);
+
+		// Scene C (BottomCanvas local y 0..120): Far form for all 6 rarities on WorldSand
+		struct FRaritySample { const TCHAR* Name; EMordecaiItemRarity Rarity; float W; float H; float R; FLinearColor Color; };
+		const FRaritySample Ramp[6] = {
+			{ TEXT("Common"), EMordecaiItemRarity::Common, 14.f, 20.f, 4.f, ItemPotion },
+			{ TEXT("Green"),  EMordecaiItemRarity::Green,  17.f, 17.f, 8.f, ItemAmulet },
+			{ TEXT("Blue"),   EMordecaiItemRarity::Blue,   17.f, 21.f, 3.f, ItemKey    },
+			{ TEXT("Purple"), EMordecaiItemRarity::Purple, 17.f, 17.f, 8.f, ItemAmulet },
+			{ TEXT("Red"),    EMordecaiItemRarity::Red,    10.f, 24.f, 3.f, ItemSword  },
+			{ TEXT("Gold"),   EMordecaiItemRarity::Gold,   10.f, 24.f, 3.f, ItemSword  },
+		};
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const float ColLeft = i * 160.f;
+			PlacePickup(BottomCanvas, *FString::Printf(TEXT("PL_C_%s"), Ramp[i].Name),
+				ColLeft + 70.f, 96.f, Ramp[i].W, Ramp[i].H, Ramp[i].R, Ramp[i].Color,
+				Ramp[i].Name, Ramp[i].Rarity, false, EMordecaiPickupLabelState::Far);
+			AddText(Tree, BottomCanvas, Ramp[i].Name, TEXT("ui_label"), Colors.Text,
+				ColLeft, 130.f, 160.f, 28.f, ETextJustify::Center);
+		}
+
+		AddSpecBand(Tree, BottomCanvas, Colors, 168.f, 256.f,
+			TEXT("Focus"),
+			TEXT("Core focus: the ring right outside the tag's ink outline, the ink keyline outside the ring. It holds on blockout and snow as on night."),
+			TEXT("Rarity, three ways"),
+			TEXT("The band colour, the stroke count in the socket, and the colour word in an unidentified name."),
+			TEXT("One device"),
+			TEXT("The card draws keyboard and mouse (F). On gamepad the keycap is a round X, the Interact button. Never both at once."));
 	}
 
 	EMordecaiKeycapDeviceFamily ParseGalleryDeviceFamily(const FString& State)
@@ -2308,9 +2500,46 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	}
 
 	UCanvasPanel* Fixture = nullptr;
+	UCanvasPanel* BottomFixture = nullptr;
+	const bool bIsEnemyTag = Component.Equals(TEXT("EnemyTag"), ESearchCase::IgnoreCase);
+	const bool bIsDamageNumber = Component.Equals(TEXT("DamageNumber"), ESearchCase::IgnoreCase);
+	const bool bIsPickupLabel = Component.Equals(TEXT("PickupLabel"), ESearchCase::IgnoreCase);
 	if (Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase))
 	{
 		Fixture = Canvas;
+	}
+	else if (bIsEnemyTag || bIsDamageNumber || bIsPickupLabel)
+	{
+		const float TopH = bIsEnemyTag ? 686.f : (bIsDamageNumber ? 870.f : 700.f);
+		const float BotH = bIsEnemyTag ? 580.f : (bIsDamageNumber ? 716.f : 424.f);
+
+		UBorder* TopSheet = WidgetTree->ConstructWidget<UBorder>(
+			UBorder::StaticClass(), TEXT("GallerySheetTop"));
+		TopSheet->SetBrushColor(Colors.Plate);
+		TopSheet->SetPadding(FMargin(0.f));
+		TopSheet->SetClipping(EWidgetClipping::ClipToBounds);
+		if (UCanvasPanelSlot* TopSlot = Canvas->AddChildToCanvas(TopSheet))
+		{
+			TopSlot->SetPosition(FVector2D(0.f, 0.f));
+			TopSlot->SetSize(FVector2D(960.f, TopH));
+		}
+		Fixture = WidgetTree->ConstructWidget<UCanvasPanel>(
+			UCanvasPanel::StaticClass(), TEXT("GalleryFixtureTop"));
+		TopSheet->SetContent(Fixture);
+
+		UBorder* BotSheet = WidgetTree->ConstructWidget<UBorder>(
+			UBorder::StaticClass(), TEXT("GallerySheetBottom"));
+		BotSheet->SetBrushColor(Colors.Plate);
+		BotSheet->SetPadding(FMargin(0.f));
+		BotSheet->SetClipping(EWidgetClipping::ClipToBounds);
+		if (UCanvasPanelSlot* BotSlot = Canvas->AddChildToCanvas(BotSheet))
+		{
+			BotSlot->SetPosition(FVector2D(960.f, 0.f));
+			BotSlot->SetSize(FVector2D(960.f, BotH));
+		}
+		BottomFixture = WidgetTree->ConstructWidget<UCanvasPanel>(
+			UCanvasPanel::StaticClass(), TEXT("GalleryFixtureBottom"));
+		BotSheet->SetContent(BottomFixture);
 	}
 	else
 	{
@@ -2365,17 +2594,17 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	{
 		BuildCombatCalloutFixture(this, WidgetTree, Fixture, Colors, Theme);
 	}
-	else if (Component.Equals(TEXT("EnemyTag"), ESearchCase::IgnoreCase))
+	else if (bIsEnemyTag)
 	{
-		BuildEnemyTagFixture(this, WidgetTree, Fixture, Colors, Theme);
+		BuildEnemyTagFixture(this, WidgetTree, Fixture, BottomFixture, Colors, Theme);
 	}
-	else if (Component.Equals(TEXT("DamageNumber"), ESearchCase::IgnoreCase))
+	else if (bIsDamageNumber)
 	{
-		BuildDamageNumberFixture(this, WidgetTree, Fixture, Colors, Theme);
+		BuildDamageNumberFixture(this, WidgetTree, Fixture, BottomFixture, Colors, Theme);
 	}
-	else if (Component.Equals(TEXT("PickupLabel"), ESearchCase::IgnoreCase))
+	else if (bIsPickupLabel)
 	{
-		BuildPickupLabelFixture(this, WidgetTree, Fixture, Colors, Theme);
+		BuildPickupLabelFixture(this, WidgetTree, Fixture, BottomFixture, Colors, Theme);
 	}
 	else if (Component.Equals(TEXT("Tag"), ESearchCase::IgnoreCase))
 	{
@@ -2611,6 +2840,27 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 		Metadata->SetArrayField(TEXT("crop_rect"), {
 			MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(0),
 			MakeShared<FJsonValueNumber>(1920), MakeShared<FJsonValueNumber>(1080) });
+	}
+	else if (Component.Equals(TEXT("EnemyTag"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("DamageNumber"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("PickupLabel"), ESearchCase::IgnoreCase))
+	{
+		const int32 TopH = Component.Equals(TEXT("EnemyTag"), ESearchCase::IgnoreCase) ? 686
+			: (Component.Equals(TEXT("DamageNumber"), ESearchCase::IgnoreCase) ? 870 : 700);
+		const int32 BotH = Component.Equals(TEXT("EnemyTag"), ESearchCase::IgnoreCase) ? 580
+			: (Component.Equals(TEXT("DamageNumber"), ESearchCase::IgnoreCase) ? 716 : 424);
+		Metadata->SetArrayField(TEXT("crop_rect"), {
+			MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(0),
+			MakeShared<FJsonValueNumber>(1920), MakeShared<FJsonValueNumber>(FMath::Max(TopH, BotH)) });
+		TArray<TSharedPtr<FJsonValue>> TopRect = {
+			MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(0),
+			MakeShared<FJsonValueNumber>(960), MakeShared<FJsonValueNumber>(TopH) };
+		TArray<TSharedPtr<FJsonValue>> BotRect = {
+			MakeShared<FJsonValueNumber>(960), MakeShared<FJsonValueNumber>(0),
+			MakeShared<FJsonValueNumber>(960), MakeShared<FJsonValueNumber>(BotH) };
+		Metadata->SetArrayField(TEXT("stitch_rects"), {
+			MakeShared<FJsonValueArray>(TopRect),
+			MakeShared<FJsonValueArray>(BotRect) });
 	}
 	else
 	{

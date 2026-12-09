@@ -124,17 +124,24 @@ void UMordecaiDamagePopWidget::BuildDefaultContent()
 		TextSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// --- Optional 22x22 Type / Modifier Stamp ---
-	StampOuterInk = WidgetTree->ConstructWidget<UBorder>(
-		UBorder::StaticClass(), TEXT("StampOuterInk"));
-	StampOuterInk->SetPadding(FMargin(2.f));
-	StampOuterInk->SetVisibility(ESlateVisibility::Collapsed);
-	if (UHorizontalBoxSlot* StampSlot = RootRow->AddChildToHorizontalBox(StampOuterInk))
+	// --- Optional 22x22 Type / Modifier Stamp (30px capsule height normal, 26px blocked per DamageNumber.css) ---
+	StampSizeBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("StampSizeBox"));
+	StampSizeBox->SetHeightOverride(30.f);
+	StampSizeBox->SetMinDesiredWidth(30.f);
+	StampSizeBox->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* StampSlot = RootRow->AddChildToHorizontalBox(StampSizeBox))
 	{
 		StampSlot->SetHorizontalAlignment(HAlign_Center);
 		StampSlot->SetVerticalAlignment(VAlign_Center);
 		StampSlot->SetPadding(FMargin(4.f, 0.f, 0.f, 0.f));
 	}
+
+	StampOuterInk = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("StampOuterInk"));
+	StampOuterInk->SetPadding(FMargin(0.f));
+	StampOuterInk->SetVisibility(ESlateVisibility::Collapsed);
+	StampSizeBox->SetContent(StampOuterInk);
 
 	StampBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("StampBorder"));
@@ -389,10 +396,17 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 	{
 		if (bShowStamp)
 		{
-			const float CapsuleRadius = Entry.bBlocked ? 13.f : 15.f;
+			const float CapsuleHeight = Entry.bBlocked ? 26.f : 30.f;
+			const float CapsuleRadius = CapsuleHeight * 0.5f;
+			if (StampSizeBox)
+			{
+				StampSizeBox->SetHeightOverride(CapsuleHeight);
+				StampSizeBox->SetMinDesiredWidth(CapsuleHeight);
+				StampSizeBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+			}
 			StampOuterInk->SetPadding(FMargin(0.f));
 			StampOuterInk->SetBrush(MakeRoundedBrush(FLinearColor::Transparent, CapsuleRadius));
-			StampBorder->SetPadding(FMargin(4.f, 3.f, 4.f, 3.f));
+			StampBorder->SetPadding(FMargin(4.f, 0.f, 4.f, 0.f));
 			if (bIsShadow)
 			{
 				// Shadow inverted stamp: DamageShadowEdge fill with 2px Ink keyline.
@@ -415,7 +429,47 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 		}
 		else
 		{
+			if (StampSizeBox)
+			{
+				StampSizeBox->SetVisibility(ESlateVisibility::Collapsed);
+			}
 			StampOuterInk->SetVisibility(ESlateVisibility::Collapsed);
 		}
+	}
+
+	CachedInkColor = Colors.Ink;
+	bCachedUseHaloShadow = (bIsShadow || bIsRadiant);
+	SetFadeAlpha(1.f);
+}
+
+void UMordecaiDamagePopWidget::SetFadeAlpha(float Alpha)
+{
+	const float ClampedAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
+	const bool bFading = (ClampedAlpha < 0.999f);
+	SetRenderOpacity(ClampedAlpha);
+
+	if (DigitsText)
+	{
+		FSlateFontInfo Font = DigitsText->GetFont();
+		if (Font.OutlineSettings.bSeparateFillAlpha != bFading)
+		{
+			Font.OutlineSettings.bSeparateFillAlpha = bFading;
+			DigitsText->SetFont(Font);
+		}
+		FLinearColor ShadowColor = CachedInkColor;
+		ShadowColor.A = bFading ? 0.f : CachedInkColor.A;
+		DigitsText->SetShadowColorAndOpacity(ShadowColor);
+	}
+	if (HaloText && bCachedUseHaloShadow)
+	{
+		FSlateFontInfo HaloFont = HaloText->GetFont();
+		if (HaloFont.OutlineSettings.bSeparateFillAlpha != bFading)
+		{
+			HaloFont.OutlineSettings.bSeparateFillAlpha = bFading;
+			HaloText->SetFont(HaloFont);
+		}
+		FLinearColor HaloShadow = CachedInkColor;
+		HaloShadow.A = bFading ? 0.f : CachedInkColor.A;
+		HaloText->SetShadowColorAndOpacity(HaloShadow);
 	}
 }
