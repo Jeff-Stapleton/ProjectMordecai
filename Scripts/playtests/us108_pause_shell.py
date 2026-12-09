@@ -67,10 +67,10 @@ def _hud_visible_under_veil(state):
             continue
         if "combathud" not in str(w.get("class") or "").lower():
             continue
-        if w.get("visible") is not True:
+        if w.get("visible", True) is not True:
             continue
-        box = w.get("box")
-        if isinstance(box, list) and len(box) >= 4 and float(box[2]) > 100.0 and float(box[3]) > 100.0:
+        rect = w.get("rect") or w.get("box")
+        if isinstance(rect, list) and len(rect) >= 4 and float(rect[2]) > 100.0 and float(rect[3]) > 100.0:
             return True
     return False
 

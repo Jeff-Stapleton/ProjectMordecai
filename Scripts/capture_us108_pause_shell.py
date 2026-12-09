@@ -208,15 +208,15 @@ def extract_widget_summary(state):
         summary.append({
             "class": w.get("class"),
             "name": w.get("name"),
-            "visible": w.get("visible"),
-            "box": w.get("box"),
+            "visible": w.get("visible", True),
+            "rect": w.get("rect") or w.get("box"),
             "texts": (w.get("texts") or [])[:40],
             "buttons": [
                 {
                     "id": b.get("id"),
                     "label": b.get("label"),
                     "center": b.get("center"),
-                    "box": b.get("box"),
+                    "rect": b.get("rect") or b.get("box"),
                     "enabled": b.get("enabled"),
                 }
                 for b in (w.get("buttons") or [])
@@ -233,6 +233,7 @@ def measure_geometry(state):
     vp = game.get("viewport_size") or [1920, 1080]
     vw, vh = float(vp[0]), float(vp[1])
     scale = vh / 1080.0 if vh > 0 else 1.0
+    active_tab = str((state.get("pause_menu") or {}).get("active_tab") or "").lower()
 
     def norm_box(box):
         if not isinstance(box, list) or len(box) < 4:
@@ -242,12 +243,13 @@ def measure_geometry(state):
     def is_visible_onscreen_hud(w):
         if "combathud" not in str(w.get("class") or "").lower():
             return False
-        if w.get("visible") is not True:
+        # The live bridge only emits visible widgets (omitting "visible"); reject explicit False.
+        if w.get("visible", True) is not True:
             return False
-        box = w.get("box")
-        if not isinstance(box, list) or len(box) < 4:
+        rect = w.get("rect") or w.get("box")
+        if not isinstance(rect, list) or len(rect) < 4:
             return False
-        return float(box[2]) > 100.0 and float(box[3]) > 100.0
+        return float(rect[2]) > 100.0 and float(rect[3]) > 100.0
 
     widgets = state.get("widgets") or []
     hud_widgets = [w for w in widgets if is_visible_onscreen_hud(w)]
@@ -261,18 +263,44 @@ def measure_geometry(state):
             if not isinstance(b, dict):
                 continue
             bid = str(b.get("id") or "").lower()
+            raw_box = b.get("rect") or b.get("box")
             entry = {
                 "label": b.get("label"),
                 "center_px": b.get("center"),
-                "box_px": b.get("box"),
+                "box_px": raw_box,
                 "center_1080": [round(float(v) / scale, 1) for v in (b.get("center") or [0, 0])[:2]],
-                "box_1080": norm_box(b.get("box")),
+                "box_1080": norm_box(raw_box),
                 "enabled": b.get("enabled"),
             }
             if "pausemenu" in cls and bid in TABS:
                 tab_buttons[bid] = entry
             elif "inventory" in cls and bid in [f.lower() for f in EXPECTED_FILTERS]:
                 filter_buttons[bid] = entry
+
+    # Live bridge emits button "center" without "rect"/"box". Derive exact tab bounding boxes
+    # from measured center + neighbor spacing so focus-ring crops always lock onto the real tab.
+    ordered_centers = sorted(
+        (float(entry["center_px"][0]), tid)
+        for tid, entry in tab_buttons.items()
+        if isinstance(entry.get("center_px"), list) and len(entry["center_px"]) >= 2
+    )
+    for idx, (cx, tid) in enumerate(ordered_centers):
+        entry = tab_buttons[tid]
+        if entry["box_px"] is not None:
+            continue
+        cy = float(entry["center_px"][1])
+        dists = []
+        if idx > 0:
+            dists.append(cx - ordered_centers[idx - 1][0])
+        if idx + 1 < len(ordered_centers):
+            dists.append(ordered_centers[idx + 1][0] - cx)
+        neighbor_gap = min(dists) if dists else 160.0 * scale
+        half_w = max(65.0 * scale, min(100.0 * scale, (neighbor_gap - 6.0 * scale) * 0.5))
+        is_active = (tid == active_tab) or (cy / scale < 249.5)
+        tab_h = (56.0 if is_active else 50.0) * scale
+        derived = [round(cx - half_w, 1), round(cy - tab_h * 0.5, 1), round(2.0 * half_w, 1), round(tab_h, 1)]
+        entry["box_px"] = derived
+        entry["box_1080"] = norm_box(derived)
 
     tab_y_centers = [tab_buttons[t]["center_1080"][1] for t in TABS if t in tab_buttons]
     tab_x_centers = [tab_buttons[t]["center_1080"][0] for t in TABS if t in tab_buttons]

@@ -125,17 +125,43 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
             "game": {"viewport_size": [1920, 1080]},
             "widgets": [
                 {
-                    "class": "MordecaiCombatHUDWidget",
+                    "class": "WBP_CombatHUD_C",
                     "name": "HUD",
-                    "visible": True,
-                    "box": [0, 0, 1920, 1080],
-                    "texts": ["100 / 100", "Kills: 0"],
+                    "rect": [0, 0, 1920, 1080],
+                    "texts": [],
                 }
             ],
         }
         self.assertFalse(cap.measure_geometry(hidden_state)["hud_present_under_veil"])
         self.assertFalse(cap.measure_geometry(empty_box_state)["hud_present_under_veil"])
         self.assertTrue(cap.measure_geometry(live_state)["hud_present_under_veil"])
+
+    def test_measure_geometry_derives_tab_box_from_live_center_when_rect_omitted(self):
+        state = {
+            "game": {"viewport_size": [1920, 1080]},
+            "pause_menu": {"active_tab": "inventory"},
+            "widgets": [
+                {
+                    "class": "MordecaiPauseMenuWidget",
+                    "name": "Pause",
+                    "rect": [0, 0, 1920, 1080],
+                    "buttons": [
+                        {"id": "character", "label": "Character", "center": [615.0, 251.0], "enabled": True},
+                        {"id": "skills", "label": "Skills", "center": [792.5, 251.0], "enabled": True},
+                        {"id": "feats", "label": "Feats", "center": [946.5, 251.0], "enabled": True},
+                        {"id": "inventory", "label": "Inventory", "center": [1123.0, 248.0], "enabled": True},
+                        {"id": "settings", "label": "Settings", "center": [1314.0, 251.0], "enabled": True},
+                    ],
+                }
+            ],
+        }
+        geom = cap.measure_geometry(state)
+        inv_box = geom["tab_buttons"]["inventory"]["box_px"]
+        self.assertIsNotNone(inv_box)
+        self.assertAlmostEqual(inv_box[1], 220.0, delta=0.5)
+        self.assertAlmostEqual(inv_box[3], 56.0, delta=0.5)
+        self.assertGreater(inv_box[0], 1020.0)
+        self.assertLess(inv_box[0] + inv_box[2], 1230.0)
 
     def test_verify_hud_under_veil_pixels_distinguishes_translucent_veil_from_opaque_cover(self):
         with tempfile.TemporaryDirectory() as tmp:
