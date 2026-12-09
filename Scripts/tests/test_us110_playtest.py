@@ -111,10 +111,8 @@ class TestUs110Playtests(unittest.TestCase):
                     if a.get("kind") == "enemy":
                         for e in self.enemies:
                             if e["label"] == a.get("label"):
-                                a["posture"] = {
-                                    "current": float(e["posture"]),
-                                    "max": float(e["max_posture"]),
-                                }
+                                a["posture"] = float(e["posture"])
+                                a["max_posture"] = float(e["max_posture"])
                 return actors
 
             def state(self, sections=None, radius=1500.0, include_all_actors=False):
