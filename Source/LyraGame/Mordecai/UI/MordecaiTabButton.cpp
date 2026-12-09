@@ -88,9 +88,36 @@ namespace MordecaiTabButtonInternal
 			return SButton::OnMouseButtonDown(MyGeometry, MouseEvent);
 		}
 
+		void SetVisualTopInset(float InVisualTopInset)
+		{
+			VisualTopInset = FMath::Max(0.f, InVisualTopInset);
+		}
+
+		virtual int32 OnPaint(
+			const FPaintArgs& Args,
+			const FGeometry& AllottedGeometry,
+			const FSlateRect& MyCullingRect,
+			FSlateWindowElementList& OutDrawElements,
+			int32 LayerId,
+			const FWidgetStyle& InWidgetStyle,
+			bool bParentEnabled) const override
+		{
+			if (VisualTopInset > 0.f)
+			{
+				const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+				const float Inset = FMath::Min(VisualTopInset, FMath::Max(0.f, LocalSize.Y - 1.f));
+				const FGeometry VisualGeometry = AllottedGeometry.MakeChild(
+					FVector2f(LocalSize.X, LocalSize.Y - Inset),
+					FSlateLayoutTransform(FVector2f(0.f, Inset)));
+				return SButton::OnPaint(Args, VisualGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+			}
+			return SButton::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+		}
+
 	private:
 		FOnFocusCauseDelegate OnFocusReceivedWithCause;
 		FSimpleDelegate OnMouseDownObserved;
+		float VisualTopInset = 0.f;
 	};
 }
 
@@ -137,6 +164,21 @@ void UMordecaiTabButton::SetLeadingGlyphTint(const FLinearColor& InTint)
 	}
 }
 
+void UMordecaiTabButton::SetVisualTopInset(float InVisualTopInset)
+{
+	const float Clamped = FMath::Max(0.f, InVisualTopInset);
+	if (FMath::IsNearlyEqual(VisualTopInset, Clamped, 0.01f))
+	{
+		return;
+	}
+	VisualTopInset = Clamped;
+	if (MyButton.IsValid())
+	{
+		StaticCastSharedPtr<MordecaiTabButtonInternal::SMordecaiTabButton>(MyButton)->SetVisualTopInset(VisualTopInset);
+		MyButton->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
 TSharedRef<SWidget> UMordecaiTabButton::RebuildWidget()
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -163,6 +205,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.AllowDragDrop(bAllowDragDrop);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	StaticCastSharedPtr<MordecaiTabButtonInternal::SMordecaiTabButton>(MyButton)->SetVisualTopInset(VisualTopInset);
 	SyncSlateContentWithGlyph();
 	return MyButton.ToSharedRef();
 }

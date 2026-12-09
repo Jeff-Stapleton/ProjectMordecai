@@ -761,3 +761,12 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Supersedes the 2026-12-08 US-108 PM call ("Accept for US-108 that the tab focus ring also shows after a mouse click and on open", `stories/PLANNER_LOG.md:3164`).
 - `UMordecaiPauseMenuWidget` now follows the PauseShell card's `:focus-visible` rule: `TabFocusRing` is shown when the pause menu opens via keyboard/gamepad and on keyboard/gamepad-caused focus (`EFocusCause::Navigation`, `EFocusCause::SetDirectly`, or Gamepad input mode), and is hidden on mouse-caused focus (`EFocusCause::Mouse`) and pointer clicks (`OnMouseButtonDown`, including clicking an already-focused tab).
 - Source: PM call (2026-12-08, decided by the coordinator for Jeff for US-242 / issue #242).
+
+---
+
+## 2026-12-09 — DECIDED (coordinator for Jeff): Remove 4:3 spike collapse/re-centre branch in PauseShell; keep nameplate-string stretch fix (US-242 / issue #242 Round 2, S3)
+
+- With `UIScaleRule=ScaleToFit` at `1920x1080` design space, the `1440x1080` 4:3 spike collapse and re-centre branch (`SyncResponsiveChromeGeometry`) cannot trigger at runtime, and the PauseShell design card specifies no 4:3 collapse rule.
+- **Decision:** Remove the 4:3 spike collapse/re-centre branch and its synthetic `1440x1080` unit-test assertion; keep the nameplate hanging-string stretch fix (`AddString` anchored to top-left/top-right with exact string lengths across `16:9` / `16:10` / `4:3`).
+- Also refined `:focus-visible` for `EFocusCause::SetDirectly` (S2): maps to the last input modality (`!bLastInputWasPointer || CurrentInputType == ECommonInputType::Gamepad`) rather than unconditionally `true`, so programmatic focus after pointer input does not flash the ring.
+- Source: DECIDED (coordinator for Jeff) during issue #242 / PR #244 Round 2 review (2026-12-09).

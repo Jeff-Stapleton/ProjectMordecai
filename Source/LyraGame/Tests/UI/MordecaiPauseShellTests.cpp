@@ -35,6 +35,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "HAL/PlatformMisc.h"
 #include "Input/CommonUIInputTypes.h"
 #include "Input/Events.h"
@@ -154,7 +155,7 @@ namespace MordecaiPauseShellTestHelpers
 			HitTestGrid.SetHittestArea(CullingRect.GetTopLeft(), CullingRect.GetSize());
 			FSlateWindowElementList DrawElements(Window);
 			const FPaintArgs PaintArgs(
-				nullptr, HitTestGrid, FVector2D::ZeroVector,
+				&Window.Get(), HitTestGrid, FVector2D::ZeroVector,
 				FApp::GetCurrentTime(), 0.f);
 			SlateWidget->Paint(
 				PaintArgs, RootGeometry, CullingRect, DrawElements, 0,
@@ -1393,8 +1394,8 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 	TestEqual("S2: SetDirectly after pointer modality keeps focus ring hidden",
 		TabFocusRing->GetVisibility(), ESlateVisibility::Collapsed);
 
-	// 3) Keyboard navigation focus (EFocusCause::Navigation) shows the focus ring again.
-	Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::Navigation);
+	// 3) Keyboard navigation focus (EFocusCause::Navigation) to a different tab shows the focus ring again.
+	Slate.SetUserFocus(0, FeatsBtn->GetCachedWidget(), EFocusCause::Navigation);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	TestEqual("Focus ring visible on keyboard navigation (EFocusCause::Navigation)",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
@@ -1692,8 +1693,21 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	SkillsBtn->GetCachedWidget()->OnMouseEnter(SkillsBtn->GetCachedGeometry(), HoverEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	auto MakeWidgetPathFromBubble = [&Window](const TArray<FWidgetAndPointer>& Bubble) -> FWidgetPath
+	{
+		FArrangedChildren Arranged(EVisibility::All);
+		for (const FWidgetAndPointer& Entry : Bubble)
+		{
+			Arranged.AddWidget(Entry);
+		}
+		return FWidgetPath(Window, Arranged);
+	};
+
 	const FSlateRect HoveredForClickRect = CachedRect(SkillsBtn);
 	const FVector2D ClickPos((HoveredForClickRect.Left + HoveredForClickRect.Right) * 0.5f, 225.f);
+	const TArray<FWidgetAndPointer> DownBubble = Window->GetHittestGrid().GetBubblePath(ClickPos, 0.f, false);
+	TestTrue("S1: FHittestGrid hits hovered Skills tab at design y=225 before press", DownBubble.Num() > 0);
+	const FWidgetPath DownPath = MakeWidgetPathFromBubble(DownBubble);
 	const FPointerEvent ClickDownEvent(
 		0,
 		ClickPos,
@@ -1702,7 +1716,19 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 		EKeys::LeftMouseButton,
 		0.f,
 		FModifierKeysState());
-	SkillsBtn->GetCachedWidget()->OnMouseButtonDown(SkillsBtn->GetCachedGeometry(), ClickDownEvent);
+	const FReply DownReply = SkillsBtn->GetCachedWidget()->OnMouseButtonDown(SkillsBtn->GetCachedGeometry(), ClickDownEvent);
+	TSharedPtr<FSlateUser> SlateUser = Slate.GetUser(0);
+	if (SlateUser.IsValid() && DownReply.GetMouseCaptor().IsValid() && DownPath.Widgets.Num() > 0)
+	{
+		SlateUser->SetPointerCaptor(0, DownReply.GetMouseCaptor().ToSharedRef(), DownPath);
+	}
+	ON_SCOPE_EXIT
+	{
+		if (SlateUser.IsValid())
+		{
+			SlateUser->ReleaseCapture(0);
+		}
+	};
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 
 	const FSlateRect PressedHitRect = CachedRect(SkillsBtn);
@@ -1710,9 +1736,9 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 		*RectString(PressedHitRect)),
 		PressedHitRect.ContainsPoint(ClickPos));
 
-	const TArray<FWidgetAndPointer> BubblePath = Window->GetHittestGrid().GetBubblePath(ClickPos, 0.f, false);
+	const TArray<FWidgetAndPointer> PressedBubble = Window->GetHittestGrid().GetBubblePath(ClickPos, 0.f, false);
 	bool bSkillsHitAtY225 = false;
-	for (const FWidgetAndPointer& Entry : BubblePath)
+	for (const FWidgetAndPointer& Entry : PressedBubble)
 	{
 		if (Entry.Widget == SkillsBtn->GetCachedWidget())
 		{
@@ -1723,8 +1749,6 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 	TestTrue("S1: FHittestGrid still hits hovered Skills tab at design y=225 while pressed", bSkillsHitAtY225);
 	if (!bSkillsHitAtY225)
 	{
-		// Exact Slate pointer semantics: if hit rect shrunk out from under cursor, Slate fires OnMouseLeave
-		// before MouseButtonUp so the click is lost.
 		SkillsBtn->GetCachedWidget()->OnMouseLeave(ClickDownEvent);
 	}
 	const FPointerEvent ClickUpEvent(
@@ -1736,6 +1760,10 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 		0.f,
 		FModifierKeysState());
 	SkillsBtn->GetCachedWidget()->OnMouseButtonUp(SkillsBtn->GetCachedGeometry(), ClickUpEvent);
+	if (SlateUser.IsValid())
+	{
+		SlateUser->ReleaseCapture(0);
+	}
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	TestEqual("S1: Clicking design y=225 on hovered inactive Skills tab selects Skills",
 		PauseMenu->GetActiveTabId(), FName(TEXT("skills")));
@@ -1828,25 +1856,13 @@ bool FMordecai_UI_PauseShell_Responsive4x3AndCodeHealth::RunTest(const FString& 
 			Intersects(SpikeRect, ColRect));
 	}
 
-	// AC-242.4: Narrow 4:3 logical canvas (1440x1080 at DPIScale 1.0) cannot fit 1000 px MenuColumn + 380 px SpikePanel
-	// side-by-side; SpikePanel must collapse cleanly instead of clipping off the right edge or overlapping MenuColumn.
-	PaintWindowLogical(PauseMenu, PauseSlate, Window, FVector2D(1440.f, 1080.f), 1.f);
-	{
-		const bool bCollapsed = SpikePanel->GetVisibility() == ESlateVisibility::Collapsed;
-		const FSlateRect NarrowRoot(0.f, 0.f, 1440.f, 1080.f);
-		const FSlateRect NarrowSpike = CachedRect(SpikePanel);
-		const FSlateRect NarrowCol = CachedRect(MenuColumn);
-		const bool bFitsCleanly = !bCollapsed && ContainsRect(NarrowRoot, NarrowSpike) && !Intersects(NarrowSpike, NarrowCol);
-		TestTrue(FString::Printf(TEXT("1440x1080 narrow 4:3 SpikePanel either collapses or fits cleanly (vis=%d, rect=%s)"),
-			static_cast<int32>(SpikePanel->GetVisibility()), *RectString(NarrowSpike)),
-			bCollapsed || bFitsCleanly);
-	}
-
-	// Returning to 16:9 1920x1080 restores SpikePanel to documented x 1500-1880, y 142-822.
+	// Returning to 16:9 1920x1080 keeps SpikePanel at documented x 1500-1880, y 142-822
+	// (S3 coordinator decision 2026-12-09: under ScaleToFit at 1920x1080, 4:3 renders at logical 1920x1440
+	// where the full right gutter is always available, so no collapse/re-centre branch exists).
 	PaintWindow(PauseMenu, PauseSlate, Window, FVector2D(1920.f, 1080.f));
-	TestNotEqual("1920x1080 restores SpikePanel visibility",
+	TestNotEqual("1920x1080 keeps SpikePanel visible",
 		SpikePanel->GetVisibility(), ESlateVisibility::Collapsed);
-	TestTrue(FString::Printf(TEXT("1920x1080 restores SpikePanel box x 1500-1880, y 142-822 (got %s)"),
+	TestTrue(FString::Printf(TEXT("1920x1080 keeps SpikePanel box x 1500-1880, y 142-822 (got %s)"),
 		*RectString(CachedRect(SpikePanel))),
 		RectMatchesBox(CachedRect(SpikePanel), 1500.f, 142.f, 1880.f, 822.f));
 

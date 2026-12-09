@@ -125,6 +125,7 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 	// --- Programmatic fallback layout bindings (US-079 / US-108) ---
@@ -162,6 +163,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleTabButtonClicked(FName TabId);
+
+	UFUNCTION()
+	void HandleTabButtonHovered();
 
 	UFUNCTION()
 	void HandleTabButtonVisualStateChanged();
@@ -207,7 +211,6 @@ private:
 	bool MoveFocusToTab(FName TabId);
 	UTexture2D* ResolveTabGlyphTexture(FName TabId);
 	bool SyncTabChromeGeometry();
-	bool SyncResponsiveChromeGeometry();
 
 	/** Wire known content widget types to the owning player's data sources. */
 	void BindTabContent(UUserWidget* ContentWidget);
@@ -336,6 +339,12 @@ private:
 
 	/** True when the focus ring should show (:focus-visible): menu open via keyboard/gamepad, keyboard/gamepad focus; cleared on mouse focus/click. */
 	bool bFocusVisible = false;
+
+	/** True when the most recent focus/click interaction was pointer-driven (S2: governs SetDirectly focus visibility). */
+	bool bLastInputWasPointer = false;
+
+	/** True while hover styling is allowed; suppressed on open and keyboard/gamepad navigation until real pointer motion/hover resumes. */
+	bool bPointerHoverEnabled = false;
 
 	/** An I press reached this open menu; its release closes it. Reset on every activation and deactivation. */
 	bool bInventoryCloseArmed = false;

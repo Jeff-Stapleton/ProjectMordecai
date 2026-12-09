@@ -24,6 +24,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Input/CommonUIInputTypes.h"
@@ -60,12 +61,6 @@ namespace MordecaiPauseMenuInternal
 	constexpr float PauseFocusRingKeylineWidth = 2.f;
 	constexpr float PauseFocusRingOutset = PauseFocusRingStrokeWidth + PauseFocusRingKeylineWidth;
 	constexpr float PauseFocusRingBottomClipExtend = 8.f;
-	constexpr float PauseMenuColumnHalfWidth = 500.f;
-	constexpr float PauseSpikeWidth = 380.f;
-	constexpr float PauseSpikeDefaultOffsetX = 540.f;
-	constexpr float PauseSpikeDefaultOffsetY = -398.f;
-	constexpr float PauseSpikeMinRightGutter = 396.f;
-	constexpr float PauseSpikeFullRightGutter = 460.f;
 
 	FSlateBrush MakePauseRoundedBrush(
 		const FLinearColor& Fill,
@@ -117,24 +112,27 @@ namespace MordecaiPauseMenuInternal
 	FButtonStyle MakePauseFolderTabStyle(
 		const FMordecaiUIThemeColors& Colors,
 		EMordecaiUITheme Theme,
-		bool bActive)
+		bool bActive,
+		bool bAllowHoverHighlight)
 	{
 		const float OutlineW = Theme == EMordecaiUITheme::HighContrast ? 4.f : 3.f;
 		const FVector4 TabRadii(10.f, 10.f, 0.f, 0.f);
 		FButtonStyle Style;
 		Style.Normal = MakePauseRoundedBrush(FLinearColor::White, TabRadii, Colors.Ink, OutlineW);
-		Style.Hovered = MakePauseRoundedBrush(
-			FLinearColor::White,
-			TabRadii,
-			bActive ? Colors.Ink : Colors.Rim,
-			OutlineW);
+		Style.Hovered = bAllowHoverHighlight
+			? MakePauseRoundedBrush(
+				FLinearColor::White,
+				TabRadii,
+				bActive ? Colors.Ink : Colors.Rim,
+				OutlineW)
+			: Style.Normal;
 		Style.Pressed = MakePauseRoundedBrush(
 			FLinearColor::White,
 			TabRadii,
 			Colors.Ink,
 			OutlineW);
 		Style.NormalPadding = FMargin(16.f, bActive ? 10.f : 8.f, 16.f, bActive ? 10.f : 8.f);
-		Style.PressedPadding = FMargin(16.f, 9.f, 16.f, 7.f);
+		Style.PressedPadding = bActive ? Style.NormalPadding : FMargin(16.f, 9.f, 16.f, 7.f);
 		return Style;
 	}
 
@@ -295,9 +293,12 @@ void UMordecaiPauseMenuWidget::NativeOnActivated()
 	bBackCloseArmed = false;
 
 	// Pause opens from keyboard (Esc/I) or gamepad (Start): show focus ring until a mouse click dismisses it (:focus-visible).
+	bLastInputWasPointer = false;
+	bPointerHoverEnabled = false;
 	bFocusVisible = true;
+	FocusedTabId = TabModel.ActiveTabId;
 
-	SyncTabChromeGeometry();
+	RefreshTabBarStyles();
 
 	Super::NativeOnActivated();
 }
@@ -309,6 +310,8 @@ void UMordecaiPauseMenuWidget::NativeOnDeactivated()
 	bBackCloseArmed = false;
 	FocusedTabId = NAME_None;
 	bFocusVisible = false;
+	bLastInputWasPointer = false;
+	bPointerHoverEnabled = false;
 
 	// A closed menu does not listen to the pawn; the next activation rebinds (US-094)
 	UnbindTabContent(CurrentContentWidget);
@@ -329,6 +332,16 @@ void UMordecaiPauseMenuWidget::NativeTick(const FGeometry& MyGeometry, float InD
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	SyncTabChromeGeometry();
+}
+
+FReply UMordecaiPauseMenuWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bPointerHoverEnabled && !InMouseEvent.GetCursorDelta().IsNearlyZero())
+	{
+		bPointerHoverEnabled = true;
+		RefreshTabBarStyles();
+	}
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
 }
 
 UWidget* UMordecaiPauseMenuWidget::NativeGetDesiredFocusTarget() const
@@ -378,6 +391,8 @@ int32 UMordecaiPauseMenuWidget::GetTabCount() const
 void UMordecaiPauseMenuWidget::SelectPreviousTab()
 {
 	const bool bTabHadFocus = !FocusedTabId.IsNone() || (ResolveFocusedTabButton() != nullptr);
+	bPointerHoverEnabled = false;
+	bLastInputWasPointer = false;
 	if (TabModel.CycleActiveTab(-1))
 	{
 		RebuildTabBar();
@@ -395,6 +410,8 @@ void UMordecaiPauseMenuWidget::SelectPreviousTab()
 void UMordecaiPauseMenuWidget::SelectNextTab()
 {
 	const bool bTabHadFocus = !FocusedTabId.IsNone() || (ResolveFocusedTabButton() != nullptr);
+	bPointerHoverEnabled = false;
+	bLastInputWasPointer = false;
 	if (TabModel.CycleActiveTab(1))
 	{
 		RebuildTabBar();
@@ -521,6 +538,12 @@ void UMordecaiPauseMenuWidget::HandleBackCloseReleased()
 void UMordecaiPauseMenuWidget::HandleTabButtonClicked(FName TabId)
 {
 	SetActiveTab(TabId);
+}
+
+void UMordecaiPauseMenuWidget::HandleTabButtonHovered()
+{
+	bPointerHoverEnabled = true;
+	RefreshTabBarStyles();
 }
 
 void UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged()
@@ -984,6 +1007,12 @@ void UMordecaiPauseMenuWidget::EnsureDefaultLayout()
 	SpikeKickerText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SpikeKickerText"));
 	SpikeKickerText->SetText(LOCTEXT("SpikeKicker", "The spike"));
 	MordecaiUITypography::Apply(SpikeKickerText, TEXT("kicker"));
+	SpikeKickerText->SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
+	{
+		FSlateFontInfo KickerFont = SpikeKickerText->GetFont();
+		KickerFont.LetterSpacing = FMath::Max(KickerFont.LetterSpacing, 80);
+		SpikeKickerText->SetFont(KickerFont);
+	}
 	if (UHorizontalBoxSlot* KickerSlot = SpikeHeadRow->AddChildToHorizontalBox(SpikeKickerText))
 	{
 		KickerSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -1174,11 +1203,21 @@ void UMordecaiPauseMenuWidget::HandleTabButtonFocusReceived(FName TabId, EFocusC
 	FocusedTabId = TabId;
 	if (FocusCause == EFocusCause::Mouse)
 	{
+		bLastInputWasPointer = true;
 		bFocusVisible = false;
 	}
-	else if (FocusCause == EFocusCause::Navigation || FocusCause == EFocusCause::SetDirectly)
+	else if (FocusCause == EFocusCause::Navigation)
 	{
+		bLastInputWasPointer = false;
 		bFocusVisible = true;
+		bPointerHoverEnabled = false;
+		RefreshTabBarStyles();
+		return;
+	}
+	else if (FocusCause == EFocusCause::SetDirectly)
+	{
+		// S2: SetDirectly inherits the last input modality instead of forcing the ring visible after pointer input.
+		bFocusVisible = !bLastInputWasPointer || (CurrentInputType == ECommonInputType::Gamepad);
 	}
 	SyncTabChromeGeometry();
 }
@@ -1195,8 +1234,10 @@ void UMordecaiPauseMenuWidget::HandleTabButtonFocusLost(FName TabId)
 void UMordecaiPauseMenuWidget::HandleTabButtonMouseDown(FName TabId)
 {
 	// Clicking a tab — even one that already had keyboard focus — dismisses :focus-visible.
+	bLastInputWasPointer = true;
+	bPointerHoverEnabled = true;
 	bFocusVisible = false;
-	SyncTabChromeGeometry();
+	RefreshTabBarStyles();
 }
 
 UMordecaiTabButton* UMordecaiPauseMenuWidget::FindTabButton(FName TabId) const
@@ -1283,6 +1324,10 @@ int32 UMordecaiPauseMenuWidget::ResolveOwningSlateUserIndex() const
 	}
 	if (LocalPlayer)
 	{
+		if (TSharedPtr<const FSlateUser> SlateUser = LocalPlayer->GetSlateUser())
+		{
+			return SlateUser->GetUserIndex();
+		}
 		if (const TOptional<int32> PlatformIdx = FSlateApplication::Get().GetUserIndexForPlatformUser(LocalPlayer->GetPlatformUserId()))
 		{
 			return PlatformIdx.GetValue();
@@ -1303,15 +1348,47 @@ bool UMordecaiPauseMenuWidget::MoveFocusToTab(FName TabId)
 	{
 		return false;
 	}
-	if (TSharedPtr<SWidget> ButtonSlate = TargetButton->GetCachedWidget())
+	TSharedPtr<SWidget> ButtonSlate = TargetButton->GetCachedWidget();
+	if (!ButtonSlate.IsValid())
 	{
-		const int32 UserIndex = ResolveOwningSlateUserIndex();
-		if (FSlateApplication::Get().SetUserFocus(UserIndex, ButtonSlate, EFocusCause::Navigation))
+		return false;
+	}
+
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	if (!LocalPlayer)
+	{
+		if (const APlayerController* PC = GetOwningPlayer())
 		{
-			FocusedTabId = TabId;
-			bFocusVisible = true;
-			return true;
+			LocalPlayer = PC->GetLocalPlayer();
 		}
+	}
+
+	const int32 UserIndex = ResolveOwningSlateUserIndex();
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const bool bAlreadyFocused = SlateApp.GetUserFocusedWidget(UserIndex) == ButtonSlate;
+	const bool bFocusedNow = bAlreadyFocused
+		|| SlateApp.SetUserFocus(UserIndex, ButtonSlate, EFocusCause::Navigation);
+
+	if (LocalPlayer)
+	{
+		if (bFocusedNow)
+		{
+			// Cancel any deferred Slate focus request (e.g., CommonUI re-focusing the previous tab
+			// during Mouse->Gamepad input-method transition in the same frame as RB/LB).
+			LocalPlayer->GetSlateOperations().CancelFocusRequest();
+		}
+		else
+		{
+			LocalPlayer->GetSlateOperations().SetUserFocus(ButtonSlate.ToSharedRef());
+		}
+	}
+
+	if (bFocusedNow)
+	{
+		FocusedTabId = TabId;
+		bFocusVisible = true;
+		bLastInputWasPointer = false;
+		return true;
 	}
 	return false;
 }
@@ -1325,64 +1402,18 @@ UTexture2D* UMordecaiPauseMenuWidget::ResolveTabGlyphTexture(FName TabId)
 	const TCHAR* AssetPath = ResolvePauseTabGlyphAssetPath(TabId);
 	if (!AssetPath)
 	{
+		LoadedTabGlyphs.Add(TabId, nullptr);
 		return nullptr;
 	}
 	UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, AssetPath);
-	if (Texture)
-	{
-		LoadedTabGlyphs.Add(TabId, Texture);
-	}
+	// Cache both hits and misses so failed loads do not re-hit synchronous LoadObject every rebuild.
+	LoadedTabGlyphs.Add(TabId, Texture);
 	return Texture;
-}
-
-bool UMordecaiPauseMenuWidget::SyncResponsiveChromeGeometry()
-{
-	if (!SpikePanel || !RootCanvas)
-	{
-		return false;
-	}
-	const FVector2D RootSize = RootCanvas->GetCachedGeometry().GetLocalSize();
-	if (RootSize.X <= 1.f || RootSize.Y <= 1.f)
-	{
-		return false;
-	}
-
-	bool bChanged = false;
-	const float RightGutter = (RootSize.X * 0.5f) - PauseMenuColumnHalfWidth;
-	if (RightGutter < PauseSpikeMinRightGutter)
-	{
-		if (SpikePanel->GetVisibility() != ESlateVisibility::Collapsed)
-		{
-			SpikePanel->SetVisibility(ESlateVisibility::Collapsed);
-			bChanged = true;
-		}
-		return bChanged;
-	}
-
-	if (SpikePanel->GetVisibility() != ESlateVisibility::SelfHitTestInvisible)
-	{
-		SpikePanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		bChanged = true;
-	}
-
-	const float DesiredPosX = (RightGutter >= PauseSpikeFullRightGutter)
-		? PauseSpikeDefaultOffsetX
-		: (PauseMenuColumnHalfWidth + (RightGutter - PauseSpikeWidth) * 0.5f);
-	const FVector2D DesiredPos(DesiredPosX, PauseSpikeDefaultOffsetY);
-	if (UCanvasPanelSlot* SpikeSlot = Cast<UCanvasPanelSlot>(SpikePanel->Slot))
-	{
-		if (!SpikeSlot->GetPosition().Equals(DesiredPos, 0.25f))
-		{
-			SpikeSlot->SetPosition(DesiredPos);
-			bChanged = true;
-		}
-	}
-	return bChanged;
 }
 
 bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry()
 {
-	bool bChanged = SyncResponsiveChromeGeometry();
+	bool bChanged = false;
 
 	auto SetSlotGeometry = [&bChanged](UWidget* Widget, bool bVisible, const FVector2D& Pos, const FVector2D& Size)
 	{
@@ -1447,8 +1478,11 @@ bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry()
 		}
 		const FVector2D RawTL = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(FVector2D::ZeroVector));
 		const FVector2D RawBR = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(BtnGeo.GetLocalSize()));
-		OutTL = RawTL;
-		OutSize = FVector2D(FMath::Max(0.f, RawBR.X - RawTL.X), FMath::Max(0.f, RawBR.Y - RawTL.Y));
+		const float VisualInset = FMath::Max(0.f, Button->GetVisualTopInset());
+		const float Height = FMath::Max(0.f, RawBR.Y - RawTL.Y);
+		const float ClampedInset = FMath::Min(VisualInset, FMath::Max(0.f, Height - 1.f));
+		OutTL = FVector2D(RawTL.X, RawTL.Y + ClampedInset);
+		OutSize = FVector2D(FMath::Max(0.f, RawBR.X - RawTL.X), FMath::Max(0.f, Height - ClampedInset));
 		return OutSize.X > 1.f && OutSize.Y > 1.f;
 	};
 
@@ -1536,9 +1570,15 @@ void UMordecaiPauseMenuWidget::HandleInputMethodChanged(ECommonInputType NewInpu
 {
 	if (NewInputType == ECommonInputType::Gamepad)
 	{
+		bLastInputWasPointer = false;
+		bPointerHoverEnabled = false;
 		bFocusVisible = true;
 	}
 	RefreshDevicePromptVisibility(NewInputType);
+	if (NewInputType == ECommonInputType::Gamepad)
+	{
+		RefreshTabBarStyles();
+	}
 }
 
 void UMordecaiPauseMenuWidget::RefreshDevicePromptVisibility(ECommonInputType InputType)
@@ -1620,7 +1660,7 @@ void UMordecaiPauseMenuWidget::RebuildTabBar()
 		UMordecaiTabButton* Button = WidgetTree->ConstructWidget<UMordecaiTabButton>(UMordecaiTabButton::StaticClass());
 		Button->InitButton(Tab.TabId);
 		Button->OnClickedWithId.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonClicked);
-		Button->OnHovered.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
+		Button->OnHovered.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonHovered);
 		Button->OnUnhovered.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
 		Button->OnPressed.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
 		Button->OnReleased.AddUniqueDynamic(this, &UMordecaiPauseMenuWidget::HandleTabButtonVisualStateChanged);
@@ -1687,9 +1727,10 @@ void UMordecaiPauseMenuWidget::RefreshTabBarStyles()
 		const FMordecaiPauseMenuTabEntry& Tab = TabModel.Tabs[Index];
 		const bool bActive = Tab.TabId == TabModel.ActiveTabId;
 		const bool bPressed = !bActive && Button->IsPressed();
-		const bool bHovered = !bActive && !bPressed && Button->IsHovered();
+		const bool bHoverEligible = !bActive && bPointerHoverEnabled && Button->IsHovered();
+		const bool bHovered = bHoverEligible && !bPressed;
 
-		Button->SetStyle(MakePauseFolderTabStyle(CurrentThemeColors, CurrentTheme, bActive));
+		Button->SetStyle(MakePauseFolderTabStyle(CurrentThemeColors, CurrentTheme, bActive, bPointerHoverEnabled));
 
 		FLinearColor TabFill = CurrentThemeColors.PlateRaised;
 		if (bActive)
@@ -1717,16 +1758,22 @@ void UMordecaiPauseMenuWidget::RefreshTabBarStyles()
 			Label->SetColorAndOpacity(FSlateColor(ContentColor));
 		}
 
+		// Selected 56 px (top 0), hover lift 53 px (top 3), idle 50 px (top 6).
+		// S1: keep the slot's hit-test rect fixed during press and apply the extra press sink
+		// (down to 47 px visual top 9) as paint-only VisualTopInset so clicking near y=225 never
+		// loses hover before MouseButtonUp.
+		const float SlotTopInset = bActive
+			? PauseSelectedTabTopInset
+			: (bHoverEligible ? PauseHoveredTabTopInset : PauseInactiveTabTopInset);
+		const float VisualSink = bPressed
+			? FMath::Max(0.f, PausePressedTabTopInset - SlotTopInset)
+			: 0.f;
+		Button->SetVisualTopInset(VisualSink);
+
 		if (UHorizontalBoxSlot* ButtonSlot = Cast<UHorizontalBoxSlot>(Button->Slot))
 		{
-			// Selected 56 px (top 0), hover lift 53 px (top 3), idle 50 px (top 6), press sink 47 px (top 9).
-			const float TopInset = bActive
-				? PauseSelectedTabTopInset
-				: (bPressed
-					? PausePressedTabTopInset
-					: (bHovered ? PauseHoveredTabTopInset : PauseInactiveTabTopInset));
 			ButtonSlot->SetVerticalAlignment(VAlign_Fill);
-			ButtonSlot->SetPadding(FMargin(3.f, TopInset, 3.f, 0.f));
+			ButtonSlot->SetPadding(FMargin(3.f, SlotTopInset, 3.f, 0.f));
 		}
 	}
 

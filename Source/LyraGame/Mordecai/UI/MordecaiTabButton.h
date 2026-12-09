@@ -60,6 +60,13 @@ public:
 
 	EFocusCause GetLastFocusCause() const { return LastFocusCause; }
 
+	/**
+	 * Visual-only top inset applied during Slate paint (press sink) without shrinking the slot's
+	 * layout geometry or hit-test rect (S1: hover-press at top edge must not drop the click).
+	 */
+	void SetVisualTopInset(float InVisualTopInset);
+	float GetVisualTopInset() const { return VisualTopInset; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Mordecai|UI")
 	FOnMordecaiTabButtonClicked OnClickedWithId;
 
@@ -96,5 +103,6 @@ private:
 	TSharedPtr<SImage> LeadingGlyphImage;
 
 	EFocusCause LastFocusCause = EFocusCause::OtherWidgetLostFocus;
+	float VisualTopInset = 0.f;
 	bool bClickRelayBound = false;
 };
