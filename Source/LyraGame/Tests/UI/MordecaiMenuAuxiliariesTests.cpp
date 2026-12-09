@@ -521,17 +521,14 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 
 	if (Env.LocalPlayer && TestLayout)
 	{
-		FObjectSubsystemCollection<ULocalPlayerSubsystem> SubCollection;
-		SubCollection.Initialize(Env.LocalPlayer);
-		ON_SCOPE_EXIT { SubCollection.Deinitialize(); };
+		Env.LocalPlayer->PlayerAdded(nullptr, FPlatformMisc::GetPlatformUserForUserIndex(0));
+		ON_SCOPE_EXIT { Env.LocalPlayer->PlayerRemoved(); };
 
 		UMordecaiControllerDisconnectSubsystem* DisconnectSub =
-			SubCollection.GetSubsystem<UMordecaiControllerDisconnectSubsystem>(
-				UMordecaiControllerDisconnectSubsystem::StaticClass());
+			Env.LocalPlayer->GetSubsystem<UMordecaiControllerDisconnectSubsystem>();
 		UCommonInputSubsystem* CommonInput =
-			SubCollection.GetSubsystem<UCommonInputSubsystem>(
-				UCommonInputSubsystem::StaticClass());
-		TestNotNull("ControllerDisconnectSubsystem initialized via subsystem collection", DisconnectSub);
+			Env.LocalPlayer->GetSubsystem<UCommonInputSubsystem>();
+		TestNotNull("ControllerDisconnectSubsystem initialized via LocalPlayer::PlayerAdded", DisconnectSub);
 		TestNotNull("UCommonInputSubsystem dependency initialized via InitializeDependency", CommonInput);
 
 		if (DisconnectSub && CommonInput)
