@@ -1,4 +1,4 @@
-// Project Mordecai — Enemy Indicator Component (US-064)
+// Project Mordecai — Enemy Indicator Component (US-064, US-110)
 
 #pragma once
 
@@ -15,23 +15,20 @@ class UMordecaiEnemyIndicatorWidget;
  * UMordecaiEnemyIndicatorComponent
  *
  * Attached to enemy characters. Manages registration/unregistration of a
- * world-space indicator with Lyra's IndicatorSystem. The indicator shows
- * health, name, and status icons above the enemy's head.
+ * Tin Tally world-space EnemyTag indicator with Lyra's IndicatorSystem.
  *
  * Registration:
- *   - Every living enemy requests its indicator from BeginPlay.
+ *   - Every non-Boss living enemy requests its indicator from BeginPlay.
+ *   - Boss-tier enemies use BossBar rather than EnemyTag (US-110).
  *   - Damage and aggro notifications remain idempotent retry triggers.
- *   - Arena reset replaces the descriptor so its widget reads current health.
+ *   - Arena reset replaces the descriptor so its widget reads current attributes.
  *
- * Unregistration triggers:
- *   - Enemy dies (NotifyDeath)
- *   - Component destroyed
- *
- * Distance-based visibility:
- *   - Indicator is hidden when beyond IndicatorVisibilityRange.
+ * Distance-based LOD and visibility:
+ *   - Indicator enters far LOD beyond IndicatorFarThreshold (default 1400 cm).
+ *   - Indicator is hidden beyond IndicatorVisibilityRange (default 2000 cm).
  *   - Checked on a low-frequency timer (every 0.25s).
  *
- * See: US-064, AC-064.1 through AC-064.4
+ * See: US-064, US-092, US-110
  */
 UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
 class LYRAGAME_API UMordecaiEnemyIndicatorComponent : public UActorComponent
@@ -43,9 +40,13 @@ public:
 
 	// --- Configuration ---
 
-	/** Z offset above enemy for indicator placement (AC-064.2). */
+	/** Z offset above enemy for indicator placement (AC-064.2, AC-110.1). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Indicator")
 	float IndicatorHeightOffset = 120.0f;
+
+	/** Distance beyond which EnemyTag simplifies to its far LOD (tier marks + 112px health lane). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Indicator")
+	float IndicatorFarThreshold = 1400.0f;
 
 	/** Maximum distance from player for indicator visibility (AC-064.4). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Indicator")
@@ -78,7 +79,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Indicator")
 	bool IsIndicatorRegistered() const { return bIndicatorRegistered; }
 
-	/** Capture-only launch mode suppresses actor-name/health indicators. */
+	/** Returns true when indicator registration is suppressed for marketing captures (false for shipped Tin Tally tags). */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Indicator")
 	bool IsSuppressedForMarketingCapture() const { return bSuppressedForMarketingCapture; }
 
@@ -86,11 +87,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Indicator")
 	bool IsWithinVisibilityRange(float Distance) const;
 
+	/** Returns true if the given distance triggers the simplified far EnemyTag LOD. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Indicator")
+	bool IsFarDistance(float Distance) const;
+
+	/** Returns whether the indicator is currently in far LOD. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Indicator")
+	bool IsCurrentlyFar() const { return bIsCurrentlyFar; }
+
+	/** Bound widget registration so distance LOD updates push immediately to the live widget. */
+	void RegisterBoundWidget(UMordecaiEnemyIndicatorWidget* Widget);
+	void UnregisterBoundWidget(UMordecaiEnemyIndicatorWidget* Widget);
+	UMordecaiEnemyIndicatorWidget* GetBoundWidget() const { return BoundWidget.Get(); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	bool ShouldUseEnemyTag() const;
 	void RegisterIndicator();
 	void UnregisterIndicator();
 	void UpdateVisibility();
@@ -101,8 +116,11 @@ private:
 	UPROPERTY()
 	TObjectPtr<UIndicatorDescriptor> ActiveDescriptor;
 
+	TWeakObjectPtr<UMordecaiEnemyIndicatorWidget> BoundWidget;
+
 	FTimerHandle VisibilityTimerHandle;
 	bool bIndicatorRequested = false;
 	bool bIndicatorRegistered = false;
 	bool bSuppressedForMarketingCapture = false;
+	bool bIsCurrentlyFar = false;
 };

@@ -1,12 +1,11 @@
-// Project Mordecai — Enemy Indicator Component (US-064)
+// Project Mordecai — Enemy Indicator Component (US-064, US-110)
 
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
-#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "UI/IndicatorSystem/LyraIndicatorManagerComponent.h"
 #include "UI/IndicatorSystem/IndicatorDescriptor.h"
 #include "GameFramework/PlayerController.h"
-#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 
@@ -27,24 +26,21 @@ void UMordecaiEnemyIndicatorComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Marketing captures use the real packaged game and gameplay path, but omit
-	// the temporary actor-name indicators. This is evaluated after map load on
-	// every enemy component, so capture tooling can prove the runtime state
-	// rather than trusting a render show flag that does not affect UMG.
-	bSuppressedForMarketingCapture =
-		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
-	if (bSuppressedForMarketingCapture)
+	// Shipped Tin Tally EnemyTag never leaks internal actor GetName(), so it renders in
+	// normal gameplay and marketing captures alike.
+	bSuppressedForMarketingCapture = false;
+
+	if (!ShouldUseEnemyTag())
 	{
 		bIndicatorRequested = false;
 		return;
 	}
 
-	// Jeff's 2026-11-05 decision: living enemies show their health indicator from spawn.
-	// Register immediately when the local manager is ready; UpdateVisibility retries otherwise.
+	// Living non-Boss enemies show their EnemyTag from spawn; UpdateVisibility retries if
+	// the local IndicatorManagerComponent has not appeared yet.
 	bIndicatorRequested = true;
 	RegisterIndicator();
 
-	// Start visibility check timer (every 0.25s)
 	if (GetWorld())
 	{
 		GetWorld()->GetTimerManager().SetTimer(
@@ -71,27 +67,41 @@ void UMordecaiEnemyIndicatorComponent::EndPlay(const EEndPlayReason::Type EndPla
 }
 
 // ---------------------------------------------------------------------------
-// Registration Triggers (AC-064.2)
+// Registration Triggers (AC-064.2, AC-110.1)
 // ---------------------------------------------------------------------------
 
 void UMordecaiEnemyIndicatorComponent::NotifyDamageReceived()
 {
+	if (!ShouldUseEnemyTag())
+	{
+		return;
+	}
 	bIndicatorRequested = true;
 	RegisterIndicator();
 }
 
 void UMordecaiEnemyIndicatorComponent::NotifyAggroActivated()
 {
+	if (!ShouldUseEnemyTag())
+	{
+		return;
+	}
 	bIndicatorRequested = true;
 	RegisterIndicator();
 }
 
 void UMordecaiEnemyIndicatorComponent::NotifyArenaReset()
 {
+	if (!ShouldUseEnemyTag())
+	{
+		UnregisterIndicator();
+		return;
+	}
 	bIndicatorRequested = true;
+	bIsCurrentlyFar = false;
 
 	// Replacing the descriptor makes the newly created widget bind to the enemy's current
-	// attributes. This refreshes survivors as well as restoring an indicator removed on death.
+	// attributes, refreshing survivors as well as restoring an indicator removed on death (#81).
 	UnregisterIndicator();
 	RegisterIndicator();
 }
@@ -107,12 +117,43 @@ void UMordecaiEnemyIndicatorComponent::NotifyDeath()
 }
 
 // ---------------------------------------------------------------------------
-// Queries (AC-064.4)
+// Queries (AC-064.4, AC-110.1)
 // ---------------------------------------------------------------------------
 
 bool UMordecaiEnemyIndicatorComponent::IsWithinVisibilityRange(float Distance) const
 {
 	return Distance <= IndicatorVisibilityRange;
+}
+
+bool UMordecaiEnemyIndicatorComponent::IsFarDistance(float Distance) const
+{
+	return Distance > IndicatorFarThreshold;
+}
+
+void UMordecaiEnemyIndicatorComponent::RegisterBoundWidget(UMordecaiEnemyIndicatorWidget* Widget)
+{
+	BoundWidget = Widget;
+	if (Widget)
+	{
+		Widget->SetFarLOD(bIsCurrentlyFar);
+	}
+}
+
+void UMordecaiEnemyIndicatorComponent::UnregisterBoundWidget(UMordecaiEnemyIndicatorWidget* Widget)
+{
+	if (BoundWidget.Get() == Widget)
+	{
+		BoundWidget.Reset();
+	}
+}
+
+bool UMordecaiEnemyIndicatorComponent::ShouldUseEnemyTag() const
+{
+	if (const AMordecaiEnemyCharacter* Enemy = Cast<AMordecaiEnemyCharacter>(GetOwner()))
+	{
+		return Enemy->EnemyTier != EMordecaiEnemyTier::Boss;
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +162,7 @@ bool UMordecaiEnemyIndicatorComponent::IsWithinVisibilityRange(float Distance) c
 
 void UMordecaiEnemyIndicatorComponent::RegisterIndicator()
 {
-	if (bSuppressedForMarketingCapture || !bIndicatorRequested || bIndicatorRegistered)
+	if (bSuppressedForMarketingCapture || !bIndicatorRequested || bIndicatorRegistered || !ShouldUseEnemyTag())
 	{
 		return;
 	}
@@ -165,6 +206,7 @@ void UMordecaiEnemyIndicatorComponent::RegisterIndicator()
 void UMordecaiEnemyIndicatorComponent::UnregisterIndicator()
 {
 	bIndicatorRegistered = false;
+	BoundWidget.Reset();
 
 	if (ActiveDescriptor)
 	{
@@ -174,7 +216,7 @@ void UMordecaiEnemyIndicatorComponent::UnregisterIndicator()
 }
 
 // ---------------------------------------------------------------------------
-// Visibility (AC-064.4)
+// Visibility & Far LOD (AC-064.4, AC-110.1)
 // ---------------------------------------------------------------------------
 
 void UMordecaiEnemyIndicatorComponent::UpdateVisibility()
@@ -210,6 +252,16 @@ void UMordecaiEnemyIndicatorComponent::UpdateVisibility()
 	const float Distance = FVector::Dist(Owner->GetActorLocation(), PC->GetPawn()->GetActorLocation());
 	const bool bShouldBeVisible = IsWithinVisibilityRange(Distance);
 	ActiveDescriptor->SetDesiredVisibility(bShouldBeVisible);
+
+	const bool bFar = IsFarDistance(Distance);
+	if (bFar != bIsCurrentlyFar)
+	{
+		bIsCurrentlyFar = bFar;
+		if (UMordecaiEnemyIndicatorWidget* Widget = BoundWidget.Get())
+		{
+			Widget->SetFarLOD(bIsCurrentlyFar);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

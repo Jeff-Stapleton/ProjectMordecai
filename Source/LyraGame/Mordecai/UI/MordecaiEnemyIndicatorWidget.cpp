@@ -1,198 +1,80 @@
-// Project Mordecai — Enemy Indicator Widget (US-064)
+// Project Mordecai — Tin Tally Enemy Tag Indicator Widget (US-064, US-092, US-110)
 
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
-#include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
-#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
-#include "Mordecai/MordecaiGameplayTags.h"
-#include "UI/IndicatorSystem/IndicatorDescriptor.h"
+
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
+#include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
+#include "Mordecai/Combat/MordecaiPostureSystem.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
+#include "Mordecai/MordecaiGameplayTags.h"
+#include "Mordecai/StatusEffects/MordecaiStatusEffectTypes.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
+#include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
+#include "Mordecai/UI/TinTally/MordecaiUITypography.h"
+#include "Styling/SlateBrush.h"
+#include "UI/IndicatorSystem/IndicatorDescriptor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiEnemyIndicatorWidget)
 
-// ---------------------------------------------------------------------------
-// Static Color Constants (AC-064.8)
-// ---------------------------------------------------------------------------
-
-const FLinearColor UMordecaiEnemyIndicatorWidget::HealthColorRed = FLinearColor::Red;
-
-// ---------------------------------------------------------------------------
-// Initialization
-// ---------------------------------------------------------------------------
-
-void UMordecaiEnemyIndicatorWidget::NativeOnInitialized()
+namespace MordecaiEnemyTagPrivate
 {
-	Super::NativeOnInitialized();
+	static constexpr float TrailHoldSeconds = 0.35f;
+	static constexpr float TrailDrainPerSecond = 1.f / 0.45f;
+	static constexpr int32 MaxVisibleStatusTokens = 3;
+	static constexpr float StatusTokenSizePx = 30.f;
+	static constexpr float CriticalThreshold = 0.25f;
 
-	if (!HealthProgressBar && WidgetTree && !WidgetTree->RootWidget)
+	static const TCHAR* PatternFillMaterialPath =
+		TEXT("/MordecaiCore/UI/TinTally/Materials/M_UI_PatternFill.M_UI_PatternFill");
+
+	static const TCHAR* SummonGlyphPath =
+		TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_summon.T_UI_Glyph_summon");
+
+	static FSlateBrush MakeRoundedBrush(
+		const FLinearColor& Fill,
+		float Radius,
+		const FLinearColor& OutlineColor = FLinearColor::Transparent,
+		float OutlineWidth = 0.f)
 	{
-		BuildDefaultContent();
-	}
-}
-
-void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
-{
-	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
-	WidgetTree->RootWidget = Root;
-
-	// Name text
-	NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("NameText"));
-	UVerticalBoxSlot* NameSlot = Root->AddChildToVerticalBox(NameText);
-	NameSlot->SetHorizontalAlignment(HAlign_Center);
-	NameText->SetText(EnemyDisplayName);
-
-	// Keep the replacement health bar at the retired WBP_EnemyHealthBar's 150 x 20 dimensions.
-	USizeBox* HealthBarSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("HealthBarSize"));
-	HealthBarSize->SetWidthOverride(150.f);
-	HealthBarSize->SetHeightOverride(20.f);
-	UVerticalBoxSlot* BarSlot = Root->AddChildToVerticalBox(HealthBarSize);
-	BarSlot->SetHorizontalAlignment(HAlign_Center);
-
-	HealthProgressBar = WidgetTree->ConstructWidget<UProgressBar>(
-		UProgressBar::StaticClass(), TEXT("HealthProgressBar"));
-	HealthProgressBar->SetPercent(1.0f);
-	HealthProgressBar->SetFillColorAndOpacity(HealthColorRed);
-	HealthBarSize->AddChild(HealthProgressBar);
-
-	// Status icon container
-	StatusIconContainer = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("StatusIconContainer"));
-	UVerticalBoxSlot* IconSlot = Root->AddChildToVerticalBox(StatusIconContainer);
-	IconSlot->SetHorizontalAlignment(HAlign_Center);
-}
-
-// ---------------------------------------------------------------------------
-// IIndicatorWidgetInterface (AC-064.5, AC-064.6)
-// ---------------------------------------------------------------------------
-
-void UMordecaiEnemyIndicatorWidget::BindIndicator_Implementation(UIndicatorDescriptor* Indicator)
-{
-	if (!Indicator)
-	{
-		return;
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Fill);
+		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
+		Brush.OutlineSettings.Width = OutlineWidth;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
+		return Brush;
 	}
 
-	UObject* DataObj = Indicator->GetDataObject();
-	if (!DataObj)
+	static FSlateBrush MakeSolidBrush(const FLinearColor& Color)
 	{
-		return;
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::Box;
+		Brush.TintColor = FSlateColor(Color);
+		return Brush;
 	}
 
-	// Get the enemy's ASC
-	if (IAbilitySystemInterface* ASI = Cast<IAbilitySystemInterface>(DataObj))
+	static TArray<FGameplayTag> GetTrackedStatusTags()
 	{
-		if (UAbilitySystemComponent* ASC = ASI->GetAbilitySystemComponent())
-		{
-			BindToASC(ASC);
-		}
-	}
-
-	// Set display name from enemy character
-	if (AMordecaiEnemyCharacter* Enemy = Cast<AMordecaiEnemyCharacter>(DataObj))
-	{
-		if (NameText)
-		{
-			NameText->SetText(EnemyDisplayName.IsEmpty() ? FText::FromString(Enemy->GetName()) : EnemyDisplayName);
-		}
-	}
-}
-
-void UMordecaiEnemyIndicatorWidget::UnbindIndicator_Implementation(const UIndicatorDescriptor* Indicator)
-{
-	UnbindFromASC();
-}
-
-// ---------------------------------------------------------------------------
-// ASC Binding (AC-064.6)
-// ---------------------------------------------------------------------------
-
-void UMordecaiEnemyIndicatorWidget::BindToASC(UAbilitySystemComponent* ASC)
-{
-	if (!ASC)
-	{
-		return;
-	}
-
-	BoundASC = ASC;
-
-	// Bind health attribute changes
-	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetHealthAttribute())
-		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnHealthChanged);
-
-	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxHealthAttribute())
-		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnMaxHealthChanged);
-
-	// Initialize from current values
-	bool bFound = false;
-	CachedHealth = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetHealthAttribute(), bFound);
-	if (!bFound) { CachedHealth = 0.f; }
-
-	CachedMaxHealth = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetMaxHealthAttribute(), bFound);
-	if (!bFound) { CachedMaxHealth = 0.f; }
-
-	UpdateHealthDisplay();
-
-	// Register for status tag changes (AC-064.7)
-	// Listen for all Mordecai.Status.* tags
-	static const FGameplayTag StatusParentTag = FGameplayTag::RequestGameplayTag(FName("Mordecai.Status"));
-	FGameplayTagContainer StatusTags;
-	StatusTags.AddTag(StatusParentTag);
-
-	// Register tag events for known status tags
-	const FGameplayTag KnownStatusTags[] = {
-		MordecaiGameplayTags::Status_Burning,
-		MordecaiGameplayTags::Status_Bleeding,
-		MordecaiGameplayTags::Status_Poisoned,
-		MordecaiGameplayTags::Status_Frostbitten,
-		MordecaiGameplayTags::Status_Shocked,
-		MordecaiGameplayTags::Status_Weakened,
-		MordecaiGameplayTags::Status_Brittle,
-		MordecaiGameplayTags::Status_Silenced,
-		MordecaiGameplayTags::Status_Rooted,
-		MordecaiGameplayTags::Status_Blinded,
-		MordecaiGameplayTags::Status_Fear,
-		MordecaiGameplayTags::Status_Cursed,
-		MordecaiGameplayTags::Status_Exposed,
-		MordecaiGameplayTags::Status_Corroded,
-		MordecaiGameplayTags::Status_Drenched,
-		MordecaiGameplayTags::Status_Focused,
-	};
-
-	for (const FGameplayTag& Tag : KnownStatusTags)
-	{
-		ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
-			.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnStatusTagChanged);
-
-		// Add icon if already active
-		if (ASC->HasMatchingGameplayTag(Tag))
-		{
-			AddStatusIcon(Tag);
-		}
-	}
-}
-
-void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
-{
-	if (UAbilitySystemComponent* ASC = BoundASC.Get())
-	{
-		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetHealthAttribute())
-			.RemoveAll(this);
-		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxHealthAttribute())
-			.RemoveAll(this);
-
-		// Unregister tag events
-		const FGameplayTag KnownStatusTags[] = {
+		return {
 			MordecaiGameplayTags::Status_Burning,
 			MordecaiGameplayTags::Status_Bleeding,
 			MordecaiGameplayTags::Status_Poisoned,
@@ -210,8 +92,454 @@ void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
 			MordecaiGameplayTags::Status_Drenched,
 			MordecaiGameplayTags::Status_Focused,
 		};
+	}
+}
 
-		for (const FGameplayTag& Tag : KnownStatusTags)
+// ---------------------------------------------------------------------------
+// Static Color Constant (AC-064.8, AC-110.1 — Tin Tally Diorama Foe)
+// ---------------------------------------------------------------------------
+
+const FLinearColor UMordecaiEnemyIndicatorWidget::HealthColorRed =
+	FMordecaiUIThemeColors::MakeDiorama().Foe;
+
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
+
+void UMordecaiEnemyIndicatorWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	if (!HealthProgressBar && WidgetTree && !WidgetTree->RootWidget)
+	{
+		BuildDefaultContent();
+	}
+	RefreshThemeVisuals();
+}
+
+void UMordecaiEnemyIndicatorWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	MordecaiUIThemeBinding::Bind(
+		this,
+		BoundThemeSubsystem,
+		ThemeChangedHandle,
+		this,
+		&UMordecaiEnemyIndicatorWidget::ApplyTheme);
+}
+
+void UMordecaiEnemyIndicatorWidget::NativeDestruct()
+{
+	MordecaiUIThemeBinding::Unbind(BoundThemeSubsystem, ThemeChangedHandle);
+	UnbindFromASC();
+	Super::NativeDestruct();
+}
+
+void UMordecaiEnemyIndicatorWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	const float TargetPercent = (CachedMaxHealth > 0.f)
+		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
+		: 0.f;
+
+	if (TrailPercent > TargetPercent)
+	{
+		if (TrailHoldRemaining > 0.f)
+		{
+			TrailHoldRemaining = FMath::Max(0.f, TrailHoldRemaining - InDeltaTime);
+		}
+		else
+		{
+			TrailPercent = FMath::Max(
+				TargetPercent,
+				TrailPercent - MordecaiEnemyTagPrivate::TrailDrainPerSecond * InDeltaTime);
+			if (HealthTrailBar)
+			{
+				HealthTrailBar->SetPercent(TrailPercent);
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Native Tin Tally EnemyTag Layout (AC-110.1)
+// ---------------------------------------------------------------------------
+
+void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
+{
+	using namespace MordecaiEnemyTagPrivate;
+
+	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(
+		UVerticalBox::StaticClass(), TEXT("Root"));
+	Root->SetVisibility(ESlateVisibility::HitTestInvisible);
+	WidgetTree->RootWidget = Root;
+
+	// --- Row 1: TierMarks + NamePill ---
+	HeaderRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("HeaderRow"));
+	if (UVerticalBoxSlot* HeaderSlot = Root->AddChildToVerticalBox(HeaderRow))
+	{
+		HeaderSlot->SetHorizontalAlignment(HAlign_Center);
+		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 3.f));
+	}
+
+	TierMarks = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("TierMarks"));
+	if (UHorizontalBoxSlot* MarksSlot = HeaderRow->AddChildToHorizontalBox(TierMarks))
+	{
+		MarksSlot->SetHorizontalAlignment(HAlign_Center);
+		MarksSlot->SetVerticalAlignment(VAlign_Center);
+		MarksSlot->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
+	}
+
+	NamePill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("NamePill"));
+	NamePill->SetPadding(FMargin(8.f, 2.f, 8.f, 2.f));
+	NamePill->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* PillSlot = HeaderRow->AddChildToHorizontalBox(NamePill))
+	{
+		PillSlot->SetHorizontalAlignment(HAlign_Center);
+		PillSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	NameText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("NameText"));
+	NameText->SetText(FText::GetEmpty());
+	MordecaiUITypography::Apply(NameText, TEXT("ui_label"));
+	NamePill->SetContent(NameText);
+
+	// --- Row 2: 150px Dual-Edged Gauge (Health + Posture) ---
+	HealthBarSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("HealthBarSize"));
+	HealthBarSize->SetWidthOverride(NearGaugeWidthPx);
+	HealthBarSize->SetHeightOverride(27.f);
+	if (UVerticalBoxSlot* BarSlot = Root->AddChildToVerticalBox(HealthBarSize))
+	{
+		BarSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+
+	UOverlay* GaugeOuterOverlay = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("GaugeOuterOverlay"));
+	HealthBarSize->AddChild(GaugeOuterOverlay);
+
+	GaugeInkBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("GaugeInkBorder"));
+	GaugeInkBorder->SetPadding(FMargin(3.f));
+	if (UOverlaySlot* InkSlot = GaugeOuterOverlay->AddChildToOverlay(GaugeInkBorder))
+	{
+		InkSlot->SetHorizontalAlignment(HAlign_Fill);
+		InkSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	GaugeRimBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("GaugeRimBorder"));
+	GaugeRimBorder->SetPadding(FMargin(2.f));
+	GaugeInkBorder->SetContent(GaugeRimBorder);
+
+	GaugeWellBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("GaugeWellBorder"));
+	GaugeWellBorder->SetPadding(FMargin(0.f));
+	GaugeRimBorder->SetContent(GaugeWellBorder);
+
+	UVerticalBox* LanesBox = WidgetTree->ConstructWidget<UVerticalBox>(
+		UVerticalBox::StaticClass(), TEXT("GaugeLanes"));
+	GaugeWellBorder->SetContent(LanesBox);
+
+	// Health lane (10px tall): VitalTrail + Foe Fill + 25% Critical notch
+	USizeBox* HealthLaneSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("HealthLaneSize"));
+	HealthLaneSize->SetHeightOverride(10.f);
+	if (UVerticalBoxSlot* HSlot = LanesBox->AddChildToVerticalBox(HealthLaneSize))
+	{
+		HSlot->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	UOverlay* HealthOverlay = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("HealthOverlay"));
+	HealthLaneSize->AddChild(HealthOverlay);
+
+	HealthTrailBar = WidgetTree->ConstructWidget<UProgressBar>(
+		UProgressBar::StaticClass(), TEXT("HealthTrailBar"));
+	HealthTrailBar->SetPercent(1.0f);
+	if (UOverlaySlot* TrailSlot = HealthOverlay->AddChildToOverlay(HealthTrailBar))
+	{
+		TrailSlot->SetHorizontalAlignment(HAlign_Fill);
+		TrailSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	HealthProgressBar = WidgetTree->ConstructWidget<UProgressBar>(
+		UProgressBar::StaticClass(), TEXT("HealthProgressBar"));
+	HealthProgressBar->SetPercent(1.0f);
+	HealthProgressBar->SetFillColorAndOpacity(HealthColorRed);
+	if (UOverlaySlot* FillSlot = HealthOverlay->AddChildToOverlay(HealthProgressBar))
+	{
+		FillSlot->SetHorizontalAlignment(HAlign_Fill);
+		FillSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// 2px ink tick at 25% health
+	CriticalNotch = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("CriticalNotch"));
+	USizeBox* NotchBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("CriticalNotchBox"));
+	NotchBox->SetWidthOverride(2.f);
+	NotchBox->AddChild(CriticalNotch);
+	if (UOverlaySlot* NotchSlot = HealthOverlay->AddChildToOverlay(NotchBox))
+	{
+		NotchSlot->SetHorizontalAlignment(HAlign_Left);
+		NotchSlot->SetVerticalAlignment(VAlign_Fill);
+		NotchSlot->SetPadding(FMargin(34.f, 0.f, 0.f, 0.f)); // 25% of 136px inner lane
+	}
+
+	// Optional critical brackets indicator (visible <= 25% health)
+	UBorder* BracketsBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("CriticalBrackets"));
+	BracketsBorder->SetVisibility(ESlateVisibility::Collapsed);
+	CriticalBrackets = BracketsBorder;
+	if (UOverlaySlot* BracketSlot = GaugeOuterOverlay->AddChildToOverlay(BracketsBorder))
+	{
+		BracketSlot->SetHorizontalAlignment(HAlign_Fill);
+		BracketSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// 2px ink gap between health and posture lanes
+	LaneGap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LaneGap"));
+	USizeBox* GapSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LaneGapSize"));
+	GapSize->SetHeightOverride(2.f);
+	GapSize->AddChild(LaneGap);
+	if (UVerticalBoxSlot* GapSlot = LanesBox->AddChildToVerticalBox(GapSize))
+	{
+		GapSlot->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	// Posture lane (5px tall, opens to 8px with diagonal stripes during PostureBroken / KnockedDown)
+	PostureLaneSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("PostureLaneSize"));
+	PostureLaneSize->SetHeightOverride(5.f);
+	if (UVerticalBoxSlot* PSlot = LanesBox->AddChildToVerticalBox(PostureLaneSize))
+	{
+		PSlot->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	UOverlay* PostureOverlay = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("PostureOverlay"));
+	PostureLaneSize->AddChild(PostureOverlay);
+
+	PostureProgressBar = WidgetTree->ConstructWidget<UProgressBar>(
+		UProgressBar::StaticClass(), TEXT("PostureProgressBar"));
+	PostureProgressBar->SetPercent(1.0f);
+	if (UOverlaySlot* PBarSlot = PostureOverlay->AddChildToOverlay(PostureProgressBar))
+	{
+		PBarSlot->SetHorizontalAlignment(HAlign_Fill);
+		PBarSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	PostureStripeOverlay = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("PostureStripeOverlay"));
+	PostureStripeOverlay->SetVisibility(ESlateVisibility::Collapsed);
+	if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, PatternFillMaterialPath))
+	{
+		PostureStripeMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+		if (PostureStripeMID)
+		{
+			PostureStripeMID->SetScalarParameterValue(TEXT("Angle"), 0.785398f);
+			PostureStripeMID->SetScalarParameterValue(TEXT("Period"), 12.f);
+			PostureStripeMID->SetScalarParameterValue(TEXT("LineWidth"), 0.5f);
+			PostureStripeOverlay->SetBrushFromMaterial(PostureStripeMID);
+		}
+	}
+	if (UOverlaySlot* StripeSlot = PostureOverlay->AddChildToOverlay(PostureStripeOverlay))
+	{
+		StripeSlot->SetHorizontalAlignment(HAlign_Fill);
+		StripeSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// --- Row 3: StateChip ("Broken ×1.5" / "Down ×2.0") ---
+	StateChip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("StateChip"));
+	StateChip->SetPadding(FMargin(8.f, 1.f, 8.f, 1.f));
+	StateChip->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* ChipSlot = Root->AddChildToVerticalBox(StateChip))
+	{
+		ChipSlot->SetHorizontalAlignment(HAlign_Center);
+		ChipSlot->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+	}
+
+	StateText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StateText"));
+	StateText->SetText(FText::GetEmpty());
+	MordecaiUITypography::Apply(StateText, TEXT("ui_label"));
+	StateChip->SetContent(StateText);
+
+	// Optional riposte cue marker (collapsed by default)
+	UBorder* RiposteBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("RiposteTag"));
+	RiposteBorder->SetVisibility(ESlateVisibility::Collapsed);
+	RiposteTag = RiposteBorder;
+	if (UVerticalBoxSlot* RiposteSlot = Root->AddChildToVerticalBox(RiposteBorder))
+	{
+		RiposteSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+
+	// --- Row 4: StatusIconContainer (max 3 sorted 30px tokens + "+N" overflow) ---
+	StatusIconContainer = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("StatusIconContainer"));
+	if (UVerticalBoxSlot* IconSlot = Root->AddChildToVerticalBox(StatusIconContainer))
+	{
+		IconSlot->SetHorizontalAlignment(HAlign_Center);
+		IconSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// IIndicatorWidgetInterface (AC-064.5, AC-064.6, AC-110.1, AC-110.2)
+// ---------------------------------------------------------------------------
+
+void UMordecaiEnemyIndicatorWidget::BindIndicator_Implementation(UIndicatorDescriptor* Indicator)
+{
+	// Always clear prior bindings/tokens/trail first so a revived or recycled widget never
+	// retains stale pre-death values (AC-110.2 / US-092 / #81).
+	UnbindFromASC();
+
+	if (!Indicator)
+	{
+		return;
+	}
+
+	UObject* DataObj = Indicator->GetDataObject();
+	if (!DataObj)
+	{
+		return;
+	}
+
+	BoundEnemy = Cast<AActor>(DataObj);
+	StaggerMultiplier = 1.5f;
+	KnockDownMultiplier = 2.0f;
+
+	if (AMordecaiEnemyCharacter* Enemy = Cast<AMordecaiEnemyCharacter>(DataObj))
+	{
+		EnemyTier = Enemy->EnemyTier;
+		EnemyDisplayName = Enemy->EnemyDisplayName;
+
+		if (UMordecaiPostureSystem* PostureSys = Enemy->GetPostureSystem())
+		{
+			StaggerMultiplier = PostureSys->StaggeredDamageMultiplier;
+			KnockDownMultiplier = PostureSys->KnockDownDamageMultiplier;
+		}
+
+		if (UMordecaiEnemyIndicatorComponent* Comp =
+			Enemy->FindComponentByClass<UMordecaiEnemyIndicatorComponent>())
+		{
+			BoundIndicatorComponent = Comp;
+			bIsFarLOD = Comp->IsCurrentlyFar();
+			Comp->RegisterBoundWidget(this);
+		}
+	}
+
+	if (IAbilitySystemInterface* ASI = Cast<IAbilitySystemInterface>(DataObj))
+	{
+		if (UAbilitySystemComponent* ASC = ASI->GetAbilitySystemComponent())
+		{
+			BindToASC(ASC);
+		}
+	}
+
+	UpdateHeaderDisplay();
+	UpdateHealthDisplay(/*bSnapTrail=*/true);
+	UpdatePostureDisplay();
+	RebuildStatusTokens();
+	UpdateLODVisibility();
+	RefreshThemeVisuals();
+}
+
+void UMordecaiEnemyIndicatorWidget::UnbindIndicator_Implementation(const UIndicatorDescriptor* Indicator)
+{
+	(void)Indicator;
+	UnbindFromASC();
+}
+
+// ---------------------------------------------------------------------------
+// ASC Binding
+// ---------------------------------------------------------------------------
+
+void UMordecaiEnemyIndicatorWidget::BindToASC(UAbilitySystemComponent* ASC)
+{
+	if (!ASC)
+	{
+		return;
+	}
+
+	BoundASC = ASC;
+
+	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetHealthAttribute())
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnHealthChanged);
+	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxHealthAttribute())
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnMaxHealthChanged);
+	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetPostureAttribute())
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureChanged);
+	ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxPostureAttribute())
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnMaxPostureChanged);
+
+	ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_PostureBroken, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged);
+	ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_KnockedDown, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged);
+
+	bool bFound = false;
+	CachedHealth = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetHealthAttribute(), bFound);
+	if (!bFound) { CachedHealth = 0.f; }
+
+	CachedMaxHealth = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetMaxHealthAttribute(), bFound);
+	if (!bFound) { CachedMaxHealth = 0.f; }
+
+	CachedPosture = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetPostureAttribute(), bFound);
+	if (!bFound) { CachedPosture = 0.f; }
+
+	CachedMaxPosture = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetMaxPostureAttribute(), bFound);
+	if (!bFound) { CachedMaxPosture = 0.f; }
+
+	bPostureBroken = ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken);
+	bKnockedDown = ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_KnockedDown);
+
+	ActiveStatusTags.Reset();
+	for (const FGameplayTag& Tag : MordecaiEnemyTagPrivate::GetTrackedStatusTags())
+	{
+		ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnStatusTagChanged);
+		if (ASC->HasMatchingGameplayTag(Tag))
+		{
+			ActiveStatusTags.AddUnique(Tag);
+		}
+	}
+
+	UpdateHealthDisplay(/*bSnapTrail=*/true);
+	UpdatePostureDisplay();
+	RebuildStatusTokens();
+}
+
+void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
+{
+	if (UMordecaiEnemyIndicatorComponent* Comp = BoundIndicatorComponent.Get())
+	{
+		Comp->UnregisterBoundWidget(this);
+	}
+	BoundIndicatorComponent.Reset();
+
+	if (UAbilitySystemComponent* ASC = BoundASC.Get())
+	{
+		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetHealthAttribute())
+			.RemoveAll(this);
+		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxHealthAttribute())
+			.RemoveAll(this);
+		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetPostureAttribute())
+			.RemoveAll(this);
+		ASC->GetGameplayAttributeValueChangeDelegate(UMordecaiAttributeSet::GetMaxPostureAttribute())
+			.RemoveAll(this);
+
+		ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_PostureBroken, EGameplayTagEventType::NewOrRemoved)
+			.RemoveAll(this);
+		ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_KnockedDown, EGameplayTagEventType::NewOrRemoved)
+			.RemoveAll(this);
+
+		for (const FGameplayTag& Tag : MordecaiEnemyTagPrivate::GetTrackedStatusTags())
 		{
 			ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
 				.RemoveAll(this);
@@ -219,103 +547,560 @@ void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
 	}
 
 	BoundASC.Reset();
-	ActiveStatusIcons.Empty();
+	BoundEnemy.Reset();
+	bPostureBroken = false;
+	bKnockedDown = false;
+	TrailHoldRemaining = 0.f;
+	ActiveStatusTags.Reset();
+
+	if (StatusIconContainer)
+	{
+		StatusIconContainer->ClearChildren();
+	}
+	if (StateChip)
+	{
+		StateChip->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 // ---------------------------------------------------------------------------
-// Health Display (AC-064.6, AC-064.8)
+// Attribute & Tag Callbacks
 // ---------------------------------------------------------------------------
 
 void UMordecaiEnemyIndicatorWidget::OnHealthChanged(const FOnAttributeChangeData& Data)
 {
+	const float OldPercent = (CachedMaxHealth > 0.f)
+		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
+		: 0.f;
 	CachedHealth = Data.NewValue;
-	UpdateHealthDisplay();
+	const float NewPercent = (CachedMaxHealth > 0.f)
+		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
+		: 0.f;
+
+	if (NewPercent < OldPercent)
+	{
+		TrailPercent = FMath::Max(TrailPercent, OldPercent);
+		TrailHoldRemaining = MordecaiEnemyTagPrivate::TrailHoldSeconds;
+	}
+	else if (NewPercent >= OldPercent)
+	{
+		TrailPercent = NewPercent;
+		TrailHoldRemaining = 0.f;
+	}
+	UpdateHealthDisplay(/*bSnapTrail=*/false);
 }
 
 void UMordecaiEnemyIndicatorWidget::OnMaxHealthChanged(const FOnAttributeChangeData& Data)
 {
 	CachedMaxHealth = Data.NewValue;
-	UpdateHealthDisplay();
+	UpdateHealthDisplay(/*bSnapTrail=*/true);
 }
 
-void UMordecaiEnemyIndicatorWidget::UpdateHealthDisplay()
+void UMordecaiEnemyIndicatorWidget::OnPostureChanged(const FOnAttributeChangeData& Data)
 {
-	const float Percent = (CachedMaxHealth > 0.f) ? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f) : 0.f;
-
-	if (HealthProgressBar)
-	{
-		HealthProgressBar->SetPercent(Percent);
-		HealthProgressBar->SetFillColorAndOpacity(CalcHealthBarColor(Percent));
-	}
+	CachedPosture = Data.NewValue;
+	UpdatePostureDisplay();
 }
+
+void UMordecaiEnemyIndicatorWidget::OnMaxPostureChanged(const FOnAttributeChangeData& Data)
+{
+	CachedMaxPosture = Data.NewValue;
+	UpdatePostureDisplay();
+}
+
+void UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (Tag == MordecaiGameplayTags::State_PostureBroken)
+	{
+		bPostureBroken = NewCount > 0;
+	}
+	else if (Tag == MordecaiGameplayTags::State_KnockedDown)
+	{
+		bKnockedDown = NewCount > 0;
+	}
+	UpdatePostureDisplay();
+}
+
+void UMordecaiEnemyIndicatorWidget::OnStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		ActiveStatusTags.AddUnique(Tag);
+	}
+	else
+	{
+		ActiveStatusTags.Remove(Tag);
+	}
+	RebuildStatusTokens();
+}
+
+// ---------------------------------------------------------------------------
+// Visual Updates
+// ---------------------------------------------------------------------------
 
 FLinearColor UMordecaiEnemyIndicatorWidget::CalcHealthBarColor(float /*HealthPercent*/)
 {
 	return HealthColorRed;
 }
 
-// ---------------------------------------------------------------------------
-// Status Icons (AC-064.7)
-// ---------------------------------------------------------------------------
-
-void UMordecaiEnemyIndicatorWidget::OnStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+void UMordecaiEnemyIndicatorWidget::SetFarLOD(bool bInFarLOD)
 {
-	if (NewCount > 0)
-	{
-		AddStatusIcon(Tag);
-	}
-	else
-	{
-		RemoveStatusIcon(Tag);
-	}
-}
-
-void UMordecaiEnemyIndicatorWidget::AddStatusIcon(const FGameplayTag& StatusTag)
-{
-	if (ActiveStatusIcons.Contains(StatusTag))
+	if (bIsFarLOD == bInFarLOD)
 	{
 		return;
 	}
+	bIsFarLOD = bInFarLOD;
+	UpdateLODVisibility();
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdateHealthDisplay(bool bSnapTrail)
+{
+	const float Percent = (CachedMaxHealth > 0.f)
+		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
+		: 0.f;
+
+	if (bSnapTrail)
+	{
+		TrailPercent = Percent;
+		TrailHoldRemaining = 0.f;
+	}
+
+	if (HealthProgressBar)
+	{
+		HealthProgressBar->SetPercent(Percent);
+		HealthProgressBar->SetFillColorAndOpacity(CurrentThemeColors.Foe);
+	}
+	if (HealthTrailBar)
+	{
+		HealthTrailBar->SetPercent(FMath::Max(Percent, TrailPercent));
+		HealthTrailBar->SetFillColorAndOpacity(CurrentThemeColors.VitalTrail);
+	}
+	if (CriticalBrackets)
+	{
+		const bool bCritical = Percent > 0.f && Percent <= MordecaiEnemyTagPrivate::CriticalThreshold;
+		CriticalBrackets->SetVisibility(
+			(bCritical && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
+{
+	const float Percent = (CachedMaxPosture > 0.f)
+		? FMath::Clamp(CachedPosture / CachedMaxPosture, 0.f, 1.f)
+		: 0.f;
+	const bool bVulnerable = bKnockedDown || bPostureBroken;
+
+	if (PostureProgressBar)
+	{
+		PostureProgressBar->SetPercent(bVulnerable ? 0.f : Percent);
+		PostureProgressBar->SetFillColorAndOpacity(CurrentThemeColors.Posture);
+	}
+	if (PostureLaneSize)
+	{
+		PostureLaneSize->SetHeightOverride(bVulnerable ? 8.f : 5.f);
+	}
+	if (PostureStripeOverlay)
+	{
+		PostureStripeOverlay->SetVisibility(
+			(bVulnerable && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (StateChip)
+	{
+		const bool bShowChip = bVulnerable && !bIsFarLOD;
+		StateChip->SetVisibility(bShowChip ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bShowChip && StateText)
+		{
+			const float Mult = bKnockedDown ? KnockDownMultiplier : StaggerMultiplier;
+			const FString Label = bKnockedDown
+				? FString::Printf(TEXT("Down \u00D7%.1f"), Mult)
+				: FString::Printf(TEXT("Broken \u00D7%.1f"), Mult);
+			StateText->SetText(FText::FromString(Label));
+		}
+	}
+	if (HealthBarSize && !bIsFarLOD)
+	{
+		HealthBarSize->SetHeightOverride(bVulnerable ? 30.f : 27.f);
+	}
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
+{
+	using namespace MordecaiEnemyTagPrivate;
+
+	if (TierMarks && WidgetTree)
+	{
+		TierMarks->ClearChildren();
+		if (EnemyTier == EMordecaiEnemyTier::Summon)
+		{
+			UImage* SummonIcon = WidgetTree->ConstructWidget<UImage>(
+				UImage::StaticClass(), TEXT("SummonTierGlyph"));
+			if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, SummonGlyphPath))
+			{
+				SummonIcon->SetBrushFromTexture(Tex);
+			}
+			SummonIcon->SetColorAndOpacity(CurrentThemeColors.Rim);
+			SummonIcon->SetDesiredSizeOverride(FVector2D(14.f, 14.f));
+			if (UHorizontalBoxSlot* HSlot = TierMarks->AddChildToHorizontalBox(SummonIcon))
+			{
+				HSlot->SetVerticalAlignment(VAlign_Center);
+			}
+			TierMarks->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			int32 DiamondCount = 0;
+			switch (EnemyTier)
+			{
+			case EMordecaiEnemyTier::Elite:    DiamondCount = 1; break;
+			case EMordecaiEnemyTier::Champion: DiamondCount = 2; break;
+			case EMordecaiEnemyTier::Miniboss: DiamondCount = 3; break;
+			default:                           DiamondCount = 0; break;
+			}
+			for (int32 i = 0; i < DiamondCount; ++i)
+			{
+				USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+				Box->SetWidthOverride(8.f);
+				Box->SetHeightOverride(8.f);
+				UBorder* Diamond = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+				Diamond->SetBrush(MakeRoundedBrush(
+					CurrentThemeColors.Good, 1.f, CurrentThemeColors.Ink, 1.5f));
+				Diamond->SetRenderTransformAngle(45.f);
+				Box->AddChild(Diamond);
+				if (UHorizontalBoxSlot* HSlot = TierMarks->AddChildToHorizontalBox(Box))
+				{
+					HSlot->SetVerticalAlignment(VAlign_Center);
+					HSlot->SetPadding(FMargin(2.f, 0.f, 2.f, 0.f));
+				}
+			}
+			TierMarks->SetVisibility(
+				DiamondCount > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+
+	const bool bHasName = !EnemyDisplayName.IsEmpty();
+	if (NameText)
+	{
+		NameText->SetText(bHasName ? EnemyDisplayName : FText::GetEmpty());
+	}
+	if (NamePill)
+	{
+		NamePill->SetVisibility(
+			(bHasName && !bIsFarLOD) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdateLODVisibility()
+{
+	if (HealthBarSize)
+	{
+		HealthBarSize->SetWidthOverride(bIsFarLOD ? FarGaugeWidthPx : NearGaugeWidthPx);
+		HealthBarSize->SetHeightOverride(bIsFarLOD ? 20.f : ((bKnockedDown || bPostureBroken) ? 30.f : 27.f));
+	}
+	if (NamePill)
+	{
+		const bool bShowName = !EnemyDisplayName.IsEmpty() && !bIsFarLOD;
+		NamePill->SetVisibility(bShowName ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (LaneGap)
+	{
+		if (UWidget* GapParent = LaneGap->GetParent())
+		{
+			GapParent->SetVisibility(bIsFarLOD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		}
+	}
+	if (PostureLaneSize)
+	{
+		PostureLaneSize->SetVisibility(bIsFarLOD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (PostureProgressBar)
+	{
+		PostureProgressBar->SetVisibility(bIsFarLOD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (StatusIconContainer)
+	{
+		const bool bShowStatuses = !bIsFarLOD && ActiveStatusTags.Num() > 0;
+		StatusIconContainer->SetVisibility(
+			bShowStatuses ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	UpdateHealthDisplay(/*bSnapTrail=*/false);
+	UpdatePostureDisplay();
+}
+
+int32 UMordecaiEnemyIndicatorWidget::GetStatusSortRank(const FGameplayTag& Tag)
+{
+	// Control > DoT > Debuff > Environmental > Buff
+	switch (GetStatusEffectCategory(Tag))
+	{
+	case EMordecaiStatusEffectCategory::Control:       return 0;
+	case EMordecaiStatusEffectCategory::DoT:           return 1;
+	case EMordecaiStatusEffectCategory::Debuff:        return 2;
+	case EMordecaiStatusEffectCategory::Environmental: return 3;
+	case EMordecaiStatusEffectCategory::Buff:          return 4;
+	default:                                           return 5;
+	}
+}
+
+UTexture2D* UMordecaiEnemyIndicatorWidget::LoadStatusGlyphTexture(const FGameplayTag& Tag)
+{
+	if (const FMordecaiStatusDisplayData* Data = FindStatusEffectDisplayData(Tag))
+	{
+		if (!Data->GlyphName.IsNone())
+		{
+			const FString GlyphStr = Data->GlyphName.ToString();
+			const FString AssetPath = FString::Printf(
+				TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_%s.T_UI_Glyph_%s"),
+				*GlyphStr, *GlyphStr);
+			if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *AssetPath))
+			{
+				return Tex;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void UMordecaiEnemyIndicatorWidget::RebuildStatusTokens()
+{
+	using namespace MordecaiEnemyTagPrivate;
 
 	if (!StatusIconContainer || !WidgetTree)
 	{
 		return;
 	}
 
-	UImage* IconImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(),
-		*FString::Printf(TEXT("StatusIcon_%s"), *StatusTag.GetTagName().ToString()));
+	StatusIconContainer->ClearChildren();
 
-	// Try to load the texture from the map
-	if (const TSoftObjectPtr<UTexture2D>* TexturePtr = StatusIconMap.Find(StatusTag))
+	if (ActiveStatusTags.Num() == 0)
 	{
-		if (UTexture2D* Texture = TexturePtr->LoadSynchronous())
-		{
-			IconImage->SetBrushFromTexture(Texture);
-		}
-	}
-
-	UHorizontalBoxSlot* IconSlot = StatusIconContainer->AddChildToHorizontalBox(IconImage);
-	IconSlot->SetHorizontalAlignment(HAlign_Center);
-	IconSlot->SetVerticalAlignment(VAlign_Center);
-
-	// Set a small fixed size for icons
-	IconImage->SetDesiredSizeOverride(FVector2D(16.0, 16.0));
-
-	ActiveStatusIcons.Add(StatusTag, IconImage);
-}
-
-void UMordecaiEnemyIndicatorWidget::RemoveStatusIcon(const FGameplayTag& StatusTag)
-{
-	TObjectPtr<UImage>* Found = ActiveStatusIcons.Find(StatusTag);
-	if (!Found)
-	{
+		StatusIconContainer->SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
 
-	if (StatusIconContainer && *Found)
+	TArray<FGameplayTag> SortedTags = ActiveStatusTags;
+	SortedTags.Sort([](const FGameplayTag& A, const FGameplayTag& B)
 	{
-		StatusIconContainer->RemoveChild(*Found);
+		const int32 RankA = GetStatusSortRank(A);
+		const int32 RankB = GetStatusSortRank(B);
+		if (RankA != RankB)
+		{
+			return RankA < RankB;
+		}
+		return A.GetTagName().LexicalLess(B.GetTagName());
+	});
+
+	const int32 VisibleCount = FMath::Min(SortedTags.Num(), MaxVisibleStatusTokens);
+	const int32 OverflowCount = SortedTags.Num() - VisibleCount;
+	const float InkWidth = (CurrentTheme == EMordecaiUITheme::HighContrast) ? 3.f : 2.f;
+
+	for (int32 i = 0; i < VisibleCount; ++i)
+	{
+		const FGameplayTag& StatusTag = SortedTags[i];
+		const bool bIsBuff = GetStatusEffectCategory(StatusTag) == EMordecaiStatusEffectCategory::Buff;
+
+		USizeBox* DiscSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		DiscSize->SetWidthOverride(StatusTokenSizePx);
+		DiscSize->SetHeightOverride(StatusTokenSizePx);
+
+		UBorder* OuterDisc = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		OuterDisc->SetPadding(FMargin(2.f));
+		OuterDisc->SetBrush(MakeRoundedBrush(
+			bIsBuff ? CurrentThemeColors.Enamel : CurrentThemeColors.Plate,
+			StatusTokenSizePx * 0.5f,
+			bIsBuff ? CurrentThemeColors.Buff : CurrentThemeColors.Debuff,
+			InkWidth));
+		DiscSize->AddChild(OuterDisc);
+
+		UImage* IconImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		UTexture2D* Tex = nullptr;
+		if (const TSoftObjectPtr<UTexture2D>* OverrideTex = StatusIconMap.Find(StatusTag))
+		{
+			Tex = OverrideTex->LoadSynchronous();
+		}
+		if (!Tex)
+		{
+			Tex = LoadStatusGlyphTexture(StatusTag);
+		}
+		if (Tex)
+		{
+			IconImage->SetBrushFromTexture(Tex);
+		}
+		IconImage->SetColorAndOpacity(bIsBuff ? CurrentThemeColors.Ink : CurrentThemeColors.Text);
+		IconImage->SetDesiredSizeOverride(FVector2D(18.f, 18.f));
+		OuterDisc->SetContent(IconImage);
+
+		if (UHorizontalBoxSlot* HSlot = StatusIconContainer->AddChildToHorizontalBox(DiscSize))
+		{
+			HSlot->SetHorizontalAlignment(HAlign_Center);
+			HSlot->SetVerticalAlignment(VAlign_Center);
+			HSlot->SetPadding(FMargin(2.f, 0.f, 2.f, 0.f));
+		}
 	}
 
-	ActiveStatusIcons.Remove(StatusTag);
+	if (OverflowCount > 0)
+	{
+		UBorder* OverflowChip = WidgetTree->ConstructWidget<UBorder>(
+			UBorder::StaticClass(), TEXT("StatusOverflowChip"));
+		OverflowChip->SetPadding(FMargin(5.f, 2.f, 5.f, 2.f));
+		OverflowChip->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Plate, 10.f, CurrentThemeColors.Ink, InkWidth));
+
+		UTextBlock* OverflowText = WidgetTree->ConstructWidget<UTextBlock>(
+			UTextBlock::StaticClass(), TEXT("StatusOverflowText"));
+		OverflowText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), OverflowCount)));
+		MordecaiUITypography::Apply(OverflowText, TEXT("ui_label"));
+		OverflowText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Text));
+		OverflowChip->SetContent(OverflowText);
+
+		if (UHorizontalBoxSlot* HSlot = StatusIconContainer->AddChildToHorizontalBox(OverflowChip))
+		{
+			HSlot->SetHorizontalAlignment(HAlign_Center);
+			HSlot->SetVerticalAlignment(VAlign_Center);
+			HSlot->SetPadding(FMargin(2.f, 0.f, 2.f, 0.f));
+		}
+	}
+
+	StatusIconContainer->SetVisibility(
+		bIsFarLOD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void UMordecaiEnemyIndicatorWidget::ApplyTheme(
+	EMordecaiUITheme Theme,
+	const FMordecaiUIThemeColors& Colors)
+{
+	CurrentTheme = Theme;
+	CurrentThemeColors = Colors;
+	RefreshThemeVisuals();
+}
+
+void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
+{
+	using namespace MordecaiEnemyTagPrivate;
+
+	const float InkWidth = (CurrentTheme == EMordecaiUITheme::HighContrast) ? 4.f : 3.f;
+
+	if (NamePill)
+	{
+		FLinearColor PillFill = CurrentThemeColors.Plate;
+		FLinearColor TextColor = CurrentThemeColors.Text;
+		if (EnemyTier == EMordecaiEnemyTier::Miniboss)
+		{
+			PillFill = CurrentThemeColors.Enamel;
+			TextColor = CurrentThemeColors.Ink;
+		}
+		else if (EnemyTier == EMordecaiEnemyTier::Summon)
+		{
+			PillFill = FMath::Lerp(CurrentThemeColors.Plate, CurrentThemeColors.Rim, 0.18f);
+		}
+		NamePill->SetBrush(MakeRoundedBrush(PillFill, 6.f, CurrentThemeColors.Ink, InkWidth));
+		if (NameText)
+		{
+			NameText->SetColorAndOpacity(FSlateColor(TextColor));
+		}
+	}
+
+	if (GaugeInkBorder)
+	{
+		GaugeInkBorder->SetPadding(FMargin(InkWidth));
+		GaugeInkBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Ink, 4.f));
+	}
+	if (GaugeRimBorder)
+	{
+		GaugeRimBorder->SetBrush(MakeRoundedBrush(CurrentThemeColors.Rim, 2.f));
+	}
+	if (GaugeWellBorder)
+	{
+		GaugeWellBorder->SetBrush(MakeSolidBrush(CurrentThemeColors.Well));
+	}
+	if (HealthTrailBar)
+	{
+		FProgressBarStyle Style = HealthTrailBar->GetWidgetStyle();
+		Style.BackgroundImage = MakeSolidBrush(FLinearColor::Transparent);
+		Style.FillImage = MakeSolidBrush(FLinearColor::White);
+		HealthTrailBar->SetWidgetStyle(Style);
+		HealthTrailBar->SetFillColorAndOpacity(CurrentThemeColors.VitalTrail);
+	}
+	if (HealthProgressBar)
+	{
+		FProgressBarStyle Style = HealthProgressBar->GetWidgetStyle();
+		Style.BackgroundImage = MakeSolidBrush(FLinearColor::Transparent);
+		Style.FillImage = MakeSolidBrush(FLinearColor::White);
+		HealthProgressBar->SetWidgetStyle(Style);
+		HealthProgressBar->SetFillColorAndOpacity(CurrentThemeColors.Foe);
+	}
+	if (CriticalNotch)
+	{
+		CriticalNotch->SetBrush(MakeSolidBrush(CurrentThemeColors.Ink));
+	}
+	if (UBorder* BracketsBorder = Cast<UBorder>(CriticalBrackets))
+	{
+		BracketsBorder->SetBrush(MakeRoundedBrush(
+			FLinearColor::Transparent, 4.f, CurrentThemeColors.Vital, 2.f));
+	}
+	if (LaneGap)
+	{
+		LaneGap->SetBrush(MakeSolidBrush(CurrentThemeColors.Ink));
+	}
+	if (PostureProgressBar)
+	{
+		FProgressBarStyle Style = PostureProgressBar->GetWidgetStyle();
+		Style.BackgroundImage = MakeSolidBrush(FLinearColor::Transparent);
+		Style.FillImage = MakeSolidBrush(FLinearColor::White);
+		PostureProgressBar->SetWidgetStyle(Style);
+		PostureProgressBar->SetFillColorAndOpacity(CurrentThemeColors.Posture);
+	}
+	if (PostureStripeMID)
+	{
+		PostureStripeMID->SetVectorParameterValue(TEXT("Base"), CurrentThemeColors.Good);
+		PostureStripeMID->SetVectorParameterValue(TEXT("Line"), CurrentThemeColors.Ink);
+	}
+	if (StateChip)
+	{
+		StateChip->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Good, 6.f, CurrentThemeColors.Ink, InkWidth));
+	}
+	if (StateText)
+	{
+		StateText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
+	}
+
+	UpdateHeaderDisplay();
+	RebuildStatusTokens();
+}
+
+void UMordecaiEnemyIndicatorWidget::ConfigurePreviewState(
+	EMordecaiEnemyTier InTier,
+	const FText& InDisplayName,
+	float InHealthPercent,
+	float InTrailPercent,
+	float InPosturePercent,
+	bool bInPostureBroken,
+	bool bInKnockedDown,
+	const TArray<FGameplayTag>& InStatuses,
+	bool bInFarLOD,
+	EMordecaiUITheme InTheme)
+{
+	CurrentTheme = InTheme;
+	CurrentThemeColors = (InTheme == EMordecaiUITheme::HighContrast)
+		? FMordecaiUIThemeColors::MakeHighContrast()
+		: FMordecaiUIThemeColors::MakeDiorama();
+
+	EnemyTier = InTier;
+	EnemyDisplayName = InDisplayName;
+	CachedMaxHealth = 100.f;
+	CachedHealth = FMath::Clamp(InHealthPercent, 0.f, 1.f) * 100.f;
+	TrailPercent = FMath::Clamp(InTrailPercent, 0.f, 1.f);
+	TrailHoldRemaining = 0.f;
+	CachedMaxPosture = 100.f;
+	CachedPosture = FMath::Clamp(InPosturePercent, 0.f, 1.f) * 100.f;
+	bPostureBroken = bInPostureBroken;
+	bKnockedDown = bInKnockedDown;
+	bIsFarLOD = bInFarLOD;
+	ActiveStatusTags = InStatuses;
+
+	UpdateHeaderDisplay();
+	UpdateHealthDisplay(/*bSnapTrail=*/false);
+	UpdatePostureDisplay();
+	RebuildStatusTokens();
+	UpdateLODVisibility();
+	RefreshThemeVisuals();
 }

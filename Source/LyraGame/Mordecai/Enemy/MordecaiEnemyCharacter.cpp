@@ -493,8 +493,36 @@ void AMordecaiEnemyCharacter::ResetForArena()
 
 	ClearPostureRuntimeStates();
 
-	// Remove death tag
+	// Remove death tag and any lingering status effect tags/GEs from the previous life
 	EnemyAbilitySystemComponent->RemoveLooseGameplayTag(MordecaiGameplayTags::State_Dead);
+	{
+		FGameplayTagContainer OwnedTags;
+		EnemyAbilitySystemComponent->GetOwnedGameplayTags(OwnedTags);
+		const FGameplayTag StatusRoot = FGameplayTag::RequestGameplayTag(FName("Mordecai.Status"), false);
+		if (StatusRoot.IsValid())
+		{
+			FGameplayTagContainer StatusTagsToClear;
+			for (const FGameplayTag& OwnedTag : OwnedTags)
+			{
+				if (OwnedTag.MatchesTag(StatusRoot))
+				{
+					StatusTagsToClear.AddTag(OwnedTag);
+				}
+			}
+			if (!StatusTagsToClear.IsEmpty())
+			{
+				EnemyAbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(StatusTagsToClear);
+				for (const FGameplayTag& StatusTag : StatusTagsToClear)
+				{
+					const int32 LooseCount = EnemyAbilitySystemComponent->GetTagCount(StatusTag);
+					if (LooseCount > 0)
+					{
+						EnemyAbilitySystemComponent->SetLooseGameplayTagCount(StatusTag, 0);
+					}
+				}
+			}
+		}
+	}
 
 	// Restore health and posture to max (AC-053.9)
 	const float MaxHealth = AttributeSet->GetMaxHealth();
