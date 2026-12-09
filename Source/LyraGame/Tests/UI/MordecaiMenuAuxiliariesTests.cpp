@@ -389,7 +389,7 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 		FDataTableRowHandle Handle;
 		Handle.DataTable = DummyTable;
 		Handle.RowName = FName(TEXT("TestCancelRow"));
-		CancelProp->CopyCompleteValue_InContainer(Dialog, &Handle);
+		CancelProp->CopyCompleteValue(CancelProp->ContainerPtrToValuePtr<void>(Dialog), &Handle);
 	}
 
 	UCommonGameDialogDescriptor* Desc = NewObject<UCommonGameDialogDescriptor>();

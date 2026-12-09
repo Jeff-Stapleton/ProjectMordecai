@@ -460,27 +460,12 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 		Button->SetLeadingBackKeycapVisible(bHasMultipleButtons && bIsPrimary);
 		Button->SetActionId(FName(*FString::Printf(TEXT("dialog_btn_%d"), Index)));
 
-		// Bind CancelAction on Cancelled actions (and DefaultBackAction on Declined, matching ULyraConfirmationScreen).
-		// Do not bind DefaultClickAction on Confirmed so Enter/A activates whichever button currently has focus.
-		if (Action.Result == ECommonMessagingResult::Cancelled)
+		// Bind CancelAction on Cancelled actions when configured (matching ULyraConfirmationScreen::SetupDialog).
+		// Do not bind DefaultClickAction on Confirmed so Enter/A activates whichever button currently has focus,
+		// and rely on bIsBackHandler / NativeOnHandleBackAction / NativeOnKeyDown for Back when CancelAction is unset.
+		if (Action.Result == ECommonMessagingResult::Cancelled && !CancelAction.IsNull())
 		{
-			FDataTableRowHandle EffectiveCancel = CancelAction;
-			if (EffectiveCancel.IsNull() && ICommonInputModule::IsAvailable())
-			{
-				EffectiveCancel = ICommonInputModule::GetSettings().GetDefaultBackAction();
-			}
-			if (!EffectiveCancel.IsNull())
-			{
-				Button->SetTriggeringInputAction(EffectiveCancel);
-			}
-		}
-		else if (Action.Result == ECommonMessagingResult::Declined && ICommonInputModule::IsAvailable())
-		{
-			const FDataTableRowHandle BackAction = ICommonInputModule::GetSettings().GetDefaultBackAction();
-			if (!BackAction.IsNull())
-			{
-				Button->SetTriggeringInputAction(BackAction);
-			}
+			Button->SetTriggeringInputAction(CancelAction);
 		}
 
 		Button->ApplyExplicitTheme(CurrentTheme, CurrentThemeColors);
