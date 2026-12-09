@@ -66,6 +66,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Dialog")
 	FText GetDisplayedBody() const;
 
+	const UWidget* GetDialogPlateWidget() const;
+	const UWidget* GetHintBarWidget() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Dialog")
 	void TriggerSafeCancel();
 

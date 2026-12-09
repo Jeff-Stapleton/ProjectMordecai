@@ -302,12 +302,12 @@ void UMordecaiConfirmationDialog::BuildDefaultLayout()
 		ButtonsSlot->SetHorizontalAlignment(HAlign_Right);
 	}
 
-	// Hint bar centered 24px below plate per Dialog/README.md: [Left][Right] "Move" | [Enter] "Select"
+	// Footer hint bar inside the dialog plate: [Left][Right] "Move" | [Enter] "Select"
 	HintBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DialogHintBar"));
-	if (UVerticalBoxSlot* HintSlot = DialogColumn->AddChildToVerticalBox(HintBar))
+	if (UVerticalBoxSlot* HintSlot = BodyStack->AddChildToVerticalBox(HintBar))
 	{
 		HintSlot->SetHorizontalAlignment(HAlign_Center);
-		HintSlot->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
+		HintSlot->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
 	}
 
 	HintMoveLeftKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintMoveLeftKey"));
@@ -395,6 +395,7 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 	EntryBox_Buttons->Reset<UMordecaiDialogButton>([](UMordecaiDialogButton& Button)
 	{
 		Button.OnClicked().Clear();
+		Button.SetTriggeringInputAction(FDataTableRowHandle());
 	});
 
 	// Build ordered actions: risky (Confirmed) LEFT, safe (Declined/Cancelled) RIGHT.
@@ -448,7 +449,8 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 			continue;
 		}
 
-		const bool bIsSafeBtn = bHasExplicitSafe ? IsSafeResult(Action.Result) : (Index == FinalOrder.Num() - 1);
+		const bool bIsSafeBtn = !bHasMultipleButtons
+			|| (bHasExplicitSafe ? IsSafeResult(Action.Result) : (Index == FinalOrder.Num() - 1));
 		const bool bIsPrimary = bIsSafeBtn && (Index == FinalOrder.Num() - 1 || !bHasMultipleButtons);
 
 		const FText Label = !Action.OptionalDisplayText.IsEmpty()
@@ -457,7 +459,7 @@ void UMordecaiConfirmationDialog::SetupDialog(UCommonGameDialogDescriptor* Descr
 
 		Button->SetButtonText(Label);
 		Button->SetPrimaryStyle(bIsPrimary);
-		Button->SetLeadingBackKeycapVisible(bHasMultipleButtons && bIsPrimary);
+		Button->SetLeadingBackKeycapVisible(bIsPrimary);
 		Button->SetActionId(FName(*FString::Printf(TEXT("dialog_btn_%d"), Index)));
 
 		// Bind CancelAction on Cancelled actions when configured (matching ULyraConfirmationScreen::SetupDialog).
@@ -637,6 +639,16 @@ FText UMordecaiConfirmationDialog::GetDisplayedTitle() const
 FText UMordecaiConfirmationDialog::GetDisplayedBody() const
 {
 	return RichText_Description ? RichText_Description->GetText() : FText::GetEmpty();
+}
+
+const UWidget* UMordecaiConfirmationDialog::GetDialogPlateWidget() const
+{
+	return DialogPlateOverlay;
+}
+
+const UWidget* UMordecaiConfirmationDialog::GetHintBarWidget() const
+{
+	return HintBar;
 }
 
 void UMordecaiConfirmationDialog::TriggerSafeCancel()
