@@ -71,6 +71,78 @@ namespace MordecaiEnemyTagPrivate
 		return Brush;
 	}
 
+	static FSlateBrush MakeNoDrawBrush()
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
+		return Brush;
+	}
+
+	/**
+	 * Rasterizes a 2x-supersampled swallowtail ribbon wing matching EnemyTag.css:23-29
+	 * (notched V-tail at the outer edge, Ink border, Rim interior fill, transparent outside).
+	 */
+	static UTexture2D* CreateSwallowtailTexture(
+		UObject* Outer,
+		bool bLeftWing,
+		const FLinearColor& FillColor,
+		const FLinearColor& InkColor,
+		float InkWidthPx)
+	{
+		constexpr int32 W = 48; // 24 design px @ 2x
+		constexpr int32 H = 52; // 26 design px @ 2x
+		UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+		{
+			return nullptr;
+		}
+		Tex->SRGB = true;
+		Tex->Filter = TF_Bilinear;
+		Tex->AddressX = TA_Clamp;
+		Tex->AddressY = TA_Clamp;
+
+		const FColor FillPx = FillColor.ToFColor(true);
+		const FColor InkPx = InkColor.ToFColor(true);
+		const FColor ClearPx(0, 0, 0, 0);
+
+		const float Wf = static_cast<float>(W);
+		const float Hf = static_cast<float>(H);
+		const float HalfH = Hf * 0.5f;
+		const float NotchDepth = Wf * 0.44f;
+		const float Border = FMath::Clamp(InkWidthPx * 2.f, 4.f, 10.f);
+		const float NotchLen = FMath::Sqrt(NotchDepth * NotchDepth + HalfH * HalfH);
+		const float EdgeNormalScale = NotchLen / FMath::Max(1.f, HalfH);
+
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+		if (Pixels)
+		{
+			for (int32 y = 0; y < H; ++y)
+			{
+				const float py = static_cast<float>(y) + 0.5f;
+				const float dyFromMid = FMath::Abs(py - HalfH);
+				const float NotchX = NotchDepth * (1.f - dyFromMid / HalfH);
+				for (int32 x = 0; x < W; ++x)
+				{
+					const float lx = bLeftWing ? (static_cast<float>(x) + 0.5f) : (Wf - (static_cast<float>(x) + 0.5f));
+					if (lx < NotchX)
+					{
+						Pixels[y * W + x] = ClearPx;
+						continue;
+					}
+					const float DistTop = py;
+					const float DistBot = Hf - py;
+					const float DistNotch = (lx - NotchX) / EdgeNormalScale;
+					const float MinDist = FMath::Min3(DistTop, DistBot, DistNotch);
+					Pixels[y * W + x] = (MinDist < Border) ? InkPx : FillPx;
+				}
+			}
+			Mip.BulkData.Unlock();
+		}
+		Tex->UpdateResource();
+		return Tex;
+	}
+
 	static TArray<FGameplayTag> GetTrackedStatusTags()
 	{
 		return {
@@ -193,8 +265,8 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		USizeBox::StaticClass(), TEXT("MinibossRibbonLeftSize"));
 	LeftRibbonSize->SetWidthOverride(24.f);
 	LeftRibbonSize->SetHeightOverride(26.f);
-	MinibossRibbonLeft = WidgetTree->ConstructWidget<UBorder>(
-		UBorder::StaticClass(), TEXT("MinibossRibbonLeft"));
+	MinibossRibbonLeft = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("MinibossRibbonLeft"));
 	MinibossRibbonLeft->SetVisibility(ESlateVisibility::Collapsed);
 	LeftRibbonSize->SetContent(MinibossRibbonLeft);
 	if (UHorizontalBoxSlot* LSlot = HeaderRow->AddChildToHorizontalBox(LeftRibbonSize))
@@ -250,8 +322,8 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		USizeBox::StaticClass(), TEXT("MinibossRibbonRightSize"));
 	RightRibbonSize->SetWidthOverride(24.f);
 	RightRibbonSize->SetHeightOverride(26.f);
-	MinibossRibbonRight = WidgetTree->ConstructWidget<UBorder>(
-		UBorder::StaticClass(), TEXT("MinibossRibbonRight"));
+	MinibossRibbonRight = WidgetTree->ConstructWidget<UImage>(
+		UImage::StaticClass(), TEXT("MinibossRibbonRight"));
 	MinibossRibbonRight->SetVisibility(ESlateVisibility::Collapsed);
 	RightRibbonSize->SetContent(MinibossRibbonRight);
 	if (UHorizontalBoxSlot* RSlot = HeaderRow->AddChildToHorizontalBox(RightRibbonSize))
@@ -415,9 +487,11 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		PostureStripeMID = UMaterialInstanceDynamic::Create(BaseMat, this);
 		if (PostureStripeMID)
 		{
-			PostureStripeMID->SetScalarParameterValue(TEXT("Angle"), 0.785398f);
-			PostureStripeMID->SetScalarParameterValue(TEXT("Period"), 12.f);
-			PostureStripeMID->SetScalarParameterValue(TEXT("LineWidth"), 0.5f);
+			// T_UI_Hatch16 is natively +45 deg (/); rotating by PI/2 yields -45 deg (\) diagonal hatching
+			// matching EnemyTag.css:51 instead of vertical ticks from +45 deg (PI/4).
+			PostureStripeMID->SetScalarParameterValue(TEXT("Angle"), HALF_PI);
+			PostureStripeMID->SetScalarParameterValue(TEXT("Period"), 10.f);
+			PostureStripeMID->SetScalarParameterValue(TEXT("LineWidth"), 1.0f);
 			PostureStripeOverlay->SetBrushFromMaterial(PostureStripeMID);
 		}
 	}
@@ -429,12 +503,12 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 
 	// --- Row 3: StateChip ("Broken ×1.5" / "Down ×2.0") ---
 	StateChip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("StateChip"));
-	StateChip->SetPadding(FMargin(8.f, 1.f, 8.f, 1.f));
+	StateChip->SetPadding(FMargin(10.f, 3.f, 10.f, 3.f));
 	StateChip->SetVisibility(ESlateVisibility::Collapsed);
 	if (UVerticalBoxSlot* ChipSlot = Root->AddChildToVerticalBox(StateChip))
 	{
 		ChipSlot->SetHorizontalAlignment(HAlign_Center);
-		ChipSlot->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+		ChipSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
 	}
 
 	StateText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StateText"));
@@ -442,14 +516,21 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 	MordecaiUITypography::Apply(StateText, TEXT("ui_label"));
 	StateChip->SetContent(StateText);
 
-	// Optional riposte cue marker (collapsed by default)
+	// Optional riposte cue pill (cream Enamel pill with Ink outline per EnemyTag.css:62-66)
 	UBorder* RiposteBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("RiposteTag"));
+	RiposteBorder->SetPadding(FMargin(14.f, 6.f, 14.f, 6.f));
 	RiposteBorder->SetVisibility(ESlateVisibility::Collapsed);
+	RiposteText = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("RiposteText"));
+	RiposteText->SetText(FText::FromString(TEXT("Riposte")));
+	MordecaiUITypography::Apply(RiposteText, TEXT("ui_label"));
+	RiposteBorder->SetContent(RiposteText);
 	RiposteTag = RiposteBorder;
 	if (UVerticalBoxSlot* RiposteSlot = Root->AddChildToVerticalBox(RiposteBorder))
 	{
 		RiposteSlot->SetHorizontalAlignment(HAlign_Center);
+		RiposteSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
 	}
 
 	// --- Row 4: StatusIconContainer (max 3 sorted 30px tokens + "+N" overflow) ---
@@ -818,12 +899,15 @@ void UMordecaiEnemyIndicatorWidget::UpdateHeaderDisplay()
 		{
 			UImage* SummonIcon = WidgetTree->ConstructWidget<UImage>(
 				UImage::StaticClass(), NAME_None);
+			FSlateBrush SummonBrush;
+			SummonBrush.DrawAs = ESlateBrushDrawType::Image;
+			SummonBrush.ImageSize = FVector2D(20.f, 20.f);
 			if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, SummonGlyphPath))
 			{
-				SummonIcon->SetBrushFromTexture(Tex);
+				SummonBrush.SetResourceObject(Tex);
 			}
+			SummonIcon->SetBrush(SummonBrush);
 			SummonIcon->SetColorAndOpacity(CurrentThemeColors.TextMuted);
-			SummonIcon->SetDesiredSizeOverride(FVector2D(20.f, 20.f));
 			if (UHorizontalBoxSlot* HSlot = TargetBox->AddChildToHorizontalBox(SummonIcon))
 			{
 				HSlot->SetVerticalAlignment(VAlign_Center);
@@ -1032,12 +1116,15 @@ void UMordecaiEnemyIndicatorWidget::RebuildStatusTokens()
 		{
 			Tex = LoadStatusGlyphTexture(StatusTag);
 		}
+		FSlateBrush IconBrush;
+		IconBrush.DrawAs = ESlateBrushDrawType::Image;
+		IconBrush.ImageSize = FVector2D(18.f, 18.f);
 		if (Tex)
 		{
-			IconImage->SetBrushFromTexture(Tex);
+			IconBrush.SetResourceObject(Tex);
 		}
+		IconImage->SetBrush(IconBrush);
 		IconImage->SetColorAndOpacity(bIsBuff ? CurrentThemeColors.Ink : CurrentThemeColors.Text);
-		IconImage->SetDesiredSizeOverride(FVector2D(18.f, 18.f));
 		OuterDisc->SetContent(IconImage);
 
 		if (UHorizontalBoxSlot* HSlot = StatusIconContainer->AddChildToHorizontalBox(DiscSize))
@@ -1116,13 +1203,23 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	}
 	if (MinibossRibbonLeft)
 	{
-		MinibossRibbonLeft->SetBrush(MakeRoundedBrush(
-			CurrentThemeColors.Rim, 2.f, CurrentThemeColors.Ink, InkWidth));
+		MinibossRibbonLeftTex = CreateSwallowtailTexture(
+			this, /*bLeftWing=*/true, CurrentThemeColors.Rim, CurrentThemeColors.Ink, InkWidth);
+		FSlateBrush LeftBrush;
+		LeftBrush.SetResourceObject(MinibossRibbonLeftTex);
+		LeftBrush.DrawAs = ESlateBrushDrawType::Image;
+		LeftBrush.ImageSize = FVector2D(24.f, 26.f);
+		MinibossRibbonLeft->SetBrush(LeftBrush);
 	}
 	if (MinibossRibbonRight)
 	{
-		MinibossRibbonRight->SetBrush(MakeRoundedBrush(
-			CurrentThemeColors.Rim, 2.f, CurrentThemeColors.Ink, InkWidth));
+		MinibossRibbonRightTex = CreateSwallowtailTexture(
+			this, /*bLeftWing=*/false, CurrentThemeColors.Rim, CurrentThemeColors.Ink, InkWidth);
+		FSlateBrush RightBrush;
+		RightBrush.SetResourceObject(MinibossRibbonRightTex);
+		RightBrush.DrawAs = ESlateBrushDrawType::Image;
+		RightBrush.ImageSize = FVector2D(24.f, 26.f);
+		MinibossRibbonRight->SetBrush(RightBrush);
 	}
 
 	if (GaugeInkBorder)
@@ -1166,8 +1263,9 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	}
 	if (UBorder* BracketsBorder = Cast<UBorder>(CriticalBrackets))
 	{
-		BracketsBorder->SetBrush(MakeRoundedBrush(
-			FLinearColor::Transparent, 6.f, CurrentThemeColors.Good, 3.f));
+		// Critical brackets live around the enemy body during the riposte window,
+		// never as an extra yellow rim painted around the gauge itself.
+		BracketsBorder->SetBrush(MakeNoDrawBrush());
 	}
 	if (LaneGap)
 	{
@@ -1189,11 +1287,20 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	if (StateChip)
 	{
 		StateChip->SetBrush(MakeRoundedBrush(
-			CurrentThemeColors.Good, 6.f, CurrentThemeColors.Ink, InkWidth));
+			CurrentThemeColors.Good, 14.f, CurrentThemeColors.Ink, InkWidth));
 	}
 	if (StateText)
 	{
 		StateText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
+	}
+	if (UBorder* RiposteBorder = Cast<UBorder>(RiposteTag))
+	{
+		RiposteBorder->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Enamel, 20.f, CurrentThemeColors.Ink, InkWidth));
+	}
+	if (RiposteText)
+	{
+		RiposteText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 	}
 
 	UpdateHeaderDisplay();

@@ -165,10 +165,19 @@ private:
 	TObjectPtr<UHorizontalBox> HeaderRow;
 
 	UPROPERTY()
-	TObjectPtr<UBorder> MinibossRibbonLeft;
+	TObjectPtr<UImage> MinibossRibbonLeft;
 
 	UPROPERTY()
-	TObjectPtr<UBorder> MinibossRibbonRight;
+	TObjectPtr<UImage> MinibossRibbonRight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MinibossRibbonLeftTex;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MinibossRibbonRightTex;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> RiposteText;
 
 	UPROPERTY()
 	TObjectPtr<UBorder> NamePillInkBorder;

@@ -39,6 +39,57 @@ namespace MordecaiDamagePopPrivate
 		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
 	}
+	static UTexture2D* CreateTwelvePointStarburstTexture(UObject* Outer)
+	{
+		constexpr int32 Size = 192; // 96 design px @ 2x
+		UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+		{
+			return nullptr;
+		}
+		Tex->SRGB = true;
+		Tex->Filter = TF_Bilinear;
+		Tex->AddressX = TA_Clamp;
+		Tex->AddressY = TA_Clamp;
+
+		constexpr int32 NumSpikes = 12;
+		const float Half = static_cast<float>(Size) * 0.5f;
+		const float OuterR = Half - 2.f;
+		const float InnerR = OuterR * 0.62f;
+		const float Sector = TWO_PI / static_cast<float>(NumSpikes);
+		const float HalfSector = Sector * 0.5f;
+
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+		if (Pixels)
+		{
+			for (int32 y = 0; y < Size; ++y)
+			{
+				const float dy = (static_cast<float>(y) + 0.5f) - Half;
+				for (int32 x = 0; x < Size; ++x)
+				{
+					const float dx = (static_cast<float>(x) + 0.5f) - Half;
+					const float R = FMath::Sqrt(dx * dx + dy * dy);
+					float Angle = FMath::Atan2(dy, dx) + HALF_PI; // spike 0 points straight up
+					if (Angle < 0.f)
+					{
+						Angle += TWO_PI;
+					}
+					const float Local = FMath::Fmod(Angle, Sector);
+					const float Phi = FMath::Abs(Local - HalfSector); // 0 at valley, HalfSector at peak
+					// Exact straight-edge polar equation between inner vertex (InnerR, 0) and outer vertex (OuterR, HalfSector)
+					const float EdgeR = (InnerR * OuterR * FMath::Sin(HalfSector))
+						/ FMath::Max(1e-4f, InnerR * FMath::Sin(Phi) + OuterR * FMath::Sin(HalfSector - Phi));
+					const float Coverage = FMath::Clamp(EdgeR - R + 0.5f, 0.f, 1.f);
+					const uint8 Alpha = static_cast<uint8>(FMath::RoundToInt(Coverage * 255.f));
+					Pixels[y * Size + x] = FColor(255, 255, 255, Alpha);
+				}
+			}
+			Mip.BulkData.Unlock();
+		}
+		Tex->UpdateResource();
+		return Tex;
+	}
 }
 
 void UMordecaiDamagePopWidget::NativeOnInitialized()
@@ -77,29 +128,47 @@ void UMordecaiDamagePopWidget::BuildDefaultContent()
 		BurstSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	UTexture2D* StarburstTex = LoadObject<UTexture2D>(nullptr, MordecaiDamagePopPrivate::CritStarburstPath);
+	StarburstTexture = MordecaiDamagePopPrivate::CreateTwelvePointStarburstTexture(this);
+	if (!StarburstTexture)
+	{
+		StarburstTexture = LoadObject<UTexture2D>(nullptr, MordecaiDamagePopPrivate::CritStarburstPath);
+	}
 
+	USizeBox* BurstInkSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("BurstInkSize"));
+	BurstInkSize->SetWidthOverride(96.f);
+	BurstInkSize->SetHeightOverride(96.f);
 	BurstInkImage = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("BurstInkImage"));
-	if (StarburstTex)
 	{
-		BurstInkImage->SetBrushFromTexture(StarburstTex);
+		FSlateBrush InkBurstBrush;
+		InkBurstBrush.SetResourceObject(StarburstTexture);
+		InkBurstBrush.DrawAs = ESlateBrushDrawType::Image;
+		InkBurstBrush.ImageSize = FVector2D(96.f, 96.f);
+		BurstInkImage->SetBrush(InkBurstBrush);
 	}
-	BurstInkImage->SetDesiredSizeOverride(FVector2D(96.f, 96.f));
-	if (UOverlaySlot* InkSlot = BurstContainer->AddChildToOverlay(BurstInkImage))
+	BurstInkSize->SetContent(BurstInkImage);
+	if (UOverlaySlot* InkSlot = BurstContainer->AddChildToOverlay(BurstInkSize))
 	{
 		InkSlot->SetHorizontalAlignment(HAlign_Center);
 		InkSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
+	USizeBox* BurstFaceSize = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("BurstFaceSize"));
+	BurstFaceSize->SetWidthOverride(84.f);
+	BurstFaceSize->SetHeightOverride(84.f);
 	BurstFaceImage = WidgetTree->ConstructWidget<UImage>(
 		UImage::StaticClass(), TEXT("BurstFaceImage"));
-	if (StarburstTex)
 	{
-		BurstFaceImage->SetBrushFromTexture(StarburstTex);
+		FSlateBrush FaceBurstBrush;
+		FaceBurstBrush.SetResourceObject(StarburstTexture);
+		FaceBurstBrush.DrawAs = ESlateBrushDrawType::Image;
+		FaceBurstBrush.ImageSize = FVector2D(84.f, 84.f);
+		BurstFaceImage->SetBrush(FaceBurstBrush);
 	}
-	BurstFaceImage->SetDesiredSizeOverride(FVector2D(84.f, 84.f));
-	if (UOverlaySlot* FaceSlot = BurstContainer->AddChildToOverlay(BurstFaceImage))
+	BurstFaceSize->SetContent(BurstFaceImage);
+	if (UOverlaySlot* FaceSlot = BurstContainer->AddChildToOverlay(BurstFaceSize))
 	{
 		FaceSlot->SetHorizontalAlignment(HAlign_Center);
 		FaceSlot->SetVerticalAlignment(VAlign_Center);

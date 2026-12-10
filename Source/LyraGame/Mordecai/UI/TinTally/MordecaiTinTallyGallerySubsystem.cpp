@@ -409,7 +409,8 @@ namespace
 		float X,
 		float Y,
 		float Width,
-		float Height)
+		float Height,
+		const FVector4& CornerRadii = FVector4(0.f, 0.f, 0.f, 0.f))
 	{
 		UMaterialInterface* Pattern = LoadObject<UMaterialInterface>(
 			nullptr,
@@ -427,7 +428,19 @@ namespace
 		Instance->SetScalarParameterValue(TEXT("LineWidth"), 1.f);
 		FSlateBrush Brush;
 		Brush.SetResourceObject(Instance);
-		Brush.DrawAs = ESlateBrushDrawType::Image;
+		const bool bRounded = (CornerRadii.X > 0.f || CornerRadii.Y > 0.f
+			|| CornerRadii.Z > 0.f || CornerRadii.W > 0.f);
+		if (bRounded)
+		{
+			Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			Brush.OutlineSettings.CornerRadii = CornerRadii;
+			Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			Brush.OutlineSettings.Width = 0.f;
+		}
+		else
+		{
+			Brush.DrawAs = ESlateBrushDrawType::Image;
+		}
 		Brush.ImageSize = FVector2D(Width, Height);
 		AddBrush(Tree, Canvas, Brush, FLinearColor::White, X, Y, Width, Height);
 	}
@@ -1770,17 +1783,17 @@ namespace
 		AddCorner(CLeft, CBot, CLeft, CBot - 15.f);
 		AddCorner(CRight, CBot, CRight - 15.f, CBot - 15.f);
 
-		// Riposte tag beside the critical brackets (Plate + Ink outline + LMB keycap + "Riposte")
-		AddBox(Tree, BottomCanvas, Colors.Plate, 610.f, 194.f, 134.f, 42.f, 8.f, Colors.Ink, 3.f);
+		// Riposte prompt pill beside the critical brackets (cream Enamel pill + Ink outline + LMB keycap + Ink "Riposte")
+		AddBox(Tree, BottomCanvas, Colors.Enamel, 610.f, 194.f, 136.f, 40.f, 20.f, Colors.Ink, 3.f);
 		if (UMordecaiKeycapWidget* RiposteKey = EmbedShippedWidget<UMordecaiKeycapWidget>(
 			Owner, Tree, BottomCanvas, TEXT("ET_Riposte_LMB"),
-			FVector2D(616.f, 199.f), FVector2D(32.f, 32.f)))
+			FVector2D(616.f, 198.f), FVector2D(32.f, 32.f)))
 		{
 			RiposteKey->SetAction(EMordecaiKeycapAction::LightAttack);
 			RiposteKey->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
 			RiposteKey->ApplyExplicitTheme(Theme, Colors);
 		}
-		AddText(Tree, BottomCanvas, TEXT("Riposte"), TEXT("ui_label"), Colors.Text, 654.f, 202.f, 82.f, 26.f);
+		AddText(Tree, BottomCanvas, TEXT("Riposte"), TEXT("ui_label"), Colors.Ink, 654.f, 201.f, 82.f, 26.f);
 
 		//   Col 4 (x 767..960, center 864): Far LOD (> 14 m)
 		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Far"), 864.f, 238.f, 26.f, 50.f, BodyElite,
@@ -1821,7 +1834,7 @@ namespace
 		const float StageX = 24.f;
 		const float StageY = 66.f;
 		AddBox(Tree, TopCanvas, Colors.WorldBlockout, StageX, StageY, 912.f, 330.f, 12.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f);
+		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f, FVector4(12.f, 12.f, 12.f, 12.f));
 
 		const float FoeCenterX = StageX + 456.f;
 		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
@@ -1916,10 +1929,8 @@ namespace
 			const float ColX = 24.f + Col * (ColW + ColGap);
 			const float RowTop = 510.f + Row * 180.f;
 			const float CenterX = ColX + ColW * 0.5f;
-			AddBox(Tree, TopCanvas, Colors.WorldBlockout, ColX, RowTop, ColW, 72.f, 8.f);
-			AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, RowTop, ColW, 72.f);
-			AddBox(Tree, TopCanvas, Colors.WorldNight, ColX, RowTop + 72.f, ColW, 72.f, 8.f);
-			AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, ColX, RowTop + 72.f, ColW, 72.f);
+			AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, RowTop, ColW, 72.f, FVector4(12.f, 12.f, 0.f, 0.f));
+			AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, ColX, RowTop + 72.f, ColW, 72.f, FVector4(0.f, 0.f, 12.f, 12.f));
 
 			const FMordecaiDamagePopEntry SampleEntry = MakeEntry(AllTypes[idx].Amt, AllTypes[idx].Tag, false, AllTypes[idx].bHeal);
 			PlacePopCentered(TopCanvas, *FString::Printf(TEXT("DN_L_%s"), AllTypes[idx].Id), CenterX, RowTop + 36.f, SampleEntry);
@@ -1959,7 +1970,7 @@ namespace
 			const float X = 24.f + Col * (ModW + ModGap);
 			const float Y = 88.f + Row * 168.f;
 			AddBox(Tree, BottomCanvas, ModCells[idx].Floor, X, Y, ModW, 120.f, 12.f);
-			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 120.f);
+			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 120.f, FVector4(12.f, 12.f, 12.f, 12.f));
 			if (ModCells[idx].bNoPop)
 			{
 				const float CX = X + ModW * 0.5f;

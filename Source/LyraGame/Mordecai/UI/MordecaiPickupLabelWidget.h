@@ -149,6 +149,9 @@ private:
 	TObjectPtr<UBorder> GrommetOuter;
 
 	UPROPERTY()
+	TObjectPtr<UBorder> GrommetRing;
+
+	UPROPERTY()
 	TObjectPtr<UBorder> GrommetInner;
 
 	UPROPERTY()

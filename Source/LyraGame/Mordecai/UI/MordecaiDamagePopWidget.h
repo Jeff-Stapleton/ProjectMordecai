@@ -95,6 +95,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UImage> BurstFaceImage;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> StarburstTexture;
+
 	UPROPERTY()
 	TObjectPtr<UTextBlock> HaloText;
 
