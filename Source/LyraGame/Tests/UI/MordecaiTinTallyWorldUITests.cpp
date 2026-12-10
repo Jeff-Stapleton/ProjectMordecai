@@ -1855,11 +1855,11 @@ bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(cons
 	}
 
 	// Verify DamageNumber gallery tiles have rounded corners (no square Image pattern clobbering 12px radii)
-	UMordecaiTinTallyGalleryWidget* Sheet = CreateWidget<UMordecaiTinTallyGalleryWidget>(Env.PC);
+	UMordecaiTinTallyGalleryWidget* Sheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
 	if (TestNotNull("DamageNumber gallery sheet created", Sheet))
 	{
 		Sheet->SetFixtureSelectionForTest(TEXT("DamageNumber"), TEXT("diorama"));
-		Sheet->TakeWidget();
+		Sheet->Initialize();
 	}
 	if (Sheet && Sheet->WidgetTree)
 	{
@@ -1869,20 +1869,26 @@ bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(cons
 		int32 SquarePatternBorders = 0;
 		for (UWidget* W : AllWidgets)
 		{
-			if (UBorder* B = Cast<UBorder>(W))
+			const FSlateBrush* BrushPtr = nullptr;
+			if (const UImage* Img = Cast<UImage>(W))
 			{
-				if (Cast<UMaterialInstanceDynamic>(B->Background.GetResourceObject()))
+				BrushPtr = &Img->GetBrush();
+			}
+			else if (const UBorder* B = Cast<UBorder>(W))
+			{
+				BrushPtr = &B->Background;
+			}
+			if (BrushPtr && Cast<UMaterialInstanceDynamic>(BrushPtr->GetResourceObject()))
+			{
+				if (BrushPtr->DrawAs == ESlateBrushDrawType::RoundedBox
+					&& (BrushPtr->OutlineSettings.CornerRadii.X >= 8.f
+						|| BrushPtr->OutlineSettings.CornerRadii.Z >= 8.f))
 				{
-					if (B->Background.DrawAs == ESlateBrushDrawType::RoundedBox
-						&& (B->Background.OutlineSettings.CornerRadii.X >= 8.f
-							|| B->Background.OutlineSettings.CornerRadii.Z >= 8.f))
-					{
-						++RoundedPatternBorders;
-					}
-					else if (B->Background.DrawAs == ESlateBrushDrawType::Image)
-					{
-						++SquarePatternBorders;
-					}
+					++RoundedPatternBorders;
+				}
+				else if (BrushPtr->DrawAs == ESlateBrushDrawType::Image)
+				{
+					++SquarePatternBorders;
 				}
 			}
 		}
