@@ -770,3 +770,25 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **Decision:** Remove the 4:3 spike collapse/re-centre branch and its synthetic `1440x1080` unit-test assertion; keep the nameplate hanging-string stretch fix (`AddString` anchored to top-left/top-right with exact string lengths across `16:9` / `16:10` / `4:3`).
 - Also refined `:focus-visible` for `EFocusCause::SetDirectly` (S2): maps to the last input modality (`!bLastInputWasPointer || CurrentInputType == ECommonInputType::Gamepad`) rather than unconditionally `true`, so programmatic focus after pointer input does not flash the ring.
 - Source: DECIDED (coordinator for Jeff) during issue #242 / PR #244 Round 2 review (2026-12-09).
+## 2026-12-08 — DECIDED (coordinator for Jeff): US-109 Tin Tally Death, Dialog, Cards, and Status Details (issue #108, PR #243)
+
+1. **Blocked actions / TODO(DECISION) defaults (Round 1, 2026-12-08):** All US-109 `TODO(DECISION)`s take the D24 default: hide, do not accept. `ItemCard` Equip/Use actions stay hidden until those actions exist (N22); no field-vs-Mage-Tower Identify change.
+2. **DeathScreen scope (Round 1, 2026-12-08):** Arena death only, no respawn button, no campaign death. Remote clients getting no death screen stays deferred to #222 (no `State_Dead` or replication changes in US-109).
+3. **ControllerDisconnected & Dialog copy (Round 1, 2026-12-08):** Show `UMordecaiControllerDisconnectedScreen` when the active gamepad disconnects, on PC too; no `"Continue"` button; it dismisses when a gamepad reconnects or the player uses keyboard/mouse. Confirmation/error dialogs use the failure text the code already reports; where an error dialog has none, fall back to `"Something went wrong."` (non-error confirmations with empty body collapse the body).
+4. **SpellCard data & hosting (Round 1, 2026-12-08):** Static data only (no live cooldown state); show `BasePower`; omit `Description`/`Icon`/`AbilityType` (role falls back to `"Spell"`). Do not add fields to `UMordecaiSpellDataAsset`. Hosted in the Design Gallery and Tier 1 only (live menu hosting remains open).
+5. **StatusTooltip data (Round 1, 2026-12-08):** `DisplayName` and remaining duration only (from existing `FindStatusEffectDisplayData` / `GetStatusEffectCategory`, read-only); no codex, no new `UMordecaiStatusDisplayDataAsset`, no counterplay text (Bleeding's `"X sec"` must not ship).
+6. **Issue #242 folds (Round 1, 2026-12-08):** Fold in inventory filter padding `8/8` per the InventoryTab card and center the `"Inventory is empty."` tag inside the list area; reference #242 as partially addressed without closing it.
+7. **ItemCard rarity band text (Round 2, 2026-12-08):** Follow `Design/TinTally/ds/project/components/ItemCard/README.md` verbatim: the rarity band displays the colour word upper-cased (`COMMON`, `GREEN`, `BLUE`, `PURPLE`, `RED`, `GOLD`), e.g. `"PURPLE · Amulet"` (matching `"Unidentified Purple Amulet"`), rather than RPG tier synonyms.
+- Source: PM calls (2026-12-08, Round 1 and Round 2, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).
+
+---
+
+## 2026-12-09 — DECIDED (coordinator for Jeff): US-109 Round 3 controller-reconnect dismissal clarification (issue #108, PR #243)
+
+- Clarifies item 3 above (`UMordecaiControllerDisconnectSubsystem` reconnect wording, aligned with `stories/PLANNER_LOG.md`): when `UMordecaiControllerDisconnectedScreen` is up (or pending), **any** `EInputDeviceConnectionState::Connected` event for that player's `PlatformUserId` hides the screen immediately without requiring a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which can be absent for a freshly reconnected pad). Switching to keyboard/mouse also dismisses it.
+- Source: Round 3 review call (2026-12-09, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-109 dialog hint bar inside the plate (issue #108, PR #243)
+
+- Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
+- Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.

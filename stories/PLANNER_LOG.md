@@ -3166,3 +3166,21 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 ## 2026-12-08 — US-242 / GitHub #242: Pause Shell Follow-ups PM Call Logged
 
 1. **Focus ring `:focus-visible` (PM call, 2026-12-08, supersedes item 5 above):** The pause shell focus ring (`TabFocusRing`) now follows `:focus-visible`: visible on menu open via keyboard/gamepad and on keyboard/gamepad-caused focus (`EFocusCause::Navigation`, `EFocusCause::SetDirectly`, or Gamepad input mode); hidden after mouse-caused focus (`EFocusCause::Mouse`) and pointer clicks (`OnMouseButtonDown`, including clicking an already keyboard-focused tab). Logged alongside `Specs/design_decisions_log.md`.
+## 2026-12-08 — US-109 / GitHub #108: Tin Tally Death, Dialog, Cards, and Status Details PM Calls Logged
+
+1. **Blocked actions / TODO(DECISION) defaults (PM call, 2026-12-08):** All US-109 `TODO(DECISION)`s take the D24 default: hide, do not accept. `ItemCard` Equip/Use actions stay hidden until those actions exist (N22); no field-vs-Mage-Tower Identify change.
+2. **DeathScreen scope (PM call, 2026-12-08):** Arena death only, no respawn button, no campaign death. Remote clients getting no death screen stays deferred to #222 (no `State_Dead` or replication changes in US-109).
+3. **ControllerDisconnected & Dialog copy (PM call, 2026-12-08):** Show `UMordecaiControllerDisconnectedScreen` when the gamepad that is the active input device disconnects, on PC too; no `"Continue"` button; it dismisses when that pad reconnects or the player uses keyboard/mouse. Confirmation/error dialogs use the failure text the code already reports; where there is none, use `"Something went wrong."` — do not invent new error strings.
+4. **SpellCard data & hosting (PM call, 2026-12-08):** Static data only (no live cooldown state); show `BasePower`; omit `Description`/`Icon`/`AbilityType` (role falls back to `"Spell"`). Do not add fields to `UMordecaiSpellDataAsset`. Hosted in the Design Gallery and Tier 1 only (story leaves live menu hosting open).
+5. **StatusTooltip data (PM call, 2026-12-08):** `DisplayName` and remaining duration only (from existing `FindStatusEffectDisplayData` / `GetStatusEffectCategory`, read-only); no codex, no new `UMordecaiStatusDisplayDataAsset`, no counterplay text (Bleeding's `"X sec"` must not ship).
+6. **Issue #242 folds (PM call, 2026-12-08):** Fold in inventory filter padding `8/8` per the InventoryTab card and fix the low `"Inventory is empty."` tag; reference #242 in the PR body as partially addressed without closing it.
+7. **ItemCard rarity band text (PM call, Round 2, 2026-12-08):** Follow `Design/TinTally/ds/project/components/ItemCard/README.md` verbatim: the rarity band displays the colour word upper-cased (`COMMON`, `GREEN`, `BLUE`, `PURPLE`, `RED`, `GOLD`), e.g. `"PURPLE · Amulet"` (matching the already-correct `"Unidentified Purple Amulet"` name), rather than RPG tier synonyms (`UNCOMMON`/`RARE`/`EPIC`/`MYTHIC`/`LEGENDARY`).
+
+## 2026-12-09 — US-109 / GitHub #108 (Round 3): Controller-Reconnect Dismissal Clarification
+
+- Clarifies item 3 of the 2026-12-08 US-109 entry (aligning `stories/PLANNER_LOG.md` with `Specs/design_decisions_log.md`): `UMordecaiControllerDisconnectSubsystem` dismisses `UMordecaiControllerDisconnectedScreen` on **any** `EInputDeviceConnectionState::Connected` event for this player's `PlatformUserId` while the screen is up/pending — without requiring matching a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which may be missing on fresh reconnect). Keyboard/mouse input also dismisses it.
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-109 dialog hint bar inside the plate (issue #108, PR #243)
+
+- Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
+- Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
