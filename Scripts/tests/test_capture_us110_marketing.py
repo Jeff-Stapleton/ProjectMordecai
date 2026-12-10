@@ -156,6 +156,78 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         self.assertIn("-MarketingFrameCapture", args)
         self.assertIn("-MarketingFrameLimit=270", args)
 
+    def test_check_no_pink_edge_frame_passes_clean_and_rejects_vital_pink_border(self):
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_path = os.path.join(tmp, "clean.png")
+            Image.new("RGB", (120, 80), (160, 155, 148)).save(clean_path)
+            res_clean = cm._check_no_pink_edge_frame(clean_path)
+            self.assertTrue(res_clean["passed"], res_clean)
+            self.assertEqual(res_clean["pink_edge_pixels"], 0)
+
+            pink_path = os.path.join(tmp, "pink.png")
+            img = Image.new("RGB", (120, 80), (160, 155, 148))
+            px = img.load()
+            for x in range(120):
+                px[x, 0] = (255, 111, 145)  # Tin Tally vital pink (#FF6F91)
+                px[x, 1] = (255, 143, 171)  # #FF8FAB
+            img.save(pink_path)
+            res_pink = cm._check_no_pink_edge_frame(pink_path)
+            self.assertFalse(res_pink["passed"], res_pink)
+            self.assertGreater(res_pink["pink_edge_pixels"], 16)
+
+    def test_count_crit_starburst_gold_pixels_counts_central_gold_and_ignores_hud_margins(self):
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Gold only in top HUD margin (y < 110) must not be counted
+            hud_only = os.path.join(tmp, "hud_only.png")
+            img = Image.new("RGB", (600, 400), (165, 160, 154))
+            px = img.load()
+            for y in range(20, 80):
+                for x in range(200, 260):
+                    px[x, y] = (242, 201, 76)  # #F2C94C
+            img.save(hud_only)
+            self.assertEqual(cm._count_crit_starburst_gold_pixels(hud_only), 0)
+
+            # Gold starburst in central gameplay region must be counted
+            center_gold = os.path.join(tmp, "center_gold.png")
+            img2 = Image.new("RGB", (600, 400), (165, 160, 154))
+            px2 = img2.load()
+            for y in range(150, 170):
+                for x in range(250, 270):
+                    px2[x, y] = (255, 224, 102)  # #FFE066
+            img2.save(center_gold)
+            self.assertEqual(cm._count_crit_starburst_gold_pixels(center_gold), 400)
+
+    def test_check_starburst_non_yellow_background_passes_grey_and_rejects_yellow(self):
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            grey_bg = os.path.join(tmp, "grey_bg.png")
+            img = Image.new("RGB", (600, 400), (170, 165, 158))
+            px = img.load()
+            for y in range(160, 180):
+                for x in range(250, 270):
+                    px[x, y] = (242, 201, 76)
+            img.save(grey_bg)
+            res_ok = cm._check_starburst_non_yellow_background(grey_bg)
+            self.assertTrue(res_ok["passed"], res_ok)
+
+            yellow_bg = os.path.join(tmp, "yellow_bg.png")
+            img2 = Image.new("RGB", (600, 400), (255, 239, 156))
+            px2 = img2.load()
+            for y in range(160, 180):
+                for x in range(250, 270):
+                    px2[x, y] = (242, 201, 76)
+            img2.save(yellow_bg)
+            res_bad = cm._check_starburst_non_yellow_background(yellow_bg)
+            self.assertFalse(res_bad["passed"], res_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

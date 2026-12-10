@@ -967,14 +967,70 @@ class TestPlayerHygieneRegression(unittest.TestCase):
             "[2026.12.09-22.05.30:567][  0]LogMoviePlayer: Warning: PassLoadingScreenWindowBackToGame failed.  No Window\n"
             "[2026.12.09-22.05.30:567][  0]LogEngine: Initializing Engine...\n"
             "[2026.12.09-22.05.30:971][  0]LogTemp: Warning: MORDECAI: Weapon loadout initialized — 5 weapons available\n"
-            "[2026.12.09-22.05.31:022][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 32CF28BC815B9962, error 80070057.\n"
+            "[2026.12.09-22.05.31:022][  0]LogRenderer: Warning: Unexpected non-PSO renderer warning\n"
         )
         result = us001.analyze_player_hygiene(self.image, self.log)
         self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
         # Pre-Init LogMoviePlayer warning is before FErrorsAndWarningsCollector attaches; post-Init Warning & Error must fail.
         self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
         self.assertTrue(any("Weapon loadout initialized" in v for v in result["log_violations"]))
-        self.assertTrue(any("Failed to create pipeline state" in v for v in result["log_violations"]))
+        self.assertTrue(any("Unexpected non-PSO renderer warning" in v for v in result["log_violations"]))
+
+    def test_compute_pso_80070057_block_gives_warn_with_counts_refs_246(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:608][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.10-16.13.45:609][  0]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result.get("status"), "WARN", result)
+        self.assertEqual(result["log_violations"], [])
+        self.assertEqual(result.get("pso_warning_count"), 4)
+        self.assertEqual(len(result.get("pso_warnings") or []), 4)
+
+        # Us001Run._player_hygiene_check must report WARN (not PASS), include counts and #246
+        run = object.__new__(us001.Us001Run)
+        run.mode = "launch"
+        run.game_log = self.log
+        run.screens = [
+            {"label": "boot_earliest", "path": self.image},
+            {"label": "start", "path": self.image},
+        ]
+        status, detail, _ = run._player_hygiene_check()
+        self.assertEqual(status, "WARN", detail)
+        self.assertIn("4", detail)
+        self.assertIn("#246", detail)
+        self.assertNotIn("Fixes #246", detail)
+        self.assertNotIn("Closes #246", detail)
+
+    def test_non_pso_engine_category_warning_and_orphan_shader_unknown_fail(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:700][  0]LogD3D12RHI: Warning: Non-PSO D3D12 warning must fail\n"
+            "[2026.12.10-16.13.45:701][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
+        self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
+
+    def test_red_text_in_collector_region_fails(self):
+        self.write_frame(
+            (40 + index, 100, (255, 0, 0))
+            for index in range(us001.MIN_DEBUG_COLORED_PIXELS)
+        )
+        self.write_log()
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
+        self.assertEqual(result.get("red_pixels"), us001.MIN_DEBUG_COLORED_PIXELS)
 
 
 # ---------------------------------------------------------------------------

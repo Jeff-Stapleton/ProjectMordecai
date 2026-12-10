@@ -12,6 +12,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
@@ -21,6 +22,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/VerticalBox.h"
 #include "Components/WidgetComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -2252,6 +2254,314 @@ bool FMordecai_UI_PickupLabel_SocketCompactAndGalleryMarkers::RunTest(const FStr
 		}
 		TestEqual("PickupLabel gallery uses zero M_UI_PatternFill hatch MIDs", HatchMids, 0);
 		TestTrue("PickupLabel gallery renders procedural cone/sphere marker heads (>= 2)", ConeOrSphereMarkers >= 2);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 30. Mordecai.UI.EnemyTag.CriticalBracketsPlacementAndRiposteLayout (Round 6 #1)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_CriticalBracketsPlacementAndRiposteLayout,
+	"Mordecai.UI.EnemyTag.CriticalBracketsPlacementAndRiposteLayout",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_CriticalBracketsPlacementAndRiposteLayout::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+
+	UWidget* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("CriticalBrackets")) : nullptr;
+	UWidget* GaugeOuterOverlay = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("GaugeOuterOverlay")) : nullptr;
+	UWidget* RiposteTag = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("RiposteTag")) : nullptr;
+	UWidget* StateChip = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("StateChip")) : nullptr;
+
+	if (TestNotNull("CriticalBrackets exists", CriticalBrackets)
+		&& TestNotNull("GaugeOuterOverlay exists", GaugeOuterOverlay)
+		&& TestNotNull("RiposteTag exists", RiposteTag)
+		&& TestNotNull("StateChip exists", StateChip))
+	{
+		// 1. CriticalBrackets MUST NOT live inside GaugeOuterOverlay (frames enemy bounds + 12 px, not the gauge)
+		bool bBracketsInsideGauge = false;
+		for (UWidget* P = CriticalBrackets->GetParent(); P != nullptr; P = P->GetParent())
+		{
+			if (P == GaugeOuterOverlay)
+			{
+				bBracketsInsideGauge = true;
+				break;
+			}
+		}
+		TestFalse("CriticalBrackets is NOT inside GaugeOuterOverlay", bBracketsInsideGauge);
+
+		// 2. RiposteTag MUST NOT stack inside the same VBox as StateChip
+		TestNotEqual("RiposteTag does not share StateChip's parent VBox",
+			static_cast<UWidget*>(RiposteTag->GetParent()),
+			static_cast<UWidget*>(StateChip->GetParent()));
+
+		// 3. Both CriticalBrackets and RiposteTag sit in a UCanvasPanel overlay positioned relative to enemy bounds
+		UCanvasPanelSlot* BracketsSlot = Cast<UCanvasPanelSlot>(CriticalBrackets->Slot);
+		UCanvasPanelSlot* RiposteSlot = Cast<UCanvasPanelSlot>(RiposteTag->Slot);
+		if (TestNotNull("CriticalBrackets uses UCanvasPanelSlot", BracketsSlot)
+			&& TestNotNull("RiposteTag uses UCanvasPanelSlot", RiposteSlot))
+		{
+			const FVector2D BPos = BracketsSlot->GetPosition();
+			const FVector2D BSize = BracketsSlot->GetSize();
+			const FVector2D RPos = RiposteSlot->GetPosition();
+			const FVector2D RAlign = RiposteSlot->GetAlignment();
+			const float BracketsRight = BPos.X + BSize.X;
+			const float BracketsCenterY = BPos.Y + BSize.Y * 0.5f;
+
+			TestTrue("CriticalBrackets sits below the tag anchor over the enemy body (BPos.Y + BSize.Y > 40)",
+				BPos.Y + BSize.Y > 40.f && BSize.X >= 48.f && BSize.Y >= 48.f);
+			TestTrue("RiposteTag sits to the right of CriticalBrackets",
+				RPos.X >= BracketsRight);
+			TestTrue("RiposteTag is vertically centred on CriticalBrackets (alignment Y == 0.5 and pos Y == center)",
+				FMath::IsNearlyEqual(RAlign.Y, 0.5f, 0.01f)
+				&& FMath::IsNearlyEqual(RPos.Y, BracketsCenterY, 2.0f));
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 31. Mordecai.UI.EnemyTag.CriticalWindowParriedBrokenDownAndUnbind (Round 6 #2)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_CriticalWindowParriedBrokenDownAndUnbind,
+	"Mordecai.UI.EnemyTag.CriticalWindowParriedBrokenDownAndUnbind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_CriticalWindowParriedBrokenDownAndUnbind::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	AMordecaiEnemyCharacter* Enemy = Env.SpawnEnemy(FVector(500.f, 0.f, 0.f), { MakeStubProfile() });
+	UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	UIndicatorDescriptor* Descriptor = NewObject<UIndicatorDescriptor>(Env.PC);
+	if (TestNotNull("Enemy spawned", Enemy) && TestNotNull("ASC present", ASC)
+		&& TestNotNull("Tag created", Tag) && TestNotNull("Descriptor created", Descriptor))
+	{
+		Descriptor->SetDataObject(Enemy);
+		Tag->BindIndicator(Descriptor);
+
+		// Initially outside all critical states: both off
+		TestFalse("Initially brackets OFF", Tag->IsCriticalBracketsVisible());
+		TestFalse("Initially Riposte OFF", Tag->IsRiposteTagVisible());
+
+		// 1. State_Parried -> BOTH on; removed -> BOTH off
+		ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_Parried);
+		TestTrue("State_Parried turns brackets ON", Tag->IsCriticalBracketsVisible());
+		TestTrue("State_Parried turns Riposte ON", Tag->IsRiposteTagVisible());
+		ASC->RemoveLooseGameplayTag(MordecaiGameplayTags::State_Parried);
+		TestFalse("Ending State_Parried turns brackets OFF", Tag->IsCriticalBracketsVisible());
+		TestFalse("Ending State_Parried turns Riposte OFF", Tag->IsRiposteTagVisible());
+
+		// 2. State_PostureBroken -> BOTH on; removed -> BOTH off
+		ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_PostureBroken);
+		TestTrue("State_PostureBroken turns brackets ON", Tag->IsCriticalBracketsVisible());
+		TestTrue("State_PostureBroken turns Riposte ON", Tag->IsRiposteTagVisible());
+		ASC->RemoveLooseGameplayTag(MordecaiGameplayTags::State_PostureBroken);
+		TestFalse("Ending State_PostureBroken turns brackets OFF", Tag->IsCriticalBracketsVisible());
+		TestFalse("Ending State_PostureBroken turns Riposte OFF", Tag->IsRiposteTagVisible());
+
+		// 3. State_KnockedDown -> BOTH on; Far LOD hides both; Near LOD restores; removed -> BOTH off
+		ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_KnockedDown);
+		TestTrue("State_KnockedDown turns brackets ON", Tag->IsCriticalBracketsVisible());
+		TestTrue("State_KnockedDown turns Riposte ON", Tag->IsRiposteTagVisible());
+		Tag->SetFarLOD(true);
+		TestFalse("Far LOD hides brackets during KnockedDown", Tag->IsCriticalBracketsVisible());
+		TestFalse("Far LOD hides Riposte during KnockedDown", Tag->IsRiposteTagVisible());
+		Tag->SetFarLOD(false);
+		TestTrue("Near LOD restores brackets during KnockedDown", Tag->IsCriticalBracketsVisible());
+		TestTrue("Near LOD restores Riposte during KnockedDown", Tag->IsRiposteTagVisible());
+		ASC->RemoveLooseGameplayTag(MordecaiGameplayTags::State_KnockedDown);
+		TestFalse("Ending State_KnockedDown turns brackets OFF", Tag->IsCriticalBracketsVisible());
+		TestFalse("Ending State_KnockedDown turns Riposte OFF", Tag->IsRiposteTagVisible());
+
+		// 4. UnbindFromASC collapses both CriticalBrackets and RiposteTag
+		ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_PostureBroken);
+		TestTrue("PostureBroken active before unbind", Tag->IsCriticalBracketsVisible() && Tag->IsRiposteTagVisible());
+		Tag->UnbindIndicator(Descriptor);
+		TestFalse("UnbindFromASC collapses CriticalBrackets", Tag->IsCriticalBracketsVisible());
+		TestFalse("UnbindFromASC collapses RiposteTag", Tag->IsRiposteTagVisible());
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 32. Mordecai.UI.EnemyTag.GalleryCritColumnRealWidgetAndCaption (Round 6 #1)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_GalleryCritColumnRealWidgetAndCaption,
+	"Mordecai.UI.EnemyTag.GalleryCritColumnRealWidgetAndCaption",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_GalleryCritColumnRealWidgetAndCaption::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiTinTallyGalleryWidget* Sheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
+	if (TestNotNull("EnemyTag gallery sheet created", Sheet))
+	{
+		Sheet->SetFixtureSelectionForTest(TEXT("EnemyTag"), TEXT("diorama"));
+		Sheet->Initialize();
+	}
+	if (Sheet && Sheet->WidgetTree)
+	{
+		UMordecaiEnemyIndicatorWidget* CritTag = Sheet->WidgetTree->FindWidget<UMordecaiEnemyIndicatorWidget>(TEXT("ET_Crit"));
+		if (TestNotNull("ET_Crit real widget exists", CritTag))
+		{
+			TestTrue("ET_Crit renders real CriticalBrackets (bShowCritWindow=true)", CritTag->IsCriticalBracketsVisible());
+			TestTrue("ET_Crit renders real RiposteTag (bShowCritWindow=true)", CritTag->IsRiposteTagVisible());
+		}
+
+		// Hand-drawn stand-in widgets MUST be deleted
+		TestNull("Hand-drawn ET_Riposte_Pill stand-in deleted", Sheet->WidgetTree->FindWidget(TEXT("ET_Riposte_Pill")));
+		TestNull("Hand-drawn ET_Riposte_LMB stand-in deleted", Sheet->WidgetTree->FindWidget(TEXT("ET_Riposte_LMB")));
+
+		// Caption must say "Posture Broken · 1.5 s" (not stale "1 s")
+		TArray<UWidget*> AllWidgets;
+		Sheet->WidgetTree->GetAllWidgets(AllWidgets);
+		bool bFound15s = false;
+		bool bFoundStale1s = false;
+		for (UWidget* W : AllWidgets)
+		{
+			if (const UTextBlock* TB = Cast<UTextBlock>(W))
+			{
+				const FString Text = TB->GetText().ToString();
+				if (Text.Contains(TEXT("Posture Broken")) && Text.Contains(TEXT("1.5 s")))
+				{
+					bFound15s = true;
+				}
+				if (Text.Contains(TEXT("Posture Broken")) && Text.Contains(TEXT("1 s")) && !Text.Contains(TEXT("1.5 s")))
+				{
+					bFoundStale1s = true;
+				}
+			}
+		}
+		TestTrue("EnemyTag gallery caption reads 'Posture Broken · 1.5 s'", bFound15s);
+		TestFalse("EnemyTag gallery has no stale 'Posture Broken · 1 s' caption", bFoundStale1s);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 33. Mordecai.UI.EnemyTag.BridgeEmitsCriticalGeometry (Round 6 #1)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry,
+	"Mordecai.UI.EnemyTag.BridgeEmitsCriticalGeometry",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+
+	FMordecaiAgentBridgeViewportTransform Transform;
+	Transform.ViewportSize = FVector2D(1280.f, 720.f);
+	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridgeState::MakeWidgetEntry(Tag, Transform);
+
+	TestTrue("Bridge entry emits critical_brackets_rect field", Entry->HasField(TEXT("critical_brackets_rect")));
+	TestTrue("Bridge entry emits riposte_rect field", Entry->HasField(TEXT("riposte_rect")));
+	TestTrue("Bridge entry emits enemy_projected_bounds field", Entry->HasField(TEXT("enemy_projected_bounds")));
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 34. Mordecai.UI.Gallery.AddPatternSetsBrushImageSize (Round 6 #6)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_Gallery_AddPatternSetsBrushImageSize,
+	"Mordecai.UI.Gallery.AddPatternSetsBrushImageSize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_Gallery_AddPatternSetsBrushImageSize::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiTinTallyGalleryWidget* Sheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
+	if (TestNotNull("HUDLayout gallery sheet created", Sheet))
+	{
+		Sheet->SetFixtureSelectionForTest(TEXT("HUDLayout"), TEXT("diorama"));
+		Sheet->Initialize();
+	}
+	if (Sheet && Sheet->WidgetTree)
+	{
+		TArray<UWidget*> AllWidgets;
+		Sheet->WidgetTree->GetAllWidgets(AllWidgets);
+		int32 CheckedPatterns = 0;
+		for (UWidget* W : AllWidgets)
+		{
+			if (const UImage* Img = Cast<UImage>(W))
+			{
+				if (Cast<UMaterialInstanceDynamic>(Img->GetBrush().GetResourceObject()))
+				{
+					if (const UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Img->Slot))
+					{
+						++CheckedPatterns;
+						const FVector2D SlotSize = Slot->GetSize();
+						const FVector2D BrushSize = Img->GetBrush().ImageSize;
+						TestTrue("AddPattern Brush.ImageSize matches canvas slot dimensions",
+							FMath::IsNearlyEqual(BrushSize.X, SlotSize.X, 1.0f)
+							&& FMath::IsNearlyEqual(BrushSize.Y, SlotSize.Y, 1.0f));
+					}
+				}
+			}
+		}
+		TestTrue("Found at least one AddPattern image in HUDLayout sheet", CheckedPatterns >= 1);
 	}
 
 	Env.TeardownWithController();

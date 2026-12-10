@@ -355,6 +355,23 @@ class TestUs110Playtests(unittest.TestCase):
                             "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]
                             and not self.cfg.get("omit_crit_window_visuals", False)
                         )
+                        if self.crit_hit_done and not self.cfg.get("keep_brackets_after_window_ends", False):
+                            if "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]:
+                                self.enemies[1]["tags"].remove("Mordecai.State.PostureBroken")
+                            att_broken = False
+                        elif self.crit_hit_done and self.cfg.get("keep_brackets_after_window_ends", False):
+                            if "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]:
+                                self.enemies[1]["tags"].remove("Mordecai.State.PostureBroken")
+                            att_broken = True
+                        enemy_bounds = [940, 260, 70, 120]
+                        if self.cfg.get("brackets_over_gauge_only", False):
+                            brackets_rect = [900, 200, 150, 34]
+                        else:
+                            brackets_rect = [928, 248, 94, 144]
+                        if self.cfg.get("riposte_stacked_under_chip", False):
+                            riposte_rect = [915, 244, 120, 40]
+                        else:
+                            riposte_rect = [1032, 300, 120, 40]
                         st["widgets"].append({
                             "class": "UMordecaiEnemyIndicatorWidget",
                             "name": "EnemyTag_Attacker",
@@ -362,6 +379,9 @@ class TestUs110Playtests(unittest.TestCase):
                             "visible": True,
                             "critical_brackets_visible": att_broken,
                             "riposte_visible": att_broken,
+                            "critical_brackets_rect": brackets_rect if att_broken else None,
+                            "riposte_rect": riposte_rect if att_broken else None,
+                            "enemy_projected_bounds": enemy_bounds,
                             "texts": ["Riposte"] if att_broken else [],
                             "rect": [900, 200, 150, 40],
                         })
@@ -470,6 +490,23 @@ class TestUs110Playtests(unittest.TestCase):
                 self.assertEqual(code, 1, by_name)
                 self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
                                  by_name.get("crit_pop_on_posture_break"))
+
+    def test_combat_script_fails_when_brackets_over_gauge_or_riposte_not_to_right(self):
+        code_b, by_b, _ = self._run_combat(brackets_over_gauge_only=True)
+        self.assertEqual(code_b, 1, by_b)
+        self.assertEqual(by_b["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_b.get("crit_pop_on_posture_break"))
+
+        code_r, by_r, _ = self._run_combat(riposte_stacked_under_chip=True)
+        self.assertEqual(code_r, 1, by_r)
+        self.assertEqual(by_r["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_r.get("crit_pop_on_posture_break"))
+
+    def test_combat_script_fails_when_brackets_stay_visible_after_window_ends(self):
+        code, by_name, _ = self._run_combat(keep_brackets_after_window_ends=True)
+        self.assertEqual(code, 1, by_name)
+        self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_name.get("crit_pop_on_posture_break"))
 
     def test_combat_script_plan_has_required_checks(self):
         names = [s.check for s in us110_combat.PLAN]

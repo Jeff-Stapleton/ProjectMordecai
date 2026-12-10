@@ -162,12 +162,14 @@ class TestDefaultMaps(unittest.TestCase):
                               + "+".join(pp.DEFAULT_MAPS), text)
                 self.assertEqual("-CookAll" in text, all_maps)
 
+    @unittest.skipUnless(os.name == "nt", "Windows junction/drive path semantics")
     def test_resolve_engine_dir_uses_realpath_and_env_override(self):
+        import ntpath
         self.assertTrue(hasattr(pp, "resolve_engine_dir"), "package_playtest must expose resolve_engine_dir()")
         with mock.patch.object(os.path, "realpath", side_effect=lambda p: p.replace("C:\\Junction", "D:\\Real")):
             self.assertEqual(
                 pp.resolve_engine_dir(project_root="C:\\Junction\\ProjectMordecai", env={}),
-                os.path.join("D:\\Real", "UnrealEngine"),
+                ntpath.join("D:\\Real", "UnrealEngine"),
             )
             self.assertEqual(
                 pp.resolve_engine_dir(project_root="C:\\Junction\\ProjectMordecai", env={"MORDECAI_ENGINE_DIR": "C:\\Junction\\CustomUE"}),
