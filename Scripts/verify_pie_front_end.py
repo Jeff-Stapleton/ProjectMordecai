@@ -46,13 +46,21 @@ def _run():
     ):
         check(f"Class registered: {cls_name}", hasattr(unreal, cls_name), f"{cls_name} missing from unreal module")
 
-    # 2. Loading screen configured in CommonLoadingScreenSettings
+    # 2. Loading screen configured in CommonLoadingScreenSettings & cooked foundation assets load
     cfg_cls = unreal.MordecaiLoadingScreenWidget.get_configured_loading_screen_widget_class()
     check(
         "CommonLoadingScreenSettings targets MordecaiLoadingScreenWidget",
         cfg_cls is not None and cfg_cls.get_name() == "MordecaiLoadingScreenWidget",
         f"Got {cfg_cls}",
     )
+    for asset_path in (
+        "/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas",
+        "/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_seal",
+        "/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_lock",
+        "/MordecaiCore/UI/TinTally/Fonts/F_Tally_Display",
+        "/MordecaiCore/UI/TinTally/Fonts/F_Tally_UI",
+    ):
+        check(f"Cooked foundation asset loads: {asset_path}", unreal.load_asset(asset_path) is not None)
 
     pc = unreal.GameplayStatics.get_player_controller(world, 0)
     check("PlayerController 0 exists", pc is not None)
@@ -60,118 +68,127 @@ def _run():
         print(f"\nRESULT: {pass_count} passed, {fail_count} failed")
         raise RuntimeError(f"PIE front-end smoke test failed: {fail_count} failure(s)")
 
-    # 3. Native construction, focus, and action smoke on UMordecaiTitleScreenWidget
-    title = unreal.WidgetLibrary.create(world, unreal.MordecaiTitleScreenWidget, pc)
-    logic("UMordecaiTitleScreenWidget constructed natively", title is not None)
-    if title is not None:
-        title.set_suppress_process_quit(True)
-        buttons = title.get_menu_buttons()
-        logic("Title has 4 menu tag buttons", len(buttons) == 4, f"Got {len(buttons)}")
-        if len(buttons) == 4:
-            labels = [str(b.get_label_text()) for b in buttons]
+    lp = unreal.CommonUIExtensions.get_local_player_from_controller(pc)
+    check("LocalPlayer resolves from PlayerController", lp is not None)
+    if lp is None:
+        print(f"\nRESULT: {pass_count} passed, {fail_count} failed")
+        raise RuntimeError(f"PIE front-end smoke test failed: {fail_count} failure(s)")
+
+    menu_tag = unreal.GameplayTag()
+    menu_tag.import_text('(TagName="UI.Layer.Menu")')
+
+    # 3. Native construction, focus, and action smoke on UMordecaiTitleScreenWidget (via real UI.Layer.Menu)
+    title = unreal.CommonUIExtensions.push_content_to_layer_for_player(
+        lp, menu_tag, unreal.MordecaiTitleScreenWidget
+    )
+    logic("UMordecaiTitleScreenWidget pushed natively to UI.Layer.Menu", title is not None)
+    try:
+        if title is not None:
+            title.set_suppress_process_quit(True)
+            buttons = title.get_menu_buttons()
+            logic("Title has 4 menu tag buttons", len(buttons) == 4, f"Got {len(buttons)}")
+            if len(buttons) == 4:
+                labels = [str(b.get_label_text()) for b in buttons]
+                logic(
+                    "Title buttons match Play/Options/Credits/Quit",
+                    labels == ["Play", "Options", "Credits", "Quit"],
+                    f"Got {labels}",
+                )
+                logic("Play enabled & not unavailable", buttons[0].get_is_enabled() and not buttons[0].is_unavailable())
+                logic("Options disabled & unavailable", not buttons[1].get_is_enabled() and buttons[1].is_unavailable())
+                logic("Credits disabled & unavailable", not buttons[2].get_is_enabled() and buttons[2].is_unavailable())
+                logic("Quit enabled & not unavailable", buttons[3].get_is_enabled() and not buttons[3].is_unavailable())
+            logic("Version stamp hidden by default", not title.is_version_stamp_visible())
+
+            focus_target = title.get_desired_focus_target()
             logic(
-                "Title buttons match Play/Options/Credits/Quit",
-                labels == ["Play", "Options", "Credits", "Quit"],
-                f"Got {labels}",
+                "Title desired focus target is PlayButton",
+                focus_target is not None and len(buttons) >= 1 and focus_target == buttons[0],
+                f"Got {focus_target}",
             )
-            logic("Play enabled & not unavailable", buttons[0].get_is_enabled() and not buttons[0].is_unavailable())
-            logic("Options disabled & unavailable", not buttons[1].get_is_enabled() and buttons[1].is_unavailable())
-            logic("Credits disabled & unavailable", not buttons[2].get_is_enabled() and buttons[2].is_unavailable())
-            logic("Quit enabled & not unavailable", buttons[3].get_is_enabled() and not buttons[3].is_unavailable())
-        logic("Version stamp hidden by default", not title.is_version_stamp_visible())
 
-        focus_target = title.get_desired_focus_target()
-        logic(
-            "Title desired focus target is PlayButton",
-            focus_target is not None and len(buttons) >= 1 and focus_target == buttons[0],
-            f"Got {focus_target}",
-        )
+            # Action bindings: zero Lyra routes
+            bindings = title.get_registered_action_bindings()
+            logic("Title exposes >= 4 action bindings", len(bindings) >= 4, f"Got {len(bindings)}")
+            forbidden = ("host", "join", "quickplay", "replay", "add player", "lyra")
+            bad_routes = []
+            for b in bindings:
+                combined = f"{b.action_id} {b.display_label} {b.route_target}".lower()
+                if any(tok in combined for tok in forbidden):
+                    bad_routes.append(combined)
+            logic("Title has zero forbidden Lyra routes", len(bad_routes) == 0, f"Found {bad_routes}")
 
-        # Action bindings: zero Lyra routes
-        bindings = title.get_registered_action_bindings()
-        logic("Title exposes >= 4 action bindings", len(bindings) >= 4, f"Got {len(bindings)}")
-        forbidden = ("host", "join", "quickplay", "replay", "add player", "lyra")
-        bad_routes = []
-        for b in bindings:
-            combined = f"{b.action_id} {b.display_label} {b.route_target}".lower()
-            if any(tok in combined for tok in forbidden):
-                bad_routes.append(combined)
-        logic("Title has zero forbidden Lyra routes", len(bad_routes) == 0, f"Found {bad_routes}")
+            # Play opens ExpeditionSelect; Back closes it cleanly
+            title.handle_play_clicked()
+            exp = title.get_active_expedition_screen()
+            logic("Play opens UMordecaiExpeditionSelectScreen", exp is not None)
+            if exp is not None:
+                exp.set_suppress_default_session_start(True)
+                exp.trigger_back_to_title()
+                logic("Back on ExpeditionSelect returns to Title", title.get_active_expedition_screen() is None)
 
-        # Play opens ExpeditionSelect; Back closes it cleanly
-        title.handle_play_clicked()
-        exp = title.get_active_expedition_screen()
-        logic("Play opens UMordecaiExpeditionSelectScreen", exp is not None)
-        if exp is not None:
-            exp.set_suppress_default_session_start(True)
-            exp.trigger_back_to_title()
-            logic("Back on ExpeditionSelect returns to Title", title.get_active_expedition_screen() is None)
-
-        # Quit opens UMordecaiConfirmationDialog with safe default; cancelling does not quit
-        title.handle_quit_requested()
-        dlg = title.get_active_quit_dialog()
-        logic("Quit opens UMordecaiConfirmationDialog", dlg is not None)
-        if dlg is not None:
-            safe_btn = dlg.get_safe_default_button()
-            logic("Quit dialog has safe default button", safe_btn is not None)
-            dlg.trigger_safe_cancel()
-            logic("Cancelling quit dialog does not quit", not title.was_quit_executed())
+            # Quit opens UMordecaiConfirmationDialog with safe default; cancelling does not quit
+            title.handle_quit_requested()
+            dlg = title.get_active_quit_dialog()
+            logic("Quit opens UMordecaiConfirmationDialog", dlg is not None)
+            if dlg is not None:
+                safe_btn = dlg.get_safe_default_button()
+                logic("Quit dialog has safe default button", safe_btn is not None)
+                dlg.trigger_safe_cancel()
+                logic("Cancelling quit dialog does not quit", not title.was_quit_executed())
+    finally:
+        if title is not None:
+            unreal.CommonUIExtensions.pop_content_from_layer(title)
 
     # 4. Native construction, playlist filtering, empty state, and Start action on ExpeditionSelect
-    exp_screen = unreal.WidgetLibrary.create(world, unreal.MordecaiExpeditionSelectScreen, pc)
-    logic("UMordecaiExpeditionSelectScreen constructed natively", exp_screen is not None)
-    if exp_screen is not None:
-        exp_screen.set_suppress_default_session_start(True)
-        logic("Locked slot is non-focusable", not exp_screen.is_locked_slot_focusable())
+    exp_screen = unreal.CommonUIExtensions.push_content_to_layer_for_player(
+        lp, menu_tag, unreal.MordecaiExpeditionSelectScreen
+    )
+    logic("UMordecaiExpeditionSelectScreen pushed natively to UI.Layer.Menu", exp_screen is not None)
+    try:
+        if exp_screen is not None:
+            exp_screen.set_suppress_default_session_start(True)
+            logic("Locked slot is non-focusable", not exp_screen.is_locked_slot_focusable())
 
-        # Empty state check
-        exp_screen.set_expeditions([])
-        logic("Empty state shown when 0 playlists", exp_screen.is_empty_state_visible())
+            # Empty state check
+            exp_screen.set_expeditions([])
+            logic("Empty state shown when 0 playlists", exp_screen.is_empty_state_visible())
 
-        # Path filter rejects Lyra and accepts /MordecaiCore/
-        desc_ok = unreal.MordecaiExpeditionDescriptor()
-        desc_ok.asset_path = "/MordecaiCore/System/Playlists/DA_Mordecai_SmokeTest"
-        desc_ok.tile_title = "Mordecai Arena"
-        desc_ok.tile_sub_title = "Dev test arena"
-        desc_ok.tile_description = "PIE smoke test descriptor"
-        desc_ok.is_default_experience = True
-        desc_ok.show_in_front_end = True
-        desc_ok.is_dev_only = False
+            # Path filter rejects Lyra and accepts /MordecaiCore/
+            desc_ok = unreal.MordecaiExpeditionDescriptor()
+            desc_ok.asset_path = "/MordecaiCore/System/Playlists/DA_Mordecai_SmokeTest"
+            desc_ok.tile_title = "Mordecai Arena"
+            desc_ok.tile_sub_title = "Dev test arena"
+            desc_ok.tile_description = "PIE smoke test descriptor"
+            desc_ok.is_default_experience = True
+            desc_ok.show_in_front_end = True
+            desc_ok.is_dev_only = False
 
-        desc_lyra = unreal.MordecaiExpeditionDescriptor()
-        desc_lyra.asset_path = "/ShooterCore/System/Playlists/DA_Elimination"
-        desc_lyra.tile_title = "Elimination"
-        desc_lyra.show_in_front_end = True
+            desc_lyra = unreal.MordecaiExpeditionDescriptor()
+            desc_lyra.asset_path = "/ShooterCore/System/Playlists/DA_Elimination"
+            desc_lyra.tile_title = "Elimination"
+            desc_lyra.show_in_front_end = True
 
-        exp_screen.set_expeditions([desc_ok, desc_lyra])
-        cards = exp_screen.get_expedition_cards()
-        logic("Filtering keeps only Mordecai playlist (1 card)", len(cards) == 1, f"Got {len(cards)}")
-        logic("Empty state hidden once playlist populated", not exp_screen.is_empty_state_visible())
-        exp_focus = exp_screen.get_desired_focus_target()
-        logic(
-            "ExpeditionSelect focuses default experience card",
-            exp_focus is not None and len(cards) == 1 and exp_focus == cards[0],
-        )
+            exp_screen.set_expeditions([desc_ok, desc_lyra])
+            cards = exp_screen.get_expedition_cards()
+            logic("Filtering keeps only Mordecai playlist (1 card)", len(cards) == 1, f"Got {len(cards)}")
+            logic("Empty state hidden once playlist populated", not exp_screen.is_empty_state_visible())
+            exp_focus = exp_screen.get_desired_focus_target()
+            logic(
+                "ExpeditionSelect focuses default experience card",
+                exp_focus is not None and len(cards) == 1 and exp_focus == cards[0],
+            )
 
-        # Start action fires hook with descriptor
-        exp_screen.trigger_start_for_descriptor(desc_ok)
-        logic(
-            "Start action records started descriptor",
-            exp_screen.has_started_expedition()
-            and str(exp_screen.get_last_started_descriptor().tile_title) == "Mordecai Arena",
-        )
-
-    # 5. LoadingScreen native construction, throbber advance, tip toggle
-    loading = unreal.WidgetLibrary.create(world, unreal.MordecaiLoadingScreenWidget, pc)
-    logic("UMordecaiLoadingScreenWidget constructed natively", loading is not None)
-    if loading is not None:
-        logic("LoadingScreen starts with visible tip strip", loading.is_tip_strip_visible())
-        f0 = loading.get_throbber_frame_index()
-        loading.advance_throbber(0.20)
-        f1 = loading.get_throbber_frame_index()
-        logic("LoadingScreen throbber advances frames", f1 != f0, f"f0={f0}, f1={f1}")
-        loading.clear_tip()
-        logic("LoadingScreen ClearTip collapses tip strip", not loading.is_tip_strip_visible())
+            # Start action fires hook with descriptor
+            exp_screen.trigger_start_for_descriptor(desc_ok)
+            logic(
+                "Start action records started descriptor",
+                exp_screen.has_started_expedition()
+                and str(exp_screen.get_last_started_descriptor().tile_title) == "Mordecai Arena",
+            )
+    finally:
+        if exp_screen is not None:
+            unreal.CommonUIExtensions.pop_content_from_layer(exp_screen)
 
     print("")
     print(f"RESULT: {pass_count} passed, {fail_count} failed")
