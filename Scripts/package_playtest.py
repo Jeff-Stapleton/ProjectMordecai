@@ -90,7 +90,6 @@ import time
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-
 def resolve_engine_dir(project_root=PROJECT_ROOT, env=None):
     """Resolve UnrealEngine root via MORDECAI_ENGINE_DIR or realpath of sibling junction."""
     mapping = os.environ if env is None else env
@@ -100,6 +99,7 @@ def resolve_engine_dir(project_root=PROJECT_ROOT, env=None):
 
 
 ENGINE_DIR = resolve_engine_dir()
+BUILD_BAT = os.path.join(ENGINE_DIR, "Engine", "Build", "BatchFiles", "Build.bat")
 RUN_UAT = os.path.join(ENGINE_DIR, "Engine", "Build", "BatchFiles", "RunUAT.bat")
 UPROJECT = os.path.join(PROJECT_ROOT, "ProjectMordecai.uproject")
 
@@ -267,14 +267,33 @@ def git_state_changed(before, after):
 # ---------------------------------------------------------------------------
 # UAT
 # ---------------------------------------------------------------------------
-def build_uat_command(config, maps, clean):
+def build_target_command(target, config, no_engine_changes=False, module=None):
+    cmd = [
+        BUILD_BAT, target, "Win64", config,
+        f"-Project={UPROJECT}",
+        "-WaitMutex",
+        "-FromMsBuild",
+    ]
+    if module:
+        cmd.append(f"-Module={module}")
+    if no_engine_changes:
+        cmd.append("-NoEngineChanges")
+    return cmd
+
+
+def build_uat_command(config, maps, clean, no_build=False):
     cmd = [
         RUN_UAT, "BuildCookRun",
         f"-project={UPROJECT}",
         "-noP4",
         "-platform=Win64",
         f"-clientconfig={config}",
-        "-build",
+    ]
+    if no_build:
+        cmd.extend(["-nocompileuat", "-nobuild"])
+    else:
+        cmd.append("-build")
+    cmd.extend([
         "-cook",
         "-stage",
         "-pak",
@@ -282,7 +301,7 @@ def build_uat_command(config, maps, clean):
         f"-archivedirectory={ARCHIVE_DIR}",
         "-unattended",
         "-utf8output",
-    ]
+    ])
     if not clean:
         cmd.append("-iterate")
     # Always name the default maps so they are cooked even if the all-maps
@@ -313,7 +332,7 @@ def _pump_lines(stream, out_queue):
         out_queue.put(None)
 
 
-def run_uat(cmd, log_path):
+def run_uat(cmd, log_path, append=False):
     """Stream UAT output to the console and log_path.
 
     Returns (exit_code, tail_lines, first_error_lines, error_line_count).
@@ -327,8 +346,10 @@ def run_uat(cmd, log_path):
     proc = None
     interrupted = False
 
-    with open(log_path, "w", encoding="utf-8", newline="\n") as log_file:
-        log_file.write(f"# CLI: {subprocess.list2cmdline([sys.executable] + sys.argv)}\n")
+    mode = "a" if append else "w"
+    with open(log_path, mode, encoding="utf-8", newline="\n") as log_file:
+        if not append:
+            log_file.write(f"# CLI: {subprocess.list2cmdline([sys.executable] + sys.argv)}\n")
         log_file.write(f"# {subprocess.list2cmdline(cmd)}\n")
         log_file.flush()
         try:
@@ -485,10 +506,20 @@ def main():
     parser.add_argument("--config", choices=CONFIGS, default="Development",
                         type=lambda s: {c.lower(): c for c in CONFIGS}.get(s.lower(), s),
                         help="Client config (default: Development)")
+    parser.add_argument("--no-engine-changes", action="store_true",
+                        help="Compile project targets with Build.bat -NoEngineChanges and run UAT "
+                             "with -nocompileuat -nobuild (avoids engine rebuilds when the source "
+                             "engine lives behind a junction or has prebuilt engine binaries)")
     args = parser.parse_args()
 
     maps = [ALL_MAPS_MARKER] if args.all_maps else list(DEFAULT_MAPS)
-    cmd = build_uat_command(args.config, maps, args.clean)
+    prebuild_cmds = []
+    if args.no_engine_changes:
+        prebuild_cmds = [
+            build_target_command("LyraEditor", "Development", no_engine_changes=True),
+            build_target_command("LyraGame", args.config, no_engine_changes=True),
+        ]
+    cmd = build_uat_command(args.config, maps, args.clean, no_build=args.no_engine_changes)
 
     if args.config == "Shipping":
         log("WARNING: Shipping strips dev features (console, most logging, cheats, the "
@@ -527,9 +558,14 @@ def main():
     if args.dry_run:
         if not os.path.isfile(RUN_UAT):
             log(f"WARNING: RunUAT.bat not found: {RUN_UAT}")
+        if args.no_engine_changes and not os.path.isfile(BUILD_BAT):
+            log(f"WARNING: Build.bat not found: {BUILD_BAT}")
         if not os.path.isfile(UPROJECT):
             log(f"WARNING: uproject not found: {UPROJECT}")
         log(f"A real run first deletes {BUILD_INFO} and {ARCHIVE_PLATFORM_DIR}.")
+        for pre_cmd in prebuild_cmds:
+            log("Dry run - prebuild command:")
+            print(subprocess.list2cmdline(pre_cmd))
         log("Dry run - UAT command:")
         print(subprocess.list2cmdline(cmd))
         sys.exit(0)
@@ -540,6 +576,9 @@ def main():
         sys.exit(2)
     if not os.path.isfile(RUN_UAT):
         log(f"ERROR: RunUAT.bat not found: {RUN_UAT}")
+        sys.exit(2)
+    if args.no_engine_changes and not os.path.isfile(BUILD_BAT):
+        log(f"ERROR: Build.bat not found: {BUILD_BAT}")
         sys.exit(2)
 
     os.makedirs(LOG_DIR, exist_ok=True)
@@ -562,15 +601,30 @@ def main():
         log("Is the packaged game still running (playtest_boot.py --keep-running)? Close it and retry.")
         sys.exit(2)
 
-    # --- Step 3: Run UAT ---
+    # --- Step 3: Run prebuild targets (when --no-engine-changes) + UAT ---
+    start = time.time()
+    log(f"Log: {log_path}")
+    append_log = False
+    for pre_cmd in prebuild_cmds:
+        log("Running Build.bat:")
+        print(subprocess.list2cmdline(pre_cmd))
+        print("")
+        try:
+            code, tail, error_lines, error_count = run_uat(pre_cmd, log_path, append=append_log)
+        except OSError as e:
+            log(f"ERROR: running Build.bat failed: {e}")
+            sys.exit(2)
+        append_log = True
+        if code != 0:
+            print_failure(code, tail, error_lines, error_count, log_path)
+            sys.exit(code)
+
     log("Running UAT BuildCookRun:")
     print(subprocess.list2cmdline(cmd))
-    log(f"Log: {log_path}")
     print("")
 
-    start = time.time()
     try:
-        code, tail, error_lines, error_count = run_uat(cmd, log_path)
+        code, tail, error_lines, error_count = run_uat(cmd, log_path, append=append_log)
     except OSError as e:
         log(f"ERROR: running UAT failed: {e}")
         sys.exit(2)
@@ -618,6 +672,7 @@ def main():
         "source_changed_during_build": changed_during_build,
         "built_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "config": args.config,
+        "no_engine_changes": bool(args.no_engine_changes),
         "maps": maps,
         "all_maps": bool(args.all_maps),
         "game_exe": game_exe,

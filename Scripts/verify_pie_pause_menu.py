@@ -199,6 +199,23 @@ def _run():
                     f"Got '{named_text(menu, 'TitleText')}'",
                 )
 
+                # US-242: every folder tab button carries its loaded Tin Tally leading glyph texture
+                tab_bar = named_widget(menu, "TabBar")
+                if tab_bar is not None:
+                    glyph_ok = tab_bar.get_children_count() == len(TAB_ORDER)
+                    glyph_missing = []
+                    for idx in range(tab_bar.get_children_count()):
+                        btn = tab_bar.get_child_at(idx)
+                        tex = btn.get_leading_glyph_texture() if hasattr(btn, "get_leading_glyph_texture") else None
+                        if tex is None:
+                            glyph_ok = False
+                            glyph_missing.append(idx)
+                    logic(
+                        "pause shell: all 5 tab buttons have loaded Tin Tally glyph textures",
+                        glyph_ok,
+                        f"count={tab_bar.get_children_count()} missing_indices={glyph_missing}",
+                    )
+
                 # Combat HUD remains visible/on screen underneath the translucent pause veil (US-108 AC-108.6 / D13)
                 hud_visible = False
                 hud_detail = "hud_accessor is None"
