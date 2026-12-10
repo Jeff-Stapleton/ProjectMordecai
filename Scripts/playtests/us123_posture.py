@@ -433,8 +433,9 @@ class Us123Run(kit.PlaytestRun):
             f"(expected {BASE_L1_YELLOW:g} +/- {TOL:g})"), {"damage": taken}
 
     def _break_by_parry(self):
-        # Ensure upper-Yellow stamina margin before two parries so parry drain
-        # cannot push the player into Red tier (0.75x = 18 instead of 24) before _staggered_hit.
+        # Ensure sufficient Yellow stamina (>= 60, or re-pinned at SECOND_ROUTE_STAMINA = 55
+        # via _prepare_second_route) before two parries so parry drain cannot push the player
+        # into Red tier (0.75x = 18 instead of 24) before _staggered_hit.
         pre_state = self._read()
         pre_player = _player(pre_state)
         pre_stamina = _stamina(pre_player)

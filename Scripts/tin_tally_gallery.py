@@ -697,8 +697,8 @@ def compare_images(reference_path, capture_path, output_dir, stem):
     }
 
 
-def compare_sweeps(baseline_summary, final_summary):
-    """Report every script/check PASS-to-FAIL transition."""
+def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None, commit=None):
+    """Report every script/check PASS-to-FAIL transition with provenance."""
     def rows(summary):
         return {
             row.get("script"): row.get("result")
@@ -717,6 +717,9 @@ def compare_sweeps(baseline_summary, final_summary):
     baseline_rows, final_rows = rows(baseline_summary), rows(final_summary)
     baseline_checks, final_checks = checks(baseline_summary), checks(final_summary)
     return {
+        "baseline": baseline if baseline is not None else baseline_summary.get("run_dir", baseline_summary.get("baseline", "")),
+        "current": current if current is not None else final_summary.get("run_dir", final_summary.get("current", "")),
+        "commit": commit if commit is not None else final_summary.get("commit", ""),
         "script_pass_to_fail": sorted(
             key
             for key, status in baseline_rows.items()

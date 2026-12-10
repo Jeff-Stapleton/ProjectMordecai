@@ -541,9 +541,18 @@ class Run(kit.PlaytestRun):
                     a = _attacker_of(state)
                     return float((a.get("health") or {}).get("current", 0.0)) if a else 0.0
 
-                st0 = b.state(("actors",), radius=ENEMY_RADIUS)
+                st0 = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
                 att0 = _attacker_of(st0)
                 att_name = (att0 or {}).get("name") or ATTACKER
+                pre_att_tags = [
+                    w for w in _enemy_indicator_widgets(st0.get("widgets"))
+                    if w.get("actor") == att_name
+                ]
+                pre_brackets_hidden = (
+                    all(not w.get("critical_brackets_visible") and not w.get("riposte_visible")
+                        for w in pre_att_tags)
+                    if pre_att_tags else True
+                )
 
                 def _wait_att_ai(attacking, timeout_s):
                     op = "==" if attacking else "!="
@@ -620,11 +629,35 @@ class Run(kit.PlaytestRun):
                 crit_pop = None
                 crit_texts = []
                 crit_delta = 0
+                window_brackets_visible = False
+                window_riposte_visible = False
+                window_riposte_text = False
                 if broken_state is not None and observed_post_input_transition:
-                    before_hp = _attacker_hp_of(broken_state)
-                    pre_pops = list((broken_state.get("player") or {}).get("damage_pops") or [])
+                    # Poll briefly so the indicator widget ticks at least once inside the break window.
+                    win_end = time.monotonic() + 0.45
+                    win_state = broken_state
+                    while True:
+                        att_tags = [
+                            w for w in _enemy_indicator_widgets(win_state.get("widgets"))
+                            if w.get("actor") == att_name
+                        ]
+                        window_brackets_visible = any(w.get("critical_brackets_visible") is True for w in att_tags)
+                        window_riposte_visible = any(w.get("riposte_visible") is True for w in att_tags)
+                        window_riposte_text = any(
+                            any("riposte" in str(t).lower() for t in (w.get("texts") or ()))
+                            for w in att_tags
+                        )
+                        if window_brackets_visible and window_riposte_visible and window_riposte_text:
+                            break
+                        if time.monotonic() >= win_end:
+                            break
+                        b.wait(0.03)
+                        win_state = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
+
+                    before_hp = _attacker_hp_of(win_state)
+                    pre_pops = list((win_state.get("player") or {}).get("damage_pops") or [])
                     pre_t = max((float(p.get("spawn_world_time", 0.0)) for p in pre_pops), default=-1.0)
-                    pre_pop_snap = _pop_widget_snapshot(broken_state.get("widgets"))
+                    pre_pop_snap = _pop_widget_snapshot(win_state.get("widgets"))
                     b.axis({RT: 1.0}, hold_s=0.1)
                     _, after_hp, new_pops, seen_texts = _poll_hit_with_pop(
                         b, before_hp, pre_t, _attacker_hp_of,
@@ -639,21 +672,31 @@ class Run(kit.PlaytestRun):
                     self.shot("crit_pop_on_posture_break")
 
                 problems = []
+                if not pre_brackets_hidden:
+                    problems.append("critical brackets or Riposte pill were visible before posture break")
                 if broken_state is None or not observed_post_input_transition:
                     problems.append("no post-LT+RT Parried/PostureBroken transition observed on TestAttacker")
-                elif crit_delta <= 0:
-                    problems.append(f"crit hit did not reduce TestAttacker HP (delta={crit_delta})")
-                elif crit_pop is None:
-                    problems.append(f"no is_critical==true pop observed on posture-broken TestAttacker (delta={crit_delta}, texts={crit_texts})")
                 else:
-                    want_delta = f"{crit_delta}!"
-                    if want_delta not in crit_texts:
-                        problems.append(f"new pop texts {crit_texts} missing exact crit HP delta {want_delta!r}")
+                    if not window_brackets_visible:
+                        problems.append("EnemyTag critical_brackets_visible was not true during posture-break window")
+                    if not window_riposte_visible:
+                        problems.append("EnemyTag riposte_visible was not true during posture-break window")
+                    if not window_riposte_text:
+                        problems.append("EnemyTag texts missing 'Riposte' during posture-break window")
+                    if crit_delta <= 0:
+                        problems.append(f"crit hit did not reduce TestAttacker HP (delta={crit_delta})")
+                    elif crit_pop is None:
+                        problems.append(f"no is_critical==true pop observed on posture-broken TestAttacker (delta={crit_delta}, texts={crit_texts})")
+                    else:
+                        want_delta = f"{crit_delta}!"
+                        if want_delta not in crit_texts:
+                            problems.append(f"new pop texts {crit_texts} missing exact crit HP delta {want_delta!r}")
                 ok_crit = not problems
                 self.check(
                     "crit_pop_on_posture_break",
                     "PASS" if ok_crit else "FAIL",
-                    f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, pop={crit_pop}, new_pop_texts={crit_texts}"
+                    f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, brackets={window_brackets_visible}, "
+                    f"riposte={window_riposte_visible}, pop={crit_pop}, new_pop_texts={crit_texts}"
                     if ok_crit else "; ".join(problems))
             except Exception as exc:
                 self.check("crit_pop_on_posture_break", "FAIL", str(exc))

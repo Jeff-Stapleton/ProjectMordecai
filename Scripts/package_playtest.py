@@ -90,7 +90,16 @@ import time
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-ENGINE_DIR = os.path.join(os.path.dirname(PROJECT_ROOT), "UnrealEngine")
+
+def resolve_engine_dir(project_root=PROJECT_ROOT, env=None):
+    """Resolve UnrealEngine root via MORDECAI_ENGINE_DIR or realpath of sibling junction."""
+    mapping = os.environ if env is None else env
+    override = (mapping.get("MORDECAI_ENGINE_DIR") or "").strip()
+    candidate = override if override else os.path.join(os.path.dirname(project_root), "UnrealEngine")
+    return os.path.realpath(candidate)
+
+
+ENGINE_DIR = resolve_engine_dir()
 RUN_UAT = os.path.join(ENGINE_DIR, "Engine", "Build", "BatchFiles", "RunUAT.bat")
 UPROJECT = os.path.join(PROJECT_ROOT, "ProjectMordecai.uproject")
 
@@ -319,6 +328,7 @@ def run_uat(cmd, log_path):
     interrupted = False
 
     with open(log_path, "w", encoding="utf-8", newline="\n") as log_file:
+        log_file.write(f"# CLI: {subprocess.list2cmdline([sys.executable] + sys.argv)}\n")
         log_file.write(f"# {subprocess.list2cmdline(cmd)}\n")
         log_file.flush()
         try:
