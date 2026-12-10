@@ -170,6 +170,10 @@ STEAM_SOCKET_RE = re.compile(
     r"\b(?:Log\w+\s*:\s*)?Warning\s*:.*\b(?:Steam|SocketSubsystemSteamIP)\b)",
     re.IGNORECASE,
 )
+# Matches UE's FErrorsAndWarningsCollector (UnrealEngine.cpp:2060, 12210), which attaches
+# immediately after "LogEngine: Initializing Engine..." and collects every Warning/Error line.
+ENGINE_INIT_RE = re.compile(r"\bLogEngine\s*:\s*Initializing Engine\.\.\.", re.IGNORECASE)
+OVERLAY_LOG_RE = re.compile(r"\bLog\w+\s*:\s*(?:Warning|Error)\s*:", re.IGNORECASE)
 
 KNOWN_ISSUES = ()
 
@@ -1359,10 +1363,17 @@ def analyze_player_hygiene(image_paths, log_path=None):
     if log_checked:
         try:
             with open(log_path, encoding="utf-8", errors="replace") as stream:
-                for number, line in enumerate(stream, 1):
-                    text = line.strip()
-                    if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
-                        violations.append(f"line {number}: {text}")
+                raw_lines = [(number, line.strip()) for number, line in enumerate(stream, 1)]
+            has_engine_init = any(ENGINE_INIT_RE.search(text) for _, text in raw_lines)
+            collector_active = not has_engine_init
+            for number, text in raw_lines:
+                if ENGINE_INIT_RE.search(text):
+                    collector_active = True
+                    continue
+                if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
+                    violations.append(f"line {number}: {text}")
+                elif collector_active and OVERLAY_LOG_RE.search(text):
+                    violations.append(f"line {number}: {text}")
         except OSError as exc:
             errors.append(f"could not read game.log: {exc}")
     passed = (

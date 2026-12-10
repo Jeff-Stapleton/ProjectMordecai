@@ -462,7 +462,7 @@ UInputMappingContext* UMordecaiHeroComponent::BuildAndBindRuntimeInput(UEnhanced
 	EIC->BindAction(SprintKeyboardReleaseAction, ETriggerEvent::Triggered, this,
 		&UMordecaiHeroComponent::HandleSprintKeyboardReleased);
 
-	UE_LOG(LogTemp, Warning, TEXT("MORDECAI: Programmatic IMC created and input bound successfully (including %d spell actions)."),
+	UE_LOG(LogTemp, Log, TEXT("MORDECAI: Programmatic IMC created and input bound successfully (including %d spell actions)."),
 		(Spell1Action ? 1 : 0) + (Spell2Action ? 1 : 0) + (Spell3Action ? 1 : 0) + (Spell4Action ? 1 : 0));
 
 	return RuntimeMappingContext;
