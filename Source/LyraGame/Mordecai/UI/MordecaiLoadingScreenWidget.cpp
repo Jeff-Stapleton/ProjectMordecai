@@ -1,14 +1,21 @@
-// Project Mordecai — Loading Screen Widget (issue #39)
+// Project Mordecai — Loading Screen Widget (issue #39 / US-112 Tin Tally restyle)
 
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
+
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "Components/Throbber.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
+#include "Engine/Texture2D.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
+#include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
+#include "Mordecai/UI/TinTally/MordecaiUITypography.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
 
@@ -20,11 +27,67 @@ DEFINE_LOG_CATEGORY_STATIC(LogMordecaiLoadingScreen, Log, All);
 
 namespace MordecaiLoadingScreen
 {
-	// TODO(DECISION): the loading screen's art (logo, key art, palette) has no direction yet: the game's name in the
-	// engine's default font on a near-black screen
-	static const FLinearColor BackgroundColor(0.010f, 0.010f, 0.012f, 1.f);
-	static const FLinearColor TitleColor(0.86f, 0.80f, 0.68f, 1.f);
-	static const FLinearColor StatusColor(0.55f, 0.55f, 0.55f, 1.f);
+	// Brand book Motion table — Throbber row:
+	// Frames: 1, 2, 3, 4 (160 ms each), 5 slash (400 ms), 0 blank (160 ms) => 1200 ms loop.
+	static constexpr float StrokeStepSeconds = 0.160f;
+	static constexpr float SlashHoldSeconds = 0.400f;
+	static constexpr float BlankStepSeconds = 0.160f;
+	static constexpr float LoopDurationSeconds = 4.f * StrokeStepSeconds + SlashHoldSeconds + BlankStepSeconds;
+
+	static int32 FrameForElapsed(float Elapsed)
+	{
+		const float Wrapped = FMath::Fmod(FMath::Max(0.f, Elapsed), LoopDurationSeconds);
+		if (Wrapped < StrokeStepSeconds)
+		{
+			return 1;
+		}
+		if (Wrapped < 2.f * StrokeStepSeconds)
+		{
+			return 2;
+		}
+		if (Wrapped < 3.f * StrokeStepSeconds)
+		{
+			return 3;
+		}
+		if (Wrapped < 4.f * StrokeStepSeconds)
+		{
+			return 4;
+		}
+		if (Wrapped < 4.f * StrokeStepSeconds + SlashHoldSeconds)
+		{
+			return 5;
+		}
+		return 0;
+	}
+
+	static FSlateBrush MakeLoadingRoundedBrush(
+		const FLinearColor& Fill,
+		float Radius,
+		const FLinearColor& Outline,
+		float OutlineWidth)
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Fill);
+		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		Brush.OutlineSettings.Color = FSlateColor(Outline);
+		Brush.OutlineSettings.Width = OutlineWidth;
+		Brush.OutlineSettings.bUseBrushTransparency = true;
+		return Brush;
+	}
+
+	static FSlateBrush MakeTallyAtlasSlice(UTexture2D* Atlas, int32 Frame, const FVector2D& Size)
+	{
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Atlas);
+		Brush.DrawAs = ESlateBrushDrawType::Image;
+		Brush.ImageSize = Size;
+		Brush.SetUVRegion(FBox2D(
+			FVector2D(static_cast<float>(Frame) / 6.f, 0.f),
+			FVector2D(static_cast<float>(Frame + 1) / 6.f, 1.f)));
+		return Brush;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -43,72 +106,39 @@ FText UMordecaiLoadingScreenWidget::GetStatusText()
 
 FText UMordecaiLoadingScreenWidget::GetTipLabelCopy()
 {
-	return FText::GetEmpty();
+	return LOCTEXT("TipLabel", "Tip");
 }
 
 TArray<FMordecaiLoadingTipRow> UMordecaiLoadingScreenWidget::GetDefaultLoadingTips()
 {
-	return {};
-}
+	TArray<FMordecaiLoadingTipRow> Tips;
 
-void UMordecaiLoadingScreenWidget::SetTip(const FText& InTipText, FKey InKBMKey, FKey InGamepadKey)
-{
-	(void)InTipText;
-	(void)InKBMKey;
-	(void)InGamepadKey;
-}
+	{
+		FMordecaiLoadingTipRow& Row = Tips.AddDefaulted_GetRef();
+		Row.KBMKey = EKeys::F;
+		Row.GamepadKey = EKeys::Gamepad_FaceButton_Left;
+		Row.TipText = LOCTEXT("Tip_Pickup", "Pick up items. You can carry everything you find.");
+	}
+	{
+		FMordecaiLoadingTipRow& Row = Tips.AddDefaulted_GetRef();
+		Row.KBMKey = EKeys::I;
+		Row.GamepadKey = EKeys::Gamepad_Special_Right;
+		Row.TipText = LOCTEXT("Tip_Inventory", "Open your Inventory. Press I again to close it.");
+	}
+	{
+		FMordecaiLoadingTipRow& Row = Tips.AddDefaulted_GetRef();
+		Row.TipText = LOCTEXT("Tip_HeavyAttack", "Hold the attack for 0.4 s for a heavy attack.");
+	}
+	{
+		FMordecaiLoadingTipRow& Row = Tips.AddDefaulted_GetRef();
+		Row.TipText = LOCTEXT("Tip_Stamina", "Low stamina weakens your actions. It never blocks them.");
+	}
 
-void UMordecaiLoadingScreenWidget::ClearTip()
-{
-}
-
-void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
-{
-}
-
-void UMordecaiLoadingScreenWidget::AdvanceThrobber(float DeltaSeconds)
-{
-	(void)DeltaSeconds;
-}
-
-bool UMordecaiLoadingScreenWidget::IsTipStripVisible() const
-{
-	return false;
-}
-
-void UMordecaiLoadingScreenWidget::ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
-{
-	CurrentTheme = Theme;
-	CurrentThemeColors = Colors;
-}
-
-void UMordecaiLoadingScreenWidget::NativeDestruct()
-{
-	Super::NativeDestruct();
-}
-
-void UMordecaiLoadingScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
-{
-	Super::NativeTick(MyGeometry, InDeltaTime);
-}
-
-void UMordecaiLoadingScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
-{
-	CurrentTheme = Theme;
-	CurrentThemeColors = Colors;
-}
-
-void UMordecaiLoadingScreenWidget::ConfigureThrobberAtlas()
-{
-}
-
-void UMordecaiLoadingScreenWidget::UpdateThrobberDisplay()
-{
+	return Tips;
 }
 
 TSubclassOf<UUserWidget> UMordecaiLoadingScreenWidget::GetConfiguredLoadingScreenWidgetClass()
 {
-	// UCommonLoadingScreenSettings is declared in its plugin's Private folder
 	const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/CommonLoadingScreen.CommonLoadingScreenSettings"));
 	const FStructProperty* WidgetProperty = SettingsClass ? FindFProperty<FStructProperty>(SettingsClass, TEXT("LoadingScreenWidget")) : nullptr;
 	if (!WidgetProperty || WidgetProperty->Struct != TBaseStructure<FSoftClassPath>::Get())
@@ -127,9 +157,7 @@ bool UMordecaiLoadingScreenWidget::Initialize()
 {
 	const bool bInitializedNow = Super::Initialize();
 
-	// Here and not in NativeOnInitialized, which needs a player context: the loading screen manager creates this from
-	// the game instance, with a context only if the first local player has a player controller. Without a tree the
-	// screen is blank.
+	// Build in Initialize() (not NativeOnInitialized) so boot loads with no player controller still have a tree.
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		BuildDefaultContent();
@@ -141,8 +169,142 @@ void UMordecaiLoadingScreenWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	MordecaiUIThemeBinding::Bind(
+		this,
+		BoundThemeSubsystem,
+		ThemeChangedHandle,
+		this,
+		&ThisClass::ApplyTheme);
+
 	// The manager built this widget's Slate tree to put it on screen. Scripts/playtest_boot.py checks for this line.
 	UE_LOG(LogMordecaiLoadingScreen, Log, TEXT("MordecaiLoadingScreen: shown (%s)"), *GetClass()->GetName());
+}
+
+void UMordecaiLoadingScreenWidget::NativeDestruct()
+{
+	MordecaiUIThemeBinding::Unbind(BoundThemeSubsystem, ThemeChangedHandle);
+	Super::NativeDestruct();
+}
+
+void UMordecaiLoadingScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	AdvanceThrobber(InDeltaTime);
+}
+
+void UMordecaiLoadingScreenWidget::SetTip(const FText& InTipText, FKey InKBMKey, FKey InGamepadKey)
+{
+	if (InTipText.IsEmpty())
+	{
+		ClearTip();
+		return;
+	}
+	if (TipText)
+	{
+		TipText->SetText(InTipText);
+	}
+	if (TipKey)
+	{
+		const bool bHasKey = InKBMKey.IsValid() || InGamepadKey.IsValid();
+		if (bHasKey)
+		{
+			TipKey->SetKeyBindings(InKBMKey, InGamepadKey);
+			TipKey->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+		else
+		{
+			TipKey->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	if (TipBorder)
+	{
+		TipBorder->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+}
+
+void UMordecaiLoadingScreenWidget::ClearTip()
+{
+	if (TipText)
+	{
+		TipText->SetText(FText::GetEmpty());
+	}
+	if (TipKey)
+	{
+		TipKey->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (TipBorder)
+	{
+		TipBorder->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
+{
+	TArray<FMordecaiLoadingTipRow> Pool;
+	if (LoadingTipsTable)
+	{
+		TArray<FMordecaiLoadingTipRow*> Rows;
+		LoadingTipsTable->GetAllRows<FMordecaiLoadingTipRow>(TEXT("MordecaiLoadingTips"), Rows);
+		for (const FMordecaiLoadingTipRow* Row : Rows)
+		{
+			if (Row && !Row->TipText.IsEmpty())
+			{
+				Pool.Add(*Row);
+			}
+		}
+	}
+	if (Pool.Num() == 0)
+	{
+		Pool = GetDefaultLoadingTips();
+	}
+	if (Pool.Num() == 0)
+	{
+		ClearTip();
+		return;
+	}
+
+	int32 ChosenIndex = 0;
+	if (Pool.Num() > 1)
+	{
+		ChosenIndex = FMath::RandRange(0, Pool.Num() - 1);
+		if (ChosenIndex == LastTipIndex)
+		{
+			ChosenIndex = (ChosenIndex + 1) % Pool.Num();
+		}
+	}
+	LastTipIndex = ChosenIndex;
+	const FMordecaiLoadingTipRow& Chosen = Pool[ChosenIndex];
+	SetTip(Chosen.TipText, Chosen.KBMKey, Chosen.GamepadKey);
+}
+
+void UMordecaiLoadingScreenWidget::AdvanceThrobber(float DeltaSeconds)
+{
+	if (DeltaSeconds < 0.f)
+	{
+		return;
+	}
+	ThrobberElapsedSeconds += DeltaSeconds;
+	const int32 NewFrame = MordecaiLoadingScreen::FrameForElapsed(ThrobberElapsedSeconds);
+	if (NewFrame != ThrobberFrameIndex)
+	{
+		ThrobberFrameIndex = NewFrame;
+		UpdateThrobberDisplay();
+	}
+}
+
+bool UMordecaiLoadingScreenWidget::IsTipStripVisible() const
+{
+	if (!TipBorder)
+	{
+		return false;
+	}
+	const ESlateVisibility Vis = TipBorder->GetVisibility();
+	return Vis != ESlateVisibility::Collapsed && Vis != ESlateVisibility::Hidden;
+}
+
+void UMordecaiLoadingScreenWidget::ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
+{
+	ApplyTheme(Theme, Colors);
 }
 
 void UMordecaiLoadingScreenWidget::BuildDefaultContent()
@@ -152,56 +314,209 @@ void UMordecaiLoadingScreenWidget::BuildDefaultContent()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
 	WidgetTree->RootWidget = Root;
 
-	// First child, so under everything, and opaque: the manager renders the world again while it holds the screen up
-	UBorder* BackgroundBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
-	BackgroundBorder->SetBrushColor(BackgroundColor);
-	if (UCanvasPanelSlot* BackgroundSlot = Root->AddChildToCanvas(BackgroundBorder))
+	// 1. First child: 100% opaque full-screen plate ground
+	Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
+	if (UCanvasPanelSlot* BackgroundSlot = Root->AddChildToCanvas(Background))
 	{
 		BackgroundSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		BackgroundSlot->SetOffsets(FMargin(0.f));
 	}
 
-	// Centered column: the game's name / "Loading..." / a throbber
-	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MessageColumn"));
-	if (UCanvasPanelSlot* ColumnSlot = Root->AddChildToCanvas(Column))
+	// 2. Centered wordmark: top at y 432 on 1920x1080 (anchor 0.5, 0.40)
+	TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TitleText"));
+	MordecaiUITypography::Apply(TitleText, TEXT("tally_display"));
+	TitleText->SetText(GetTitleText());
+	TitleText->SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
+	TitleText->SetJustification(ETextJustify::Center);
+	TitleText->SetShadowOffset(FVector2D(0.f, 5.f));
+	if (UCanvasPanelSlot* TitleSlot = Root->AddChildToCanvas(TitleText))
 	{
-		ColumnSlot->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
-		ColumnSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-		ColumnSlot->SetAutoSize(true);
+		TitleSlot->SetAnchors(FAnchors(0.5f, 0.40f, 0.5f, 0.40f));
+		TitleSlot->SetAlignment(FVector2D(0.5f, 0.f));
+		TitleSlot->SetPosition(FVector2D(0.f, 0.f));
+		TitleSlot->SetAutoSize(true);
 	}
 
-	auto AddLine = [this, Column](FName WidgetName, const FText& Text, int32 FontSize, FName Typeface,
-		int32 LetterSpacing, const FLinearColor& Color)
+	// 3. Status row: 44px under wordmark (y 432 + 84 + 44 = 560 -> anchor 0.5, 0.40, offset +128)
+	UHorizontalBox* StatusRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("StatusRow"));
+	if (UCanvasPanelSlot* StatusSlot = Root->AddChildToCanvas(StatusRow))
 	{
-		UTextBlock* Line = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), WidgetName);
-		Line->SetText(Text);
-		Line->SetJustification(ETextJustify::Center);
-		Line->SetColorAndOpacity(FSlateColor(Color));
-		// The engine's default font (Roboto, an engine startup package): nothing to cook
-		FSlateFontInfo FontInfo = Line->GetFont();
-		FontInfo.Size = FontSize;
-		FontInfo.TypefaceFontName = Typeface;
-		FontInfo.LetterSpacing = LetterSpacing;
-		Line->SetFont(FontInfo);
-		if (UVerticalBoxSlot* LineSlot = Column->AddChildToVerticalBox(Line))
-		{
-			LineSlot->SetHorizontalAlignment(HAlign_Center);
-			LineSlot->SetPadding(FMargin(0.f, 6.f));
-		}
-		return Line;
-	};
-	TitleText = AddLine(TEXT("TitleText"), GetTitleText(), 56, TEXT("Bold"), 150, TitleColor);
-	TitleText->SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
-	StatusText = AddLine(TEXT("StatusText"), GetStatusText(), 20, TEXT("Regular"), 0, StatusColor);
+		StatusSlot->SetAnchors(FAnchors(0.5f, 0.40f, 0.5f, 0.40f));
+		StatusSlot->SetAlignment(FVector2D(0.5f, 0.f));
+		StatusSlot->SetPosition(FVector2D(0.f, 128.f));
+		StatusSlot->SetAutoSize(true);
+	}
 
-	UThrobber* Throbber = WidgetTree->ConstructWidget<UThrobber>(UThrobber::StaticClass(), TEXT("LoadingThrobber"));
-	FSlateBrush ThrobberBrush = Throbber->GetImage();
-	ThrobberBrush.TintColor = FSlateColor(StatusColor);
-	Throbber->SetImage(ThrobberBrush);
-	if (UVerticalBoxSlot* ThrobberSlot = Column->AddChildToVerticalBox(Throbber))
+	// 4. Tin Tally throbber (single 32px tall bundle from cooked T_UI_TallyAtlas)
+	TallyThrobber = WidgetTree->ConstructWidget<UMordecaiTallyWidget>(
+		UMordecaiTallyWidget::StaticClass(), TEXT("TallyThrobber"));
+	TallyThrobber->SetUsage(EMordecaiTallyUsage::LoadingThrobber);
+	TallyThrobber->SetCountAndMax(1, 5);
+	ConfigureThrobberAtlas();
+	ThrobberElapsedSeconds = 0.f;
+	ThrobberFrameIndex = 1;
+	UpdateThrobberDisplay();
+
+	if (UHorizontalBoxSlot* ThrobberSlot = StatusRow->AddChildToHorizontalBox(TallyThrobber))
 	{
-		ThrobberSlot->SetHorizontalAlignment(HAlign_Center);
-		ThrobberSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+		ThrobberSlot->SetVerticalAlignment(VAlign_Center);
+		ThrobberSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+	}
+
+	StatusText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusText"));
+	MordecaiUITypography::Apply(StatusText, TEXT("ui_body"));
+	StatusText->SetText(GetStatusText());
+	StatusText->SetJustification(ETextJustify::Left);
+	if (UHorizontalBoxSlot* StatusTextSlot = StatusRow->AddChildToHorizontalBox(StatusText))
+	{
+		StatusTextSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	// 5. Bottom-center Tip strip: bottom edge at y 984 (96px from bottom of 1080)
+	TipBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TipBorder"));
+	TipBorder->SetPadding(FMargin(20.f, 12.f));
+	if (UCanvasPanelSlot* TipSlot = Root->AddChildToCanvas(TipBorder))
+	{
+		TipSlot->SetAnchors(FAnchors(0.5f, 1.f, 0.5f, 1.f));
+		TipSlot->SetAlignment(FVector2D(0.5f, 1.f));
+		TipSlot->SetPosition(FVector2D(0.f, -96.f));
+		TipSlot->SetAutoSize(true);
+	}
+
+	UHorizontalBox* TipRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TipRow"));
+	TipBorder->AddChild(TipRow);
+
+	TipLabelText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TipLabelText"));
+	MordecaiUITypography::Apply(TipLabelText, TEXT("ui_label"));
+	TipLabelText->SetText(GetTipLabelCopy());
+	if (UHorizontalBoxSlot* LSlot = TipRow->AddChildToHorizontalBox(TipLabelText))
+	{
+		LSlot->SetVerticalAlignment(VAlign_Center);
+		LSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+	}
+
+	TipDivider = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TipDivider"));
+	USizeBox* DivSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TipDividerSize"));
+	DivSize->SetWidthOverride(2.f);
+	DivSize->SetHeightOverride(22.f);
+	DivSize->AddChild(TipDivider);
+	if (UHorizontalBoxSlot* DSlot = TipRow->AddChildToHorizontalBox(DivSize))
+	{
+		DSlot->SetVerticalAlignment(VAlign_Center);
+		DSlot->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+	}
+
+	TipKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
+		UMordecaiKeycapWidget::StaticClass(), TEXT("TipKey"));
+	TipKey->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* KSlot = TipRow->AddChildToHorizontalBox(TipKey))
+	{
+		KSlot->SetVerticalAlignment(VAlign_Center);
+		KSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+	}
+
+	TipText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TipText"));
+	MordecaiUITypography::Apply(TipText, TEXT("ui_body"));
+	if (UHorizontalBoxSlot* TSlot = TipRow->AddChildToHorizontalBox(TipText))
+	{
+		TSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	// Apply default Diorama theme tokens immediately (before NativeConstruct / no-player boot)
+	CurrentTheme = EMordecaiUITheme::Diorama;
+	CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+	ApplyTheme(CurrentTheme, CurrentThemeColors);
+
+	// Select initial curated tip (plain voice, default first tip deterministic when headless)
+	const TArray<FMordecaiLoadingTipRow> DefaultTips = GetDefaultLoadingTips();
+	if (DefaultTips.Num() > 0)
+	{
+		LastTipIndex = 0;
+		SetTip(DefaultTips[0].TipText, DefaultTips[0].KBMKey, DefaultTips[0].GamepadKey);
+	}
+}
+
+void UMordecaiLoadingScreenWidget::ConfigureThrobberAtlas()
+{
+	if (!TallyThrobber)
+	{
+		return;
+	}
+	UTexture2D* Atlas = LoadObject<UTexture2D>(
+		nullptr,
+		TEXT("/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas.T_UI_TallyAtlas"));
+	if (!Atlas)
+	{
+		return;
+	}
+
+	const FVector2D BundleSize(32.f, 32.f);
+	TArray<FSlateBrush> LitFrames;
+	TArray<FSlateBrush> GhostFrames;
+	LitFrames.Reserve(6);
+	GhostFrames.Reserve(6);
+	for (int32 Frame = 0; Frame < 6; ++Frame)
+	{
+		LitFrames.Add(MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, Frame, BundleSize));
+		// Ghost keeps the 5-stroke bundle silhouette visible underneath in lip tint
+		GhostFrames.Add(MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, 5, BundleSize));
+	}
+	FSlateBrush CapDot;
+	CapDot.DrawAs = ESlateBrushDrawType::NoDrawType;
+	TallyThrobber->SetFrameBrushes(LitFrames, GhostFrames, CapDot);
+}
+
+void UMordecaiLoadingScreenWidget::UpdateThrobberDisplay()
+{
+	if (TallyThrobber)
+	{
+		TallyThrobber->SetCountAndMax(FMath::Clamp(ThrobberFrameIndex, 0, 5), 5);
+	}
+}
+
+void UMordecaiLoadingScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
+{
+	CurrentTheme = Theme;
+	CurrentThemeColors = Colors;
+
+	if (Background)
+	{
+		FLinearColor OpaquePlate = Colors.Plate;
+		OpaquePlate.A = 1.f;
+		Background->SetBrushColor(OpaquePlate);
+	}
+	if (TitleText)
+	{
+		TitleText->SetColorAndOpacity(FSlateColor(Colors.Text));
+		TitleText->SetShadowColorAndOpacity(Colors.Ink);
+	}
+	if (StatusText)
+	{
+		StatusText->SetColorAndOpacity(FSlateColor(Colors.TextMuted));
+	}
+	if (TipBorder)
+	{
+		TipBorder->SetBrush(MordecaiLoadingScreen::MakeLoadingRoundedBrush(
+			Colors.PlateRaised,
+			10.f,
+			Colors.Lip,
+			2.f));
+	}
+	if (TipLabelText)
+	{
+		TipLabelText->SetColorAndOpacity(FSlateColor(Colors.TextMuted));
+	}
+	if (TipDivider)
+	{
+		TipDivider->SetBrushColor(Colors.Lip);
+	}
+	if (TipText)
+	{
+		TipText->SetColorAndOpacity(FSlateColor(Colors.Text));
+	}
+	if (TipKey)
+	{
+		TipKey->ApplyExplicitTheme(Theme, Colors);
 	}
 }
 

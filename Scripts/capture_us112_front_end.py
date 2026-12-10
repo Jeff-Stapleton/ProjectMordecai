@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Capture and numerically verify US-112 Tin Tally front-end gallery fixtures in both themes.
+
+Captures TitleScreen, ExpeditionSelect, and LoadingScreen at 1920x1080 in both
+diorama and high-contrast themes from the packaged game, verifies:
+  - exact 1920x1080 dimensions
+  - non-blank pixel statistics (max channel stddev >= 8.0)
+  - zero debug green/yellow pixels and zero machine-name / Lyra text
+  - widget geometry normalized to 1920x1080 against documented card boxes
+  - per-theme visual distinction (diorama vs high-contrast)
+  - ordered text dumps proving exact required copy
+Optionally populates a marketing/us112/ folder with the 3 diorama 1080p stills and manifest.md.
+"""
+
+import argparse
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+from PIL import Image, ImageChops, ImageStat
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "Scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import capture_dpi  # noqa: E402
+import playtest_boot as pb  # noqa: E402
+import playtest_kit as kit  # noqa: E402
+import verify_marketing_media as vmm  # noqa: E402
+
+US112_COMPONENTS = ("TitleScreen", "ExpeditionSelect", "LoadingScreen")
+THEMES = ("diorama", "high-contrast")
+
+FORBIDDEN_SUBSTRINGS = (
+    "lyra",
+    "show replay",
+    "add player",
+    "player 1:",
+    "player 2:",
+    "ue5-cl-0",
+    "elimination",
+    "exploder",
+)
+
+
+def image_stats(path):
+    with Image.open(path) as img:
+        rgb = img.convert("RGB")
+        stat = ImageStat.Stat(rgb)
+        w, h = rgb.size
+        dbg = vmm.debug_color_stats(rgb)
+        return {
+            "path": os.path.abspath(path),
+            "width": w,
+            "height": h,
+            "mean_rgb": [round(v, 2) for v in stat.mean],
+            "stddev_rgb": [round(v, 2) for v in stat.stddev],
+            "max_stddev": round(max(stat.stddev), 2),
+            "non_blank": max(stat.stddev) >= 8.0 and w == 1920 and h == 1080,
+            "debug_colors": dbg,
+        }
+
+
+def image_diff(path_a, path_b):
+    with Image.open(path_a) as ia, Image.open(path_b) as ib:
+        a = ia.convert("RGB")
+        b = ib.convert("RGB")
+        if a.size != b.size:
+            b = b.resize(a.size)
+        diff = ImageChops.difference(a, b)
+        stat = ImageStat.Stat(diff)
+        mse = sum(v * v for v in stat.rms) / 3.0
+        psnr = math.inf if mse <= 0.0 else 20.0 * math.log10(255.0 / math.sqrt(mse))
+        gray = diff.convert("L")
+        hist = gray.histogram()
+        total = float(sum(hist)) or 1.0
+        changed = sum(hist[5:])
+        return {
+            "file_a": os.path.abspath(path_a),
+            "file_b": os.path.abspath(path_b),
+            "rms_rgb": [round(v, 3) for v in stat.rms],
+            "psnr_db": "inf" if math.isinf(psnr) else round(psnr, 3),
+            "changed_pixel_pct": round(100.0 * changed / total, 3),
+            "distinct": (changed / total) >= 0.01,
+        }
+
+
+def normalize_rect(rect, root_rect):
+    if not (isinstance(rect, list) and len(rect) == 4 and isinstance(root_rect, list) and len(root_rect) == 4):
+        return None
+    rx, ry, rw, rh = [float(v) for v in root_rect]
+    if rw <= 0.0 or rh <= 0.0:
+        return None
+    x, y, w, h = [float(v) for v in rect]
+    sx = 1920.0 / rw
+    sy = 1080.0 / rh
+    return [
+        round((x - rx) * sx, 1),
+        round((y - ry) * sy, 1),
+        round(w * sx, 1),
+        round(h * sy, 1),
+    ]
+
+
+def check_box(actual, expected, tol=18.0):
+    if actual is None:
+        return False, "missing rect"
+    deltas = []
+    for idx, exp_val in enumerate(expected):
+        if exp_val is None:
+            continue
+        diff = abs(actual[idx] - exp_val)
+        deltas.append((idx, actual[idx], exp_val, round(diff, 1)))
+        if diff > tol:
+            return False, f"actual={actual} expected={expected} (tol={tol})"
+    return True, f"actual={actual} expected={expected}"
+
+
+def capture_gallery_sheet(exe, out_dir, component, theme, commit_sha):
+    comp_dir = os.path.join(out_dir, "gallery", component)
+    os.makedirs(comp_dir, exist_ok=True)
+    out_png = os.path.join(comp_dir, f"{component}_{theme}.png")
+    out_json = os.path.splitext(out_png)[0] + ".json"
+    for p in (out_png, out_json):
+        if os.path.exists(p):
+            os.remove(p)
+
+    cmd = [
+        exe,
+        kit.MOVEMENT_TEST_MAP,
+        "-WINDOWED",
+        "-ResX=1920",
+        "-ResY=1080",
+        "-NOSCREENMESSAGES",
+        "-MordecaiMarketingCapture",
+        "-TinTallyGallery",
+        f"-TinTallyGalleryComponent={component}",
+        f"-TinTallyGalleryTheme={theme}",
+        "-TinTallyGalleryState=sheet",
+        f"-TinTallyGalleryCommit={commit_sha}",
+        f"-TinTallyGalleryOutput={out_png}",
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 75.0
+    try:
+        while time.monotonic() < deadline:
+            if os.path.isfile(out_png) and os.path.isfile(out_json) and os.path.getsize(out_png) > 1024:
+                time.sleep(0.5)
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.25)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5.0)
+
+    if not os.path.isfile(out_png):
+        return {"error": f"gallery output missing for {component}/{theme}", "path": out_png}
+    stats = image_stats(out_png)
+    if os.path.isfile(out_json):
+        with open(out_json, encoding="utf-8") as fh:
+            stats["metadata"] = json.load(fh)
+    return stats
+
+
+def verify_component_geometry_and_text(component, theme, stats, check):
+    meta = stats.get("metadata") if isinstance(stats.get("metadata"), dict) else {}
+    geom = meta.get("gallery_geometry") if isinstance(meta.get("gallery_geometry"), dict) else {}
+    root = geom.get("root_rect")
+    texts = geom.get("texts") if isinstance(geom.get("texts"), list) else []
+    hostname = socket.gethostname().lower()
+
+    # No forbidden Lyra or machine-name text
+    lower_joined = " | ".join(str(t) for t in texts).lower()
+    bad_hits = [tok for tok in FORBIDDEN_SUBSTRINGS if tok in lower_joined]
+    if hostname and len(hostname) >= 4 and hostname in lower_joined:
+        bad_hits.append(f"hostname:{hostname}")
+    check(
+        f"{component}/{theme}: no forbidden/debug/machine text",
+        len(bad_hits) == 0,
+        f"hits={bad_hits} texts={texts}",
+    )
+
+    normalized = {}
+    if component == "TitleScreen":
+        expected_texts = [
+            "Project Mordecai",
+            "Everything counts. Nothing lasts.",
+            "Play",
+            "Options",
+            "Credits",
+            "Quit",
+            "Move",
+            "Select",
+        ]
+        missing = [t for t in expected_texts if t not in texts]
+        check(f"TitleScreen/{theme}: required copy present", len(missing) == 0, f"missing={missing} texts={texts}")
+        check(
+            f"TitleScreen/{theme}: version stamp hidden",
+            geom.get("version_stamp_visible") is False,
+            f"version_stamp_visible={geom.get('version_stamp_visible')}",
+        )
+        # Documented 1920x1080 boxes from TitleScreen/README.md
+        boxes = {
+            "wordmark_plate_rect": (160, 120, 740, 310),
+            "rail_rect": (136, 536, 408, 20),
+            "play_button_rect": (160, 600, 360, 64),
+            "options_button_rect": (160, 692, 360, 64),
+            "credits_button_rect": (160, 784, 360, 64),
+            "quit_button_rect": (160, 876, 360, 64),
+        }
+        for key, exp in boxes.items():
+            norm = normalize_rect(geom.get(key), root)
+            normalized[key] = norm
+            ok, detail = check_box(norm, exp, tol=24.0)
+            check(f"TitleScreen/{theme}: {key} matches card box", ok, detail)
+
+    elif component == "ExpeditionSelect":
+        expected_texts = [
+            "Choose an Expedition",
+            "EXPEDITION",
+            "Mordecai Arena",
+            "Dev test arena",
+            "Start",
+            "SAVE",
+            "Continue",
+            "New Game",
+            "Coming Soon",
+            "Move",
+            "Back",
+        ]
+        missing = [t for t in expected_texts if t not in texts]
+        check(f"ExpeditionSelect/{theme}: required copy present", len(missing) == 0, f"missing={missing} texts={texts}")
+        check(
+            f"ExpeditionSelect/{theme}: empty state hidden when playlist present",
+            geom.get("empty_state_visible") is False,
+            f"empty_state_visible={geom.get('empty_state_visible')}",
+        )
+        boxes = {
+            "header_tag_rect": (160, 72, None, None),
+            "rail_rect": (136, 200, 1648, 20),
+            "locked_slot_rect": (800, 252, 360, 604),
+        }
+        for key, exp in boxes.items():
+            norm = normalize_rect(geom.get(key), root)
+            normalized[key] = norm
+            ok, detail = check_box(norm, exp, tol=24.0)
+            check(f"ExpeditionSelect/{theme}: {key} matches card box", ok, detail)
+        prim = geom.get("primary_card_rects") or []
+        prim0 = normalize_rect(prim[0], root) if prim else None
+        normalized["primary_card_0"] = prim0
+        ok, detail = check_box(prim0, (160, 252, 600, 604), tol=24.0)
+        check(f"ExpeditionSelect/{theme}: primary_card_0 matches card box", ok, detail)
+
+        devs = geom.get("dev_card_rects") or []
+        if len(devs) >= 2:
+            d0 = normalize_rect(devs[0], root)
+            d1 = normalize_rect(devs[1], root)
+            normalized["dev_card_0"] = d0
+            normalized["dev_card_1"] = d1
+            ok0, det0 = check_box(d0, (1200, 252, 560, 272), tol=24.0)
+            ok1, det1 = check_box(d1, (1200, 584, 560, 272), tol=24.0)
+            check(f"ExpeditionSelect/{theme}: dev_card_0 matches card box", ok0, det0)
+            check(f"ExpeditionSelect/{theme}: dev_card_1 matches card box", ok1, det1)
+
+    elif component == "LoadingScreen":
+        expected_texts = [
+            "Project Mordecai",
+            "Loading...",
+            "Tip",
+            "Pick up items. You can carry everything you find.",
+        ]
+        missing = [t for t in expected_texts if t not in texts]
+        check(f"LoadingScreen/{theme}: required copy present", len(missing) == 0, f"missing={missing} texts={texts}")
+        check(
+            f"LoadingScreen/{theme}: tip visible",
+            geom.get("tip_visible") is True,
+            f"tip_visible={geom.get('tip_visible')}",
+        )
+        check(
+            f"LoadingScreen/{theme}: throbber frame == 3",
+            geom.get("throbber_frame") == 3,
+            f"throbber_frame={geom.get('throbber_frame')}",
+        )
+        bg = normalize_rect(geom.get("background_rect"), root)
+        title = normalize_rect(geom.get("title_text_rect"), root)
+        tip = normalize_rect(geom.get("tip_border_rect"), root)
+        normalized["background_rect"] = bg
+        normalized["title_text_rect"] = title
+        normalized["tip_border_rect"] = tip
+        ok_bg, det_bg = check_box(bg, (0, 0, 1920, 1080), tol=4.0)
+        check(f"LoadingScreen/{theme}: full-screen opaque background", ok_bg, det_bg)
+        ok_title, det_title = check_box(title, (None, 432, None, None), tol=24.0)
+        check(f"LoadingScreen/{theme}: wordmark top near y=432", ok_title, det_title)
+        if tip:
+            tip_bottom = round(tip[1] + tip[3], 1)
+            normalized["tip_bottom_y"] = tip_bottom
+            check(
+                f"LoadingScreen/{theme}: tip bottom edge near y=984",
+                abs(tip_bottom - 984.0) <= 24.0,
+                f"tip_bottom={tip_bottom} expected=984.0",
+            )
+        else:
+            check(f"LoadingScreen/{theme}: tip bottom edge near y=984", False, "missing tip_border_rect")
+
+    return {"normalized_boxes_1080p": normalized, "texts": texts}
+
+
+def write_marketing_bundle(report, marketing_dir):
+    os.makedirs(marketing_dir, exist_ok=True)
+    stills = [
+        ("TitleScreen", "us112_title_screen_diorama_1080p.png",
+         "Title screen showing the riveted wordmark plate with 'PROJECT MORDECAI' and 'Everything counts. Nothing lasts.', "
+         "the teal rail and threaded enamel tags (Play focused with Enter keycap, Options and Credits locked, Quit below), "
+         "and the bottom-right Move/Select hint bar."),
+        ("ExpeditionSelect", "us112_expedition_select_diorama_1080p.png",
+         "Expedition Select screen showing the 'Choose an Expedition' hanging header tag, wide rail, focused 'Mordecai Arena' "
+         "card with Start hint, locked Continue/New Game slot with 'Coming Soon' tag, and Move/Start/Back hint bar."),
+        ("LoadingScreen", "us112_loading_screen_diorama_1080p.png",
+         "Opaque loading screen showing 'PROJECT MORDECAI' centered over the dark slate ground, the tally-mark throbber "
+         "beside 'Loading...', and the bottom 'Tip' strip with the F keycap and pickup tip."),
+    ]
+    copied = []
+    for comp, fname, look_for in stills:
+        src = (report["gallery"].get(comp, {}).get("diorama") or {}).get("path")
+        dst = os.path.join(marketing_dir, fname)
+        if src and os.path.isfile(src):
+            shutil.copy2(src, dst)
+            st = image_stats(dst)
+            copied.append({"component": comp, "file": fname, "path": os.path.abspath(dst), "look_for": look_for, "stats": st})
+
+    lines = [
+        "# US-112 Marketing Media Manifest",
+        "",
+        "## Stills (1920x1080, Diorama Theme)",
+        "",
+    ]
+    for item in copied:
+        st = item["stats"]
+        lines.append(f"### `{item['file']}`")
+        lines.append(f"- Dimensions: {st['width']}x{st['height']} (max_stddev={st['max_stddev']}, debug_colors_passed={st['debug_colors']['passed']})")
+        lines.append(f"- Look for: {item['look_for']}")
+        lines.append("")
+    lines += [
+        "## Video Clip",
+        "",
+        "NOT ON CAMERA: not player-reachable until wiring",
+        "",
+    ]
+    manifest_path = os.path.join(marketing_dir, "manifest.md")
+    with open(manifest_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    return {"manifest": os.path.abspath(manifest_path), "stills": copied, "video": "NOT ON CAMERA: not player-reachable until wiring"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Capture and verify US-112 front-end gallery fixtures.")
+    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--commit", default="unknown")
+    parser.add_argument("--marketing-dir", default=None)
+    args = parser.parse_args()
+
+    dpi_info = capture_dpi.make_dpi_aware()
+    print(f"[US-112 Capture] DPI awareness: {dpi_info}")
+    os.makedirs(args.out_dir, exist_ok=True)
+
+    exe = pb.DEFAULT_EXE
+    report = {
+        "commit": args.commit,
+        "dpi": dpi_info,
+        "gallery": {},
+        "gallery_diffs": {},
+        "geometry_and_text": {},
+        "assertions": [],
+        "passed": True,
+    }
+
+    def check(name, ok, detail):
+        report["assertions"].append({"name": name, "passed": bool(ok), "detail": detail})
+        if not ok:
+            report["passed"] = False
+
+    for comp in US112_COMPONENTS:
+        report["gallery"][comp] = {}
+        report["geometry_and_text"][comp] = {}
+        for theme in THEMES:
+            print(f"[US-112 Capture] Capturing {comp} ({theme})...")
+            st = capture_gallery_sheet(exe, args.out_dir, comp, theme, args.commit)
+            report["gallery"][comp][theme] = st
+            ok = "error" not in st and bool(st.get("non_blank"))
+            check(
+                f"gallery/{comp}/{theme}: 1920x1080 non-blank",
+                ok,
+                str(st.get("error") or f"{st.get('width')}x{st.get('height')} stddev={st.get('max_stddev')}"),
+            )
+            dbg = st.get("debug_colors") if isinstance(st.get("debug_colors"), dict) else {}
+            check(
+                f"gallery/{comp}/{theme}: no debug green/yellow pixels",
+                bool(dbg.get("passed")),
+                str(dbg),
+            )
+            if "error" not in st:
+                report["geometry_and_text"][comp][theme] = verify_component_geometry_and_text(comp, theme, st, check)
+
+        sa = report["gallery"][comp].get("diorama") or {}
+        sb = report["gallery"][comp].get("high-contrast") or {}
+        if "error" not in sa and "error" not in sb:
+            diff = image_diff(sa["path"], sb["path"])
+            report["gallery_diffs"][comp] = diff
+            check(
+                f"gallery_diff/{comp}: diorama vs high-contrast distinct",
+                diff["distinct"],
+                f"changed={diff['changed_pixel_pct']}% psnr={diff['psnr_db']}dB",
+            )
+
+    if args.marketing_dir:
+        report["marketing"] = write_marketing_bundle(report, args.marketing_dir)
+
+    out_json = os.path.join(args.out_dir, "us112_gallery_report.json")
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, indent=2)
+        fh.write("\n")
+
+    lines = [
+        "# US-112 Front-End Gallery Captures",
+        "",
+        f"- Passed: **{report['passed']}**",
+        f"- Commit: `{args.commit}`",
+        "",
+        "## Gallery Sheets",
+        "",
+    ]
+    for comp in US112_COMPONENTS:
+        for theme in THEMES:
+            st = report["gallery"][comp][theme]
+            lines.append(
+                f"- `{st.get('path')}` — {comp} ({theme}): {st.get('width')}x{st.get('height')}, "
+                f"stddev={st.get('max_stddev')}, non_blank={st.get('non_blank')}"
+            )
+    lines += ["", "## Assertions", ""]
+    for a in report["assertions"]:
+        lines.append(f"- [{'PASS' if a['passed'] else 'FAIL'}] {a['name']}: {a['detail']}")
+
+    out_md = os.path.join(args.out_dir, "us112_gallery_report.md")
+    with open(out_md, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+    print(f"[US-112 Capture] Done. passed={report['passed']} report={out_json}")
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

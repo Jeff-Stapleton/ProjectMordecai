@@ -125,10 +125,25 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeWithoutAPlayer::RunTest(const FStri
 	TestTrue("the widget has a tree with a root", Screen->WidgetTree && Screen->WidgetTree->RootWidget);
 	if (Screen->WidgetTree)
 	{
-		TestNotNull("TitleText", Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("TitleText")));
-		TestNotNull("StatusText", Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("StatusText")));
+		UTextBlock* Title = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("TitleText"));
+		UTextBlock* Status = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("StatusText"));
+		UTextBlock* TipLabel = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("TipLabelText"));
+		TestNotNull("TitleText", Title);
+		TestNotNull("StatusText", Status);
+		TestNotNull("TipLabelText", TipLabel);
+		if (Title)
+		{
+			TestEqualSensitive("TitleText shows Project Mordecai", Title->GetText().ToString(), FString(TEXT("Project Mordecai")));
+		}
+		if (Status)
+		{
+			TestEqualSensitive("StatusText shows Loading...", Status->GetText().ToString(), FString(TEXT("Loading...")));
+		}
+		if (TipLabel)
+		{
+			TestEqualSensitive("TipLabelText shows Tip", TipLabel->GetText().ToString(), FString(TEXT("Tip")));
+		}
 	}
-	TestEqualSensitive("the game's name and the status line", DrawnTexts(Screen), FString(TEXT("Project Mordecai | Loading...")));
 	TestEqualSensitive("the title comes from GetTitleText", UMordecaiLoadingScreenWidget::GetTitleText().ToString(),
 		FString(TEXT("Project Mordecai")));
 	TestEqualSensitive("the status line comes from GetStatusText", UMordecaiLoadingScreenWidget::GetStatusText().ToString(),
@@ -168,7 +183,7 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeOnce::RunTest(const FString& Parame
 	Title->SetText(FText::FromString(TEXT("built once")));
 
 	TestFalse("a second Initialize reports nothing new to initialize", Screen->Initialize());
-	TestEqualSensitive("the tree was not built again", DrawnTexts(Screen), FString(TEXT("built once | Loading...")));
+	TestEqualSensitive("the tree was not built again", Title->GetText().ToString(), FString(TEXT("built once")));
 	return true;
 }
 
@@ -242,8 +257,23 @@ bool FMordecai_UI_LoadingScreen_NoLyraBranding::RunTest(const FString& Parameter
 	for (const UWidget* Widget : Widgets)
 	{
 		const FString Name = Widget->GetName();
-		TestFalse(*FString::Printf(TEXT("%s is not a nested user widget"), *Name), Widget->IsA<UUserWidget>());
-		TestFalse(*FString::Printf(TEXT("%s is not an image"), *Name), Widget->IsA<UImage>());
+		const FString ClassName = Widget->GetClass()->GetName();
+		TestFalse(*FString::Printf(TEXT("%s class (%s) is not Lyra"), *Name, *ClassName),
+			ClassName.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+		if (Widget->IsA<UUserWidget>())
+		{
+			TestTrue(*FString::Printf(TEXT("nested user widget %s (%s) is a Mordecai Tin Tally widget"), *Name, *ClassName),
+				Widget->IsA<UMordecaiTallyWidget>() || Widget->IsA<UMordecaiKeycapWidget>());
+		}
+		if (const UImage* Img = Cast<UImage>(Widget))
+		{
+			if (const UObject* Resource = Img->GetBrush().GetResourceObject())
+			{
+				const FString ResPath = Resource->GetPathName();
+				TestFalse(*FString::Printf(TEXT("image %s resource (%s) is not Lyra"), *Name, *ResPath),
+					ResPath.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+			}
+		}
 		if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
 		{
 			TestFalse(*FString::Printf(TEXT("%s does not name Lyra"), *Name),
@@ -388,8 +418,10 @@ bool FMordecai_UI_LoadingScreen_CookedFoundationAssetsAndTheme::RunTest(const FS
 		TestNotEqual("Throbber advances after 165 ms", Frame1, Frame0);
 		Screen->AdvanceThrobber(0.65f);
 		TestEqual("Throbber reaches slash frame 5", Screen->GetThrobberFrameIndex(), 5);
-		Screen->AdvanceThrobber(0.45f);
-		TestEqual("Throbber wraps cleanly after slash hold", Screen->GetThrobberFrameIndex(), 0);
+		Screen->AdvanceThrobber(0.30f);
+		TestEqual("Throbber reaches blank frame 0 after slash hold", Screen->GetThrobberFrameIndex(), 0);
+		Screen->AdvanceThrobber(0.16f);
+		TestEqual("Throbber loops cleanly back to frame 1", Screen->GetThrobberFrameIndex(), 1);
 	}
 	else
 	{

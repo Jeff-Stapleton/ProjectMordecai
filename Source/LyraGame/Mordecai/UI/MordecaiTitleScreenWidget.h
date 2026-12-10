@@ -87,15 +87,23 @@ public:
 	UWidget* GetWordmarkPlateWidget() const;
 	UWidget* GetVersionStampWidget() const;
 
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	UMordecaiExpeditionSelectScreen* GetActiveExpeditionScreen() const { return ActiveExpeditionScreen.Get(); }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	UMordecaiConfirmationDialog* GetActiveQuitDialog() const { return ActiveQuitDialog.Get(); }
 
 	/** Attach a UPrimaryGameLayout for headless tests without a CommonLocalPlayer UI policy. */
 	void SetTestPrimaryLayout(UPrimaryGameLayout* InLayout);
 
 	/** Suppress process termination on Quit confirmation in automated tests. */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|FrontEnd")
 	void SetSuppressProcessQuit(bool bSuppress) { bSuppressProcessQuit = bSuppress; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	bool WasQuitExecuted() const { return bQuitExecuted; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	int32 GetQuitDialogOpenCount() const { return QuitDialogOpenCount; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
@@ -110,6 +118,8 @@ public:
 	FOnMordecaiTitleExpeditionScreenOpenedNative OnExpeditionScreenOpenedNative;
 	FOnMordecaiTitleQuitDialogOpenedNative OnQuitDialogOpenedNative;
 	FOnMordecaiTitleQuitConfirmedNative OnQuitConfirmedNative;
+
+	virtual bool Initialize() override;
 
 protected:
 	virtual void NativeOnInitialized() override;

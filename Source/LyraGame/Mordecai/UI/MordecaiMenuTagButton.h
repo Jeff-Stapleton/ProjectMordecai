@@ -68,6 +68,8 @@ public:
 	/** True when ConfirmKey sits before LabelText in the button's horizontal content row. */
 	bool IsConfirmKeyBeforeLabel() const;
 
+	virtual bool Initialize() override;
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;

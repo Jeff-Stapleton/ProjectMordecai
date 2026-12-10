@@ -110,9 +110,16 @@ public:
 	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 
 	/** Suppress live UCommonSessionSubsystem::HostSession in tests while still firing hooks/delegates. */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|FrontEnd")
 	void SetSuppressDefaultSessionStart(bool bSuppress) { bSuppressDefaultSessionStart = bSuppress; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	bool WasDefaultSessionStartAttempted() const { return bDefaultSessionStartAttempted; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	bool HasStartedExpedition() const { return bHasStartedExpedition; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	const FMordecaiExpeditionDescriptor& GetLastStartedDescriptor() const { return LastStartedDescriptor; }
 
 	UCommonTextBlock* GetHeaderTextWidget() const { return HeaderText; }
@@ -129,6 +136,8 @@ public:
 
 	FOnMordecaiExpeditionStartRequestedNative OnExpeditionStartRequestedNative;
 	FOnMordecaiExpeditionBackRequestedNative OnBackRequestedNative;
+
+	virtual bool Initialize() override;
 
 protected:
 	virtual void NativeOnInitialized() override;

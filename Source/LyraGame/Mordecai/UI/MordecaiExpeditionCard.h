@@ -150,6 +150,8 @@ public:
 
 	FOnMordecaiExpeditionCardSelected OnExpeditionCardClicked;
 
+	virtual bool Initialize() override;
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;

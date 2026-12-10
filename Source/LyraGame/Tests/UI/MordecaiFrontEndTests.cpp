@@ -11,8 +11,11 @@
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "GameModes/LyraUserFacingExperienceDefinition.h"
 #include "GameplayTagContainer.h"
 #include "Mordecai/UI/MordecaiConfirmationDialog.h"
@@ -34,9 +37,23 @@ namespace MordecaiFrontEndTest
 	{
 		FTestWorldWrapper WorldWrapper;
 		UGameInstance* GameInstance = nullptr;
+		APlayerController* PC = nullptr;
+		ULocalPlayer* LocalPlayer = nullptr;
 		UMordecaiRecoveryTestLayout* PrimaryLayout = nullptr;
 		UCommonActivatableWidgetContainerBase* MenuStack = nullptr;
 		UCommonActivatableWidgetContainerBase* ModalStack = nullptr;
+
+		~FFrontEndTestEnv()
+		{
+			if (PC)
+			{
+				PC->Player = nullptr;
+			}
+			if (LocalPlayer)
+			{
+				LocalPlayer->PlayerController = nullptr;
+			}
+		}
 
 		bool Setup(FAutomationTestBase& Test)
 		{
@@ -47,13 +64,29 @@ namespace MordecaiFrontEndTest
 			}
 			UWorld* World = WorldWrapper.GetTestWorld();
 			GameInstance = World ? World->GetGameInstance() : nullptr;
-			if (!GameInstance)
+			if (!GameInstance || !World)
 			{
 				return false;
 			}
 
-			PrimaryLayout = Cast<UMordecaiRecoveryTestLayout>(UUserWidget::CreateWidgetInstance(
-				*GameInstance, UMordecaiRecoveryTestLayout::StaticClass(), TEXT("TestPrimaryLayout")));
+			World->InitializeActorsForPlay(FURL());
+
+			PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass());
+			if (!PC)
+			{
+				return false;
+			}
+			LocalPlayer = NewObject<ULocalPlayer>(GEngine, ULocalPlayer::StaticClass());
+			PC->Player = LocalPlayer;
+			LocalPlayer->PlayerController = PC;
+			if (!FLocalPlayerContext(LocalPlayer, World).IsValid())
+			{
+				return false;
+			}
+
+			PrimaryLayout = NewObject<UMordecaiRecoveryTestLayout>(World);
+			PrimaryLayout->SetPlayerContext(FLocalPlayerContext(LocalPlayer, World));
+			PrimaryLayout->Initialize();
 			if (!PrimaryLayout)
 			{
 				return false;
@@ -65,8 +98,9 @@ namespace MordecaiFrontEndTest
 
 		UMordecaiTitleScreenWidget* CreateTitleScreen() const
 		{
-			UMordecaiTitleScreenWidget* Screen = Cast<UMordecaiTitleScreenWidget>(UUserWidget::CreateWidgetInstance(
-				*GameInstance, UMordecaiTitleScreenWidget::StaticClass(), NAME_None));
+			UMordecaiTitleScreenWidget* Screen = NewObject<UMordecaiTitleScreenWidget>(WorldWrapper.GetTestWorld());
+			Screen->SetPlayerContext(FLocalPlayerContext(LocalPlayer, WorldWrapper.GetTestWorld()));
+			Screen->Initialize();
 			if (Screen && PrimaryLayout)
 			{
 				Screen->SetTestPrimaryLayout(PrimaryLayout);
@@ -77,8 +111,9 @@ namespace MordecaiFrontEndTest
 
 		UMordecaiExpeditionSelectScreen* CreateExpeditionSelect() const
 		{
-			UMordecaiExpeditionSelectScreen* Screen = Cast<UMordecaiExpeditionSelectScreen>(UUserWidget::CreateWidgetInstance(
-				*GameInstance, UMordecaiExpeditionSelectScreen::StaticClass(), NAME_None));
+			UMordecaiExpeditionSelectScreen* Screen = NewObject<UMordecaiExpeditionSelectScreen>(WorldWrapper.GetTestWorld());
+			Screen->SetPlayerContext(FLocalPlayerContext(LocalPlayer, WorldWrapper.GetTestWorld()));
+			Screen->Initialize();
 			if (Screen)
 			{
 				Screen->SetSuppressDefaultSessionStart(true);
