@@ -1264,8 +1264,9 @@ bool FMordecai_UI_DamageNumber_FadeNoGreyShadowAndCapsuleHeight::RunTest(const F
 		TestTrue("Fading pop RenderOpacity < 0.9", ActivePop->GetRenderOpacity() < 0.9f);
 		TestTrue("Fading pop enables bSeparateFillAlpha to prevent ink outline bleeding through fill",
 			ActivePop->GetDigitsText()->GetFont().OutlineSettings.bSeparateFillAlpha);
-		TestEqual("Fading pop clears drop-shadow alpha so oldest pop fades cleanly without grey shadow",
-			ActivePop->GetDigitsText()->GetShadowColorAndOpacity().A, 0.f);
+		const float FadingShadowA = ActivePop->GetDigitsText()->GetShadowColorAndOpacity().A;
+		TestTrue("Fading pop scales drop-shadow alpha proportionally to RenderOpacity",
+			FMath::IsNearlyEqual(FadingShadowA, ActivePop->GetRenderOpacity() * Diorama.Ink.A, 0.05f));
 	}
 
 	Env.TeardownWithController();

@@ -48,9 +48,13 @@ public:
 
 	/**
 	 * Set fade alpha cleanly over the last 300ms without Slate turning digits grey:
-	 * enables bSeparateFillAlpha on the ink outline and drops shadow alpha when fading.
+	 * enables bSeparateFillAlpha on the ink outline and scales shadow alpha with Alpha.
 	 */
 	void SetFadeAlpha(float Alpha);
+
+	/** Additive per-pop sequence id from FMordecaiDamagePopEntry (0 when collapsed/idle). */
+	int32 GetActiveSequenceId() const { return ActiveSequenceId; }
+	void ClearActiveSequenceId() { ActiveSequenceId = 0; }
 
 	/** Pure formatting rules for Tier 1 testing & deterministic display. */
 	static FString FormatDisplayText(const FMordecaiDamagePopEntry& Entry);
@@ -114,4 +118,5 @@ private:
 
 	FLinearColor CachedInkColor = FMordecaiUIThemeColors::MakeDiorama().Ink;
 	bool bCachedUseHaloShadow = false;
+	int32 ActiveSequenceId = 0;
 };

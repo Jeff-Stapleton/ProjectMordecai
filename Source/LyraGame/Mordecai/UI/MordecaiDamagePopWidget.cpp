@@ -437,6 +437,7 @@ void UMordecaiDamagePopWidget::ApplyPopEntry(
 		}
 	}
 
+	ActiveSequenceId = Entry.SequenceId;
 	CachedInkColor = Colors.Ink;
 	bCachedUseHaloShadow = (bIsShadow || bIsRadiant);
 	SetFadeAlpha(1.f);
@@ -457,7 +458,7 @@ void UMordecaiDamagePopWidget::SetFadeAlpha(float Alpha)
 			DigitsText->SetFont(Font);
 		}
 		FLinearColor ShadowColor = CachedInkColor;
-		ShadowColor.A = bFading ? 0.f : CachedInkColor.A;
+		ShadowColor.A = CachedInkColor.A * ClampedAlpha;
 		DigitsText->SetShadowColorAndOpacity(ShadowColor);
 	}
 	if (HaloText && bCachedUseHaloShadow)
@@ -469,7 +470,7 @@ void UMordecaiDamagePopWidget::SetFadeAlpha(float Alpha)
 			HaloText->SetFont(HaloFont);
 		}
 		FLinearColor HaloShadow = CachedInkColor;
-		HaloShadow.A = bFading ? 0.f : CachedInkColor.A;
+		HaloShadow.A = CachedInkColor.A * ClampedAlpha;
 		HaloText->SetShadowColorAndOpacity(HaloShadow);
 	}
 }

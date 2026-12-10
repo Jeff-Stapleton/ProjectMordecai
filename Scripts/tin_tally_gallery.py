@@ -112,28 +112,50 @@ LOCALIZED_REGIONS = {
         ),
     },
     "enemytag": {
-        "tiers_top": ((0, 0, 960, 289),),
-        "tiers_mid": ((0, 343, 960, 632),),
-        "states_and_far": ((0, 686, 960, 986),),
+        "row1_basic": ((16, 16, 304, 272),),
+        "row1_elite": ((336, 16, 624, 272),),
+        "row1_miniboss": ((656, 16, 944, 272),),
+        "row2_summon": ((16, 359, 304, 616),),
+        "row2_night": ((336, 359, 624, 616),),
+        "row2_broken": ((656, 359, 944, 616),),
+        "row3_down": ((16, 702, 304, 970),),
+        "row3_low_hp": ((336, 702, 624, 970),),
+        "row3_far": ((656, 702, 944, 970),),
         "specband": ((0, 1020, 960, 1266),),
     },
     "damagenumber": {
-        "in_context": ((24, 66, 936, 396),),
-        "every_type": ((24, 522, 936, 870),),
-        "modifiers": ((24, 910, 936, 1330),),
+        "ctx_left": ((32, 74, 472, 388),),
+        "ctx_right": ((488, 74, 928, 388),),
+        "type_c12": ((32, 530, 248, 862),),
+        "type_c34": ((256, 530, 476, 862),),
+        "type_c56": ((484, 530, 704, 862),),
+        "type_c78": ((712, 530, 928, 862),),
+        "mod_std": ((32, 918, 248, 1322),),
+        "mod_crit": ((256, 918, 476, 1322),),
+        "mod_blk": ((484, 918, 704, 1322),),
+        "mod_heal": ((712, 918, 928, 1322),),
         "specband": ((0, 1340, 960, 1586),),
     },
     "pickuplabel": {
-        "light_floor": ((0, 0, 960, 300),),
-        "night_floor": ((0, 350, 960, 650),),
-        "far_rarity_ramp": ((0, 700, 960, 820),),
+        "light_near": ((16, 16, 472, 284),),
+        "light_focus": ((488, 16, 944, 284),),
+        "night_near": ((16, 366, 472, 634),),
+        "night_unid": ((488, 366, 944, 634),),
+        "far_b1": ((28, 712, 174, 810),),
+        "far_b2": ((178, 712, 326, 810),),
+        "far_b3": ((330, 712, 478, 810),),
+        "far_b4": ((482, 712, 630, 810),),
+        "far_b5": ((634, 712, 782, 810),),
+        "far_b6": ((786, 712, 932, 810),),
         "specband": ((0, 874, 960, 1124),),
     },
 }
-# Localized comparisons use 12 px density cells, then combine edge-map and
-# foreground-mask overlap. These floors are deliberately stricter than the
-# whole-sheet gates: a correct heading cannot compensate for a missing mouse,
-# tally detail, inverse glyph, or label inside the component's design region.
+# Localized comparisons use 12 px density cells combining edge-map (0.7) and
+# foreground-mask (0.3) overlap, plus an edge-similarity floor (0.5 * threshold)
+# so a blanked-out badge or missing column on a non-plate backdrop cannot pass
+# on foreground mask alone. Per-region floors are tuned per showcase area
+# (generally 0.28 for component scenes/columns, 0.20 for dense prose spec bands
+# and gamepad spacing, and 0.18 for sparse tally rarity rows).
 LOCALIZED_MIN_SCORE = {
     "tally": {
         "captions": 0.28,
@@ -152,21 +174,41 @@ LOCALIZED_MIN_SCORE = {
         "labels": 0.60,
     },
     "enemytag": {
-        "tiers_top": 0.28,
-        "tiers_mid": 0.28,
-        "states_and_far": 0.28,
+        "row1_basic": 0.28,
+        "row1_elite": 0.28,
+        "row1_miniboss": 0.28,
+        "row2_summon": 0.28,
+        "row2_night": 0.28,
+        "row2_broken": 0.28,
+        "row3_down": 0.28,
+        "row3_low_hp": 0.28,
+        "row3_far": 0.28,
         "specband": 0.20,
     },
     "damagenumber": {
-        "in_context": 0.28,
-        "every_type": 0.28,
-        "modifiers": 0.28,
+        "ctx_left": 0.28,
+        "ctx_right": 0.28,
+        "type_c12": 0.28,
+        "type_c34": 0.28,
+        "type_c56": 0.28,
+        "type_c78": 0.28,
+        "mod_std": 0.28,
+        "mod_crit": 0.28,
+        "mod_blk": 0.28,
+        "mod_heal": 0.28,
         "specband": 0.20,
     },
     "pickuplabel": {
-        "light_floor": 0.28,
-        "night_floor": 0.28,
-        "far_rarity_ramp": 0.28,
+        "light_near": 0.28,
+        "light_focus": 0.28,
+        "night_near": 0.28,
+        "night_unid": 0.28,
+        "far_b1": 0.28,
+        "far_b2": 0.28,
+        "far_b3": 0.28,
+        "far_b4": 0.28,
+        "far_b5": 0.28,
+        "far_b6": 0.28,
         "specband": 0.20,
     },
 }
@@ -418,12 +460,14 @@ def _localized_region_metrics(reference_edges, capture_edges, ref_mask, cap_mask
             reference_foreground_values, capture_foreground_values
         )
         score = 0.7 * edge_similarity + 0.3 * foreground_similarity
+        min_edge = 0.5 * threshold
         results[name] = {
             "score": score,
             "edge_similarity": edge_similarity,
             "foreground_similarity": foreground_similarity,
             "threshold": threshold,
-            "passed": score >= threshold,
+            "min_edge_similarity": min_edge,
+            "passed": score >= threshold and edge_similarity >= min_edge,
         }
     return results
 
@@ -513,8 +557,6 @@ def compare_images(reference_path, capture_path, output_dir, stem):
             "thresholds": thresholds,
         }
 
-    if reference.width >= capture.width and reference.height >= capture.height:
-        reference = reference.crop((0, 0, capture.width, capture.height))
     size_matches = reference.size == capture.size
     if not size_matches:
         return {

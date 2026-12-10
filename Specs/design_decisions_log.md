@@ -761,3 +761,10 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **Restored marketing suppression (`-MordecaiMarketingCapture`):** during marketing capture, `AMordecaiItemPickup::NameTag` (`UMordecaiPickupLabelWidget`), `UMordecaiEnemyIndicatorComponent` / `UMordecaiEnemyIndicatorWidget`, and world-space `UMordecaiDamagePopWidget` entries stay suppressed both before and after combat aggro/damage, preserving the clean marketing frame policy (`capture_us090_marketing._label_proof`).
 - **Critical brackets on the posture-break window only:** `UMordecaiEnemyIndicatorWidget::CriticalBrackets` appears only during the `State_PostureBroken` / `State_KnockedDown` vulnerable riposte window (and never merely below 25% HP), matching the `EnemyTag` card's `Critical window · riposte` band.
 - Source: PM call (2026-12-09, decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).
+
+---
+
+## 2026-12-09 — CORRECTION — DECIDED (coordinator for Jeff): US-110 marketing capture keeps damage pops visible (issue #109, PR #245)
+
+- **Correction to the 2026-12-09 marketing-suppression entry above:** Damage pops (`UMordecaiDamagePopWidget`) are **NOT** suppressed during `-MordecaiMarketingCapture`. Only enemy tags (`UMordecaiEnemyIndicatorComponent` / `UMordecaiEnemyIndicatorWidget`) and pickup/world text labels (`AMordecaiItemPickup::NameTag`) are suppressed; HUD-on marketing footage keeps floating damage pops for combat feedback.
+- Source: PM call (2026-12-09, Round 4 correction decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).

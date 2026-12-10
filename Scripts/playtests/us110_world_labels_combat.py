@@ -129,34 +129,29 @@ def _damage_pop_widgets(widgets):
 
 
 def _pop_widget_snapshot(widgets):
-    """Snapshot visible MordecaiDamagePopWidget names -> tuple of rendered texts."""
-    snap = {}
-    for idx, w in enumerate(_damage_pop_widgets(widgets)):
-        name = str(w.get("name") or f"#{idx}")
-        texts = tuple(
-            str(t or "").strip()
-            for t in (w.get("texts") or ())
-            if str(t or "").strip()
-        )
-        snap[name] = texts
-    return snap
+    """Snapshot positive per-pop sequence_ids present on visible MordecaiDamagePopWidget entries."""
+    seq_ids = set()
+    for w in _damage_pop_widgets(widgets):
+        seq = w.get("sequence_id")
+        if isinstance(seq, (int, float)) and not isinstance(seq, bool) and int(seq) > 0:
+            seq_ids.add(int(seq))
+    return frozenset(seq_ids)
 
 
-def _new_pop_widget_texts(widgets, before_snap):
-    """Return texts from MordecaiDamagePopWidget entries newly appearing or updated since before_snap."""
-    before_snap = before_snap or {}
+def _new_pop_widget_texts(widgets, before_seq_ids):
+    """Return texts from MordecaiDamagePopWidget entries whose sequence_id was not in before_seq_ids."""
+    seen_before = before_seq_ids or frozenset()
     out = []
-    for idx, w in enumerate(_damage_pop_widgets(widgets)):
-        name = str(w.get("name") or f"#{idx}")
-        texts = tuple(
-            str(t or "").strip()
-            for t in (w.get("texts") or ())
-            if str(t or "").strip()
-        )
-        if not texts:
+    for w in _damage_pop_widgets(widgets):
+        seq = w.get("sequence_id")
+        if not (isinstance(seq, (int, float)) and not isinstance(seq, bool) and int(seq) > 0):
             continue
-        if name not in before_snap or before_snap[name] != texts:
-            out.extend(texts)
+        if int(seq) in seen_before:
+            continue
+        for t in (w.get("texts") or ()):
+            s = str(t or "").strip()
+            if s:
+                out.append(s)
     return out
 
 
@@ -191,16 +186,12 @@ def _poll_hit_with_pop(bridge, before_hp, before_max_t, target_fn, before_pop_sn
     last_state = None
     new_pops = []
     seen_new_pop_texts = set()
-    stale_snap = dict(before_pop_snap or {})
+    before_seq_ids = frozenset(before_pop_snap or ())
     after_hp = before_hp
     while time.monotonic() < deadline:
         st = bridge.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
         last_state = st
-        cur_snap = _pop_widget_snapshot(st.get("widgets"))
-        for name in list(stale_snap.keys()):
-            if name not in cur_snap:
-                del stale_snap[name]
-        for txt in _new_pop_widget_texts(st.get("widgets"), stale_snap):
+        for txt in _new_pop_widget_texts(st.get("widgets"), before_seq_ids):
             seen_new_pop_texts.add(txt)
         pops = list((st.get("player") or {}).get("damage_pops") or [])
         new_pops = [p for p in pops if float(p.get("spawn_world_time", 0.0)) > before_max_t]
@@ -491,18 +482,14 @@ class Run(kit.PlaytestRun):
 
             heal_pops = []
             heal_texts = set()
-            stale_heal_snap = dict(pre_pop_snap)
+            before_heal_seq_ids = frozenset(pre_pop_snap or ())
             post_hp = pre_hp
             deadline = time.monotonic() + 6.0
             while time.monotonic() < deadline:
                 st = b.state(("player", "widgets"))
                 cur_hp, _ = _player_hp(st)
                 post_hp = cur_hp
-                cur_snap = _pop_widget_snapshot(st.get("widgets"))
-                for name in list(stale_heal_snap.keys()):
-                    if name not in cur_snap:
-                        del stale_heal_snap[name]
-                for txt in _new_pop_widget_texts(st.get("widgets"), stale_heal_snap):
+                for txt in _new_pop_widget_texts(st.get("widgets"), before_heal_seq_ids):
                     heal_texts.add(txt)
                 pops = list((st.get("player") or {}).get("damage_pops") or [])
                 heal_pops = [

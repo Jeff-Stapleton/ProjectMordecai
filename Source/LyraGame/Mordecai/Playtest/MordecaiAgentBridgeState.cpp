@@ -76,6 +76,7 @@
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
@@ -1580,6 +1581,14 @@ namespace MordecaiAgentBridge::State
 			if (const AActor* BoundEnemy = EnemyIndicator->GetBoundEnemyActor())
 			{
 				Entry->SetStringField(TEXT("actor"), BoundEnemy->GetName());
+			}
+		}
+		else if (const UMordecaiDamagePopWidget* DamagePop = Cast<UMordecaiDamagePopWidget>(Widget))
+		{
+			const int32 SeqId = DamagePop->GetActiveSequenceId();
+			if (SeqId > 0)
+			{
+				Entry->SetNumberField(TEXT("sequence_id"), SeqId);
 			}
 		}
 		Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));

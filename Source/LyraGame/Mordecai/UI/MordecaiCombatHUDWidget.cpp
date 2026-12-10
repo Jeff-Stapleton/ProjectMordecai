@@ -468,6 +468,7 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 		{
 			if (PopWidget)
 			{
+				PopWidget->ClearActiveSequenceId();
 				PopWidget->SetVisibility(ESlateVisibility::Collapsed);
 			}
 		}
@@ -495,6 +496,7 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 		{
 			if (UMordecaiDamagePopWidget* PopWidget = DamagePopPool[i])
 			{
+				PopWidget->ClearActiveSequenceId();
 				PopWidget->SetVisibility(ESlateVisibility::Collapsed);
 			}
 			DamagePopSlotSequenceIds[i] = 0;
@@ -618,6 +620,7 @@ void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
 	{
 		if (UMordecaiDamagePopWidget* PopWidget = DamagePopPool[i])
 		{
+			PopWidget->ClearActiveSequenceId();
 			PopWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
 		DamagePopSlotSequenceIds[i] = 0;
