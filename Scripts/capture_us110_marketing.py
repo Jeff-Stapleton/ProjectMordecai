@@ -480,7 +480,8 @@ def _drive_combat_clip(bridge, movie_dir, proofs):
         raise RuntimeError(f"clip02 end label proof failed: {proof1}")
 
 
-ATTACKER_FIGHT_SPOT = (-360.0, -600.0)
+ATTACKER_VIA = (1200.0, 0.0)
+ATTACKER_FIGHT_SPOT = (2000.0, 0.0)
 PARRY_DELAY_S = 0.35
 TAG_BLOCKING = "Mordecai.State.Blocking"
 TAG_PARRY_WHIFF = "Mordecai.State.ParryWhiff"
@@ -619,6 +620,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         })
 
         # Walk to TestAttacker, trigger posture break via LT+RT parries, then strike for live crit starburst
+        bridge.walk_to(ATTACKER_VIA[0], ATTACKER_VIA[1], tol=100.0, timeout_s=18.0)
         bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=65.0, timeout_s=18.0)
         bridge.axis({"Gamepad_RightY": -1.0}, hold_s=0.1)
 

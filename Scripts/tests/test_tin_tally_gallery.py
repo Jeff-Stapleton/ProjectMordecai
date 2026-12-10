@@ -604,6 +604,12 @@ class TestWorldLabelGalleryHardening(TempImageCase):
         self.assertFalse(result["passed"], result)
         self.assertIn("size mismatch", result["reason"].lower())
 
+    def test_compare_images_keeps_top_viewport_crop_for_non_world_label_components(self):
+        ref = self.image("ref_plate.png", color=(40, 80, 70, 255), size=(96, 200))
+        cap = self.image("cap_plate.png", color=(40, 80, 70, 255), size=(96, 64))
+        result = gallery.compare_images(ref, cap, self.tmp, "Keycap.diorama")
+        self.assertTrue(result["passed"], result)
+
     def test_world_label_localized_regions_split_per_scene_or_column(self):
         expected_min = {
             "enemytag": 9,

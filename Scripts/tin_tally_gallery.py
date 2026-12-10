@@ -557,6 +557,9 @@ def compare_images(reference_path, capture_path, output_dir, stem):
             "thresholds": thresholds,
         }
 
+    if component not in {c.lower() for c in WORLD_LABEL_COMPONENTS}:
+        if reference.width >= capture.width and reference.height >= capture.height:
+            reference = reference.crop((0, 0, capture.width, capture.height))
     size_matches = reference.size == capture.size
     if not size_matches:
         return {

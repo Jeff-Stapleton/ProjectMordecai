@@ -529,7 +529,7 @@ namespace
 		return Tex;
 	}
 
-	void AddPattern(
+	void AddWorldDotGrid(
 		UWidgetTree* Tree,
 		UCanvasPanel* Canvas,
 		const FLinearColor& BaseColor,
@@ -549,6 +549,49 @@ namespace
 		Brush.SetResourceObject(TileTex);
 		Brush.Tiling = ESlateBrushTileType::Both;
 		Brush.ImageSize = FVector2D(static_cast<float>(TileTex->GetSizeX()), static_cast<float>(TileTex->GetSizeY()));
+		const bool bRounded = (CornerRadii.X > 0.f || CornerRadii.Y > 0.f
+			|| CornerRadii.Z > 0.f || CornerRadii.W > 0.f);
+		if (bRounded)
+		{
+			Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			Brush.OutlineSettings.CornerRadii = CornerRadii;
+			Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			Brush.OutlineSettings.Width = 0.f;
+		}
+		else
+		{
+			Brush.DrawAs = ESlateBrushDrawType::Image;
+		}
+		AddBrush(Tree, Canvas, Brush, FLinearColor::White, X, Y, Width, Height);
+	}
+
+	void AddPattern(
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FLinearColor& BaseColor,
+		const FLinearColor& LineColor,
+		float X,
+		float Y,
+		float Width,
+		float Height,
+		const FVector4& CornerRadii = FVector4(0.f, 0.f, 0.f, 0.f))
+	{
+		UMaterialInterface* Pattern = LoadObject<UMaterialInterface>(
+			nullptr,
+			TEXT("/MordecaiCore/UI/TinTally/Materials/M_UI_PatternFill.M_UI_PatternFill"));
+		UMaterialInstanceDynamic* Instance =
+			Pattern ? UMaterialInstanceDynamic::Create(Pattern, Canvas) : nullptr;
+		if (!Instance)
+		{
+			return;
+		}
+		Instance->SetVectorParameterValue(TEXT("Base"), BaseColor);
+		Instance->SetVectorParameterValue(TEXT("Line"), LineColor);
+		Instance->SetScalarParameterValue(TEXT("Period"), 16.f);
+		Instance->SetScalarParameterValue(TEXT("Angle"), 0.f);
+		Instance->SetScalarParameterValue(TEXT("LineWidth"), 1.f);
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Instance);
 		const bool bRounded = (CornerRadii.X > 0.f || CornerRadii.Y > 0.f
 			|| CornerRadii.Z > 0.f || CornerRadii.W > 0.f);
 		if (bRounded)
@@ -1783,15 +1826,15 @@ namespace
 		//     Section 3 (local y 0..290): 4 cols (1fr 1fr 1.6fr 0.9fr) on WorldMire + captions (local y 290..344)
 		//     SpecBand (local y 344..580): 3 spec items on Plate
 		AddBox(Tree, TopCanvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 289.f, 0.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 289.f);
+		AddWorldDotGrid(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 289.f);
 		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 289.f, 960.f, 54.f, 0.f);
 
 		AddBox(Tree, TopCanvas, Colors.WorldSand, 0.f, 343.f, 960.f, 289.f, 0.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 343.f, 960.f, 289.f);
+		AddWorldDotGrid(Tree, TopCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 343.f, 960.f, 289.f);
 		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 632.f, 960.f, 54.f, 0.f);
 
 		AddBox(Tree, BottomCanvas, Colors.WorldMire, 0.f, 0.f, 960.f, 290.f, 0.f);
-		AddPattern(Tree, BottomCanvas, Colors.WorldMire, Colors.WorldMireDot, 0.f, 0.f, 960.f, 290.f);
+		AddWorldDotGrid(Tree, BottomCanvas, Colors.WorldMire, Colors.WorldMireDot, 0.f, 0.f, 960.f, 290.f);
 		AddBox(Tree, BottomCanvas, Colors.Plate, 0.f, 290.f, 960.f, 54.f, 0.f);
 
 		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
@@ -1967,7 +2010,7 @@ namespace
 		const float StageX = 24.f;
 		const float StageY = 66.f;
 		AddBox(Tree, TopCanvas, Colors.WorldBlockout, StageX, StageY, 912.f, 330.f, 12.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f, FVector4(12.f, 12.f, 12.f, 12.f));
+		AddWorldDotGrid(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, StageX, StageY, 912.f, 330.f, FVector4(12.f, 12.f, 12.f, 12.f));
 
 		const float FoeCenterX = StageX + 456.f;
 		const FLinearColor BodyBasic(0.32f, 0.19f, 0.12f, 1.f);
@@ -2062,8 +2105,8 @@ namespace
 			const float ColX = 24.f + Col * (ColW + ColGap);
 			const float RowTop = 510.f + Row * 180.f;
 			const float CenterX = ColX + ColW * 0.5f;
-			AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, RowTop, ColW, 72.f, FVector4(12.f, 12.f, 0.f, 0.f));
-			AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, ColX, RowTop + 72.f, ColW, 72.f, FVector4(0.f, 0.f, 12.f, 12.f));
+			AddWorldDotGrid(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, ColX, RowTop, ColW, 72.f, FVector4(12.f, 12.f, 0.f, 0.f));
+			AddWorldDotGrid(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, ColX, RowTop + 72.f, ColW, 72.f, FVector4(0.f, 0.f, 12.f, 12.f));
 
 			const FMordecaiDamagePopEntry SampleEntry = MakeEntry(AllTypes[idx].Amt, AllTypes[idx].Tag, false, AllTypes[idx].bHeal);
 			PlacePopCentered(TopCanvas, *FString::Printf(TEXT("DN_L_%s"), AllTypes[idx].Id), CenterX, RowTop + 36.f, SampleEntry);
@@ -2103,7 +2146,7 @@ namespace
 			const float X = 24.f + Col * (ModW + ModGap);
 			const float Y = 88.f + Row * 168.f;
 			AddBox(Tree, BottomCanvas, ModCells[idx].Floor, X, Y, ModW, 120.f, 12.f);
-			AddPattern(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 120.f, FVector4(12.f, 12.f, 12.f, 12.f));
+			AddWorldDotGrid(Tree, BottomCanvas, ModCells[idx].Floor, ModCells[idx].Dot, X, Y, ModW, 120.f, FVector4(12.f, 12.f, 12.f, 12.f));
 			if (ModCells[idx].bNoPop)
 			{
 				const float CX = X + ModW * 0.5f;
@@ -2142,15 +2185,15 @@ namespace
 		//     Scene C (local y 0..120): WorldSand with all 6 Far rarity forms + captions (local y 120..168)
 		//     SpecBand (local y 168..424): 3 spec items on Plate
 		AddBox(Tree, TopCanvas, Colors.WorldBlockout, 0.f, 0.f, 960.f, 300.f, 0.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 300.f);
+		AddWorldDotGrid(Tree, TopCanvas, Colors.WorldBlockout, Colors.WorldBlockoutLine, 0.f, 0.f, 960.f, 300.f);
 		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 300.f, 960.f, 50.f, 0.f);
 
 		AddBox(Tree, TopCanvas, Colors.WorldNight, 0.f, 350.f, 960.f, 300.f, 0.f);
-		AddPattern(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, 0.f, 350.f, 960.f, 300.f);
+		AddWorldDotGrid(Tree, TopCanvas, Colors.WorldNight, Colors.WorldNightDot, 0.f, 350.f, 960.f, 300.f);
 		AddBox(Tree, TopCanvas, Colors.Plate, 0.f, 650.f, 960.f, 50.f, 0.f);
 
 		AddBox(Tree, BottomCanvas, Colors.WorldSand, 0.f, 0.f, 960.f, 120.f, 0.f);
-		AddPattern(Tree, BottomCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 0.f, 960.f, 120.f);
+		AddWorldDotGrid(Tree, BottomCanvas, Colors.WorldSand, Colors.WorldSandDot, 0.f, 0.f, 960.f, 120.f);
 		AddBox(Tree, BottomCanvas, Colors.Plate, 0.f, 120.f, 960.f, 48.f, 0.f);
 
 		const FLinearColor ItemPotion(0.45f, 0.17f, 0.16f, 1.f);
