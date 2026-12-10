@@ -2365,7 +2365,7 @@ bool FMordecai_UI_EnemyTag_CriticalWindowParriedBrokenDownAndUnbind::RunTest(con
 		&& TestNotNull("Tag created", Tag) && TestNotNull("Descriptor created", Descriptor))
 	{
 		Descriptor->SetDataObject(Enemy);
-		Tag->BindIndicator(Descriptor);
+		IIndicatorWidgetInterface::Execute_BindIndicator(Tag, Descriptor);
 
 		// Initially outside all critical states: both off
 		TestFalse("Initially brackets OFF", Tag->IsCriticalBracketsVisible());
@@ -2404,7 +2404,7 @@ bool FMordecai_UI_EnemyTag_CriticalWindowParriedBrokenDownAndUnbind::RunTest(con
 		// 4. UnbindFromASC collapses both CriticalBrackets and RiposteTag
 		ASC->AddLooseGameplayTag(MordecaiGameplayTags::State_PostureBroken);
 		TestTrue("PostureBroken active before unbind", Tag->IsCriticalBracketsVisible() && Tag->IsRiposteTagVisible());
-		Tag->UnbindIndicator(Descriptor);
+		IIndicatorWidgetInterface::Execute_UnbindIndicator(Tag, Descriptor);
 		TestFalse("UnbindFromASC collapses CriticalBrackets", Tag->IsCriticalBracketsVisible());
 		TestFalse("UnbindFromASC collapses RiposteTag", Tag->IsRiposteTagVisible());
 	}
