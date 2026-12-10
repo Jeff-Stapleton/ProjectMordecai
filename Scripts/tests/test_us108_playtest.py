@@ -35,7 +35,17 @@ TAB_IDS = [tid for tid, _ in us108.EXPECTED_TABS]
 class PauseShellFakeWorld(fb.FakeWorld):
     """FakeWorld extension supporting keyboard Left/Right+Enter, hover lift, and focus-ring screenshots."""
 
-    def __init__(self, *, draw_focus_ring=True, hover_lifts=True, rb_stale_ring=False, **kwargs):
+    def __init__(
+        self,
+        *,
+        draw_focus_ring=True,
+        hover_lifts=True,
+        rb_stale_ring=False,
+        keep_ring_after_mouse=False,
+        reopen_missing_ring=False,
+        blank_rgb_on_shot=None,
+        **kwargs,
+    ):
         kwargs.setdefault("i_closes_menu", True)
         super().__init__(**kwargs)
         self.focused_tab_idx = 0
@@ -44,6 +54,11 @@ class PauseShellFakeWorld(fb.FakeWorld):
         self.draw_focus_ring = draw_focus_ring
         self.hover_lifts = hover_lifts
         self.rb_stale_ring = rb_stale_ring
+        self.keep_ring_after_mouse = keep_ring_after_mouse
+        self.reopen_missing_ring = reopen_missing_ring
+        self.blank_rgb_on_shot = blank_rgb_on_shot or {}
+        self.open_count = 0
+        self.shot_count = 0
 
     def _active_idx(self):
         return TAB_IDS.index(self.active_tab) if self.active_tab in TAB_IDS else 0
@@ -110,8 +125,9 @@ class PauseShellFakeWorld(fb.FakeWorld):
         was_open = self.menu_open
         super().key_down(conn_id, key)
         if not was_open and self.menu_open:
+            self.open_count += 1
             self.focused_tab_idx = self._active_idx()
-            self.focus_visible = True
+            self.focus_visible = not (self.reopen_missing_ring and self.open_count >= 2)
             self.hovered_tab_id = None
         elif was_open and not self.menu_open:
             self.focus_visible = False
@@ -130,10 +146,16 @@ class PauseShellFakeWorld(fb.FakeWorld):
     def mouse_up(self, conn_id, x, y, button):
         hit = super().mouse_up(conn_id, x, y, button)
         self.focused_tab_idx = self._active_idx()
-        self.focus_visible = False
+        self.focus_visible = bool(self.keep_ring_after_mouse)
         return hit
 
     def render_screenshot(self, path):
+        self.shot_count += 1
+        if self.shot_count in self.blank_rgb_on_shot:
+            img = Image.new("RGB", (1920, 1080), self.blank_rgb_on_shot[self.shot_count])
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            img.save(path)
+            return
         img = Image.new("RGB", (1920, 1080), (22, 54, 52) if self.menu_painted else (90, 110, 85))
         draw = ImageDraw.Draw(img)
         draw.rectangle([32, 32, 460, 184], fill=(35, 70, 68), outline=(239, 226, 194), width=3)
@@ -255,13 +277,17 @@ class TestUs108Playtest(unittest.TestCase):
     def test_covers_us242(self):
         self.assertIn("US-242", tuple(us108.PauseShellPlaytest.COVERS or ()))
 
-    def _run_against(self, world, subdir):
+    def _run_against(self, world, subdir, fail_on_shot=None):
         run_dir = os.path.join(self.tmp, subdir)
         server = fb.FakeBridgeServer(world, token=TOKEN, shot_dir=self.tmp).start()
         self.addCleanup(server.stop)
+        shot_calls = {"n": 0}
 
         def render_shot(path):
             yield
+            shot_calls["n"] += 1
+            if fail_on_shot is not None and shot_calls["n"] == fail_on_shot:
+                return {"error": "screenshot_failed", "message": "injected screenshot failure"}
             world.render_screenshot(path)
             return {"path": path, "bytes": os.path.getsize(path)}
 
@@ -289,20 +315,68 @@ class TestUs108Playtest(unittest.TestCase):
         world = PauseShellFakeWorld(draw_focus_ring=False, **kwargs)
         code, report = self._run_against(world, "run_no_ring")
         self.assertEqual(code, 1, f"Missing focus ring must fail playtest: {report['checks']}")
-        failed = [c["name"] for c in report["checks"] if c["status"] == "FAIL"]
-        self.assertTrue(len(failed) > 0, f"Expected at least one FAIL when ring is missing: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(statuses.get("ring_on_open"), "FAIL", statuses)
+        self.assertEqual(statuses.get("ring_after_kb_nav"), "FAIL", statuses)
+        self.assertEqual(statuses.get("esc_reopen_ring"), "FAIL", statuses)
 
     def test_fails_when_hover_does_not_lift(self):
         kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
         world = PauseShellFakeWorld(hover_lifts=False, **kwargs)
         code, report = self._run_against(world, "run_no_hover")
         self.assertEqual(code, 1, f"Missing hover lift must fail playtest: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(statuses.get("hover_lift_feats"), "FAIL", statuses)
 
     def test_fails_when_gamepad_rb_leaves_ring_on_previous_tab(self):
         kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
         world = PauseShellFakeWorld(rb_stale_ring=True, **kwargs)
         code, report = self._run_against(world, "run_stale_rb_ring")
         self.assertEqual(code, 1, f"Stale RB focus ring on previous tab must fail playtest: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(statuses.get("ring_after_gp_rb"), "FAIL", statuses)
+
+    def test_fails_when_ring_stays_visible_after_mouse_click(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(keep_ring_after_mouse=True, **kwargs)
+        code, report = self._run_against(world, "run_ring_after_mouse")
+        self.assertEqual(code, 1, f"Ring still visible after mouse click must fail: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(statuses.get("ring_hidden_after_mouse"), "FAIL", statuses)
+
+    def test_fails_when_mouse_click_frame_is_blank_or_uniform(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        # Shot #5 is the Feats mouse-click screenshot checked by ring_hidden_after_mouse.
+        for label, rgb in (("black", (0, 0, 0)), ("grey", (120, 120, 120))):
+            with self.subTest(frame=label):
+                world = PauseShellFakeWorld(blank_rgb_on_shot={5: rgb}, **kwargs)
+                code, report = self._run_against(world, f"run_blank_{label}")
+                self.assertEqual(code, 1, f"Blank {label} frame must fail ring_hidden_after_mouse: {report['checks']}")
+                statuses = {c["name"]: c["status"] for c in report["checks"]}
+                self.assertEqual(statuses.get("ring_hidden_after_mouse"), "FAIL", statuses)
+
+    def test_failed_shot_skips_dependent_ring_check_instead_of_reading_previous_frame(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        # Shot #3 is the Inventory screenshot checked by ring_after_kb_nav.
+        world = PauseShellFakeWorld(**kwargs)
+        code, report = self._run_against(world, "run_failed_shot", fail_on_shot=3)
+        self.assertNotEqual(code, 0, f"Failed screenshot must not exit 0: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(
+            statuses.get("ring_after_kb_nav"),
+            "SKIP",
+            f"Dependent ring check must SKIP when its shot failed instead of reading previous frame: {statuses}",
+        )
+
+    def test_failed_esc_reopen_ring_skips_gamepad_tour(self):
+        kwargs = dict(fb.MAP_PRESETS[fb.MOVEMENT_TEST_MAP])
+        world = PauseShellFakeWorld(reopen_missing_ring=True, **kwargs)
+        code, report = self._run_against(world, "run_reopen_no_ring")
+        self.assertEqual(code, 1, f"Missing focus ring on reopen must fail: {report['checks']}")
+        statuses = {c["name"]: c["status"] for c in report["checks"]}
+        self.assertEqual(statuses.get("esc_reopen_ring"), "FAIL", statuses)
+        self.assertEqual(statuses.get("gp_rb_inventory"), "SKIP", statuses)
+        self.assertEqual(statuses.get("ring_after_gp_rb"), "SKIP", statuses)
 
 
 if __name__ == "__main__":

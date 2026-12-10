@@ -162,6 +162,18 @@ class TestDefaultMaps(unittest.TestCase):
                               + "+".join(pp.DEFAULT_MAPS), text)
                 self.assertEqual("-CookAll" in text, all_maps)
 
+    def test_no_engine_changes_uses_nobuild_and_nocompileuat(self):
+        cmd = pp.build_uat_command("Development", list(pp.DEFAULT_MAPS), clean=True, no_build=True)
+        self.assertIn("-nobuild", cmd)
+        self.assertIn("-nocompileuat", cmd)
+        self.assertNotIn("-build", cmd)
+        self.assertNotIn("-iterate", cmd)
+        target_cmd = pp.build_target_command("LyraGame", "Development", no_engine_changes=True)
+        self.assertIn("LyraGame", target_cmd)
+        self.assertIn("Win64", target_cmd)
+        self.assertIn("Development", target_cmd)
+        self.assertIn("-NoEngineChanges", target_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

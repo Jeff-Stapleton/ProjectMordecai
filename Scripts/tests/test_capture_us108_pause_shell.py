@@ -294,6 +294,80 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
         self.assertAlmostEqual(skills_box[3], 53.0, delta=0.5, msg=f"Hovered inactive tab must be 53 px, not 56 px: {skills_box}")
         self.assertAlmostEqual(skills_box[1], 223.0, delta=0.5, msg=f"Hovered inactive tab top must be 223 px: {skills_box}")
 
+    def test_s5_whole_tab_bar_mouse_ring_rejects_blank_and_uniform_frames(self):
+        tab_boxes = {
+            "character": [529.0, 226.0, 171.0, 50.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 220.0, 148.0, 56.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, rgb in (("black", (0, 0, 0)), ("grey", (128, 128, 128))):
+                with self.subTest(frame=name):
+                    p = os.path.join(tmp, f"{name}.png")
+                    _save_solid(p, (1920, 1080), rgb)
+                    res = cap.measure_tab_bar_focus_rings(p, tab_boxes, "Diorama")
+                    self.assertFalse(res["all_hidden"], f"Blank {name} frame must NOT pass all_hidden: {res}")
+                    self.assertFalse(res.get("tab_bar_present"), f"Blank {name} frame must NOT report tab_bar_present: {res}")
+
+    def test_s6_tab_glyph_regions_rejects_label_without_glyph(self):
+        tab_boxes = {
+            "character": [529.0, 220.0, 171.0, 56.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 226.0, 148.0, 50.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "label_only.png")
+            img = Image.new("RGB", (1920, 1080), (22, 54, 52))
+            draw = ImageDraw.Draw(img)
+            for tid, (bx, by, bw, bh) in tab_boxes.items():
+                fill = (251, 243, 225) if tid == "character" else (34, 72, 70)
+                draw.rectangle([bx, by, bx + bw, by + bh], fill=fill, outline=(15, 20, 24), width=3)
+                # Draw high-contrast label starting at x+48, with NO glyph in [x+16..x+40].
+                lcol = (15, 20, 24) if tid == "character" else (255, 248, 234)
+                draw.rectangle([bx + 48, by + 16, bx + bw - 16, by + bh - 16], fill=lcol)
+            img.save(p)
+            res = cap.verify_tab_glyph_regions(p, tab_boxes)
+            self.assertFalse(res["all_glyphs_present"], f"Label at x+48 without glyph must fail S6: {res}")
+
+    def test_main_assertions_fail_unconditionally_when_probes_missing(self):
+        import json
+        from unittest import mock
+
+        empty_theme = {
+            "theme": "Diorama",
+            "marketing_presentation_clean": True,
+            "screenshots": {},
+            "tabs": {},
+            "focus_probe": {},
+            "mouse_probe": {},
+            "hud_veil_pixels": {},
+            "tab_glyph_regions": {},
+            "gamepad_probe": {},
+            "errors": [],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(cap, "capture_theme", side_effect=lambda _d, t: dict(empty_theme, theme=t)), \
+                    mock.patch.object(sys, "argv", ["capture_us108_pause_shell.py", "--out-dir", tmp]):
+                rc = cap.main()
+            self.assertEqual(rc, 1)
+            with open(os.path.join(tmp, "pause_captures_report.json"), encoding="utf-8") as f:
+                rep = json.load(f)
+            failed_names = [a["name"] for a in rep["assertions"] if not a["passed"]]
+            for needle in (
+                "Diorama/mouse_tab: S5 whole-tab-bar mouse ring check",
+                "Diorama/focus_tab: stale hover on Settings cleared",
+                "Diorama: S6 leading glyph pixels drawn on all 5 tabs",
+                "Diorama/gamepad_inventory: focus ring is on active Inventory tab",
+            ):
+                self.assertTrue(
+                    any(needle in name for name in failed_names),
+                    f"Expected unconditional FAIL assertion matching {needle!r}; got {failed_names}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
