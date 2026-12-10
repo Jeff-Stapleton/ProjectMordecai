@@ -233,16 +233,38 @@ def _compute_overall_passed(summary):
 
 
 def _has_hit1_label(state):
-    """Return True if any visible widget renders the 'Hit 1' combo label."""
+    """Return True if any visible widget renders the exact 'Hit 1' combo label."""
     if not isinstance(state, dict):
         return False
     for w in (state.get("widgets") or []):
         if not isinstance(w, dict) or w.get("visible", True) is False:
             continue
-        for t in (w.get("texts") or w.get("text") or []):
-            if "hit 1" in str(t).lower():
+        raw_texts = w.get("texts")
+        if raw_texts is None:
+            single = w.get("text")
+            raw_texts = [single] if isinstance(single, str) else (single or [])
+        for t in raw_texts:
+            if str(t).strip().lower() == "hit 1":
                 return True
     return False
+
+
+def _stage_axis_leg(bridge, hold_only, key, axis_idx, target_max, max_polls=120, poll_s=0.05):
+    """Hold movement key along an axis until player location[axis_idx] <= target_max, else raise."""
+    hold_only(key)
+    last_loc = [0.0, 0.0, 0.0]
+    for _ in range(max_polls):
+        loc = (bridge.state(["player"]).get("player") or {}).get("location") or [0.0, 0.0, 0.0]
+        last_loc = [float(v) for v in loc[:3]]
+        if last_loc[axis_idx] <= float(target_max):
+            return last_loc
+        bridge.wait(poll_s)
+    hold_only(None)
+    axis_name = ("X", "Y", "Z")[axis_idx]
+    raise RuntimeError(
+        f"Marketing staging leg {key!r} failed to reach {axis_name} <= {target_max} "
+        f"after {max_polls} polls (last location: {last_loc})"
+    )
 
 
 def _build_manifest_md(summary):
@@ -277,12 +299,12 @@ def _build_manifest_md(summary):
     hit1_note = (
         ' with the "Hit 1" light-combo HUD pill visible'
         if summary.get("still_01_has_hit1_label")
-        else ' (light-combo "Hit 1" pill checked via widget state)'
+        else ' (light-combo "Hit 1" pill not found in widget state)'
     )
     return f"""# Issue #242 Marketing Capture — Polished Pause Menu (Single-Device Keyboard/Mouse)
 
 ## Look For
-- **Beat 1 (`{STILL_1_FILENAME}`):** Live open-space arena movement and light-attack/spell cadence in the pickup-free southern lane of `DevTestMap` with the combat HUD (health, stamina, posture, spell points, weapon loadout, and spell bar) active{hit1_note}. AI is frozen (`-MordecaiMarketingFreezeAI`) for deterministic capture, so no enemy fight is staged in this still.
+- **Beat 1 (`{STILL_1_FILENAME}`):** Live open-space arena movement and light-attack/spell cadence in the southern lane of `DevTestMap` (outside pickup interaction range; arena pickup props such as the orb and cone remain visible while their world labels and prompts are hidden) with the combat HUD (health, stamina, posture, spell points, weapon loadout, and spell bar) active{hit1_note}. AI is frozen (`-MordecaiMarketingFreezeAI`) for deterministic capture, so no enemy fight is staged in this still.
 - **Beat 2 (`{STILL_2_FILENAME}`):** Opening the pause menu via `Escape` dims the live arena behind the translucent veil while keeping the combat HUD visible underneath; stepping through all 5 tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) with keyboard navigation (`Right` + `Enter`) holds every tab on screen >= 1.5 s (`{hold_lines}`), with `focus.input_type` observed as `{input_types}` across all sampled beats (single-device keyboard/mouse input; no gamepad input sent), leading tab icon glyphs, and the open-bottom `:focus-visible` ring on the active tab.
 - **Beat 3 (`{STILL_3_FILENAME}`):** Pressing `Escape` closes the pause shell cleanly back to open-space arena movement on `DevTestMap` with the combat HUD restored, followed by Restoration cast, dodge, and light attack in the clip.
 
@@ -291,7 +313,7 @@ def _build_manifest_md(summary):
   - One continuous {meta['duration_seconds']:.2f} s take ({meta['frame_count']} frames, `{meta['width']}x{meta['height']}`, `{meta['frame_rate']}` fps, `{meta['pixel_format']}`, {meta['size_bytes']} bytes).
   - Caption: Continuous take on `DevTestMap` showing live open-space southern-lane arena movement and actions with the combat HUD active, opening the pause shell via `Escape` and touring `Character`, `Skills`, `Feats`, `Inventory`, and `Settings` with keyboard navigation (holding each tab >= 1.5 s with `MouseAndKeyboard` input only, tab glyphs, and the `:focus-visible` focus ring), then closing back to open-space arena gameplay.
 - **Still 1:** `{STILL_1_FILENAME}` (`1920x1080`)
-  - Caption: Live arena gameplay on `DevTestMap` in the pickup-free southern lane with the combat HUD active{hit1_note} (AI frozen for capture; no enemy fight in frame).
+  - Caption: Live arena gameplay on `DevTestMap` in the southern lane (outside pickup interaction range; arena pickup props remain visible with labels and prompts hidden) with the combat HUD active{hit1_note} (AI frozen for capture; no enemy fight in frame).
 - **Still 2:** `{STILL_2_FILENAME}` (`1920x1080`)
   - Caption: Pause menu open over the dimmed arena on the `Inventory` tab in keyboard mode, showing tab icon glyphs, the `:focus-visible` focus ring on `Inventory`, the 8 filter chips, empty-state copy, and keyboard footer prompts.
 - **Still 3:** `{STILL_3_FILENAME}` (`1920x1080`)
@@ -301,8 +323,8 @@ def _build_manifest_md(summary):
 - **Package provenance:** `packaged_commit={summary.get('packaged_commit')}`, `packaged_dirty={summary.get('packaged_dirty')}`, `allow_stale={summary.get('allow_stale')}`.
 - **Map:** `{summary['map']}` — packaged Development build via `-MordecaiMarketingCapture`, `-MordecaiMarketingFreezeAI`, `ShowFlag.TextRender 0`, `-WINDOWED` + `r.SetRes 1920x1080w`, and `-MarketingFrameCapture` (`-BENCHMARK -FPS={FPS}`).
 - **Input device:** Single device (`MouseAndKeyboard` only; `focus.input_type` observed `{input_types}` at every sampled beat). No gamepad input is sent during the clip.
-- **Pickup prompts:** {pickup_note} Note: while paused within pickup range in normal gameplay, `UMordecaiPickupPromptWidget` (HUD, outside #242's file fence) remains visible under the translucent pause veil; this capture stays in the pickup-free southern lane.
-- **Marketing presentation notes:** Combat HUD is on; debug overlays, melee hit-shape draws, on-screen engine messages, and world name labels are off (verified by script). Damage numbers stay visible in marketing captures (#219); only enemy tags and world text labels are suppressed.
+- **Pickup prompts:** {pickup_note} Note: while paused within pickup range in normal gameplay, `UMordecaiPickupPromptWidget` (HUD, outside #242's file fence) remains visible under the translucent pause veil; this capture stays in the southern lane outside pickup interaction range (pickup props such as the orb and cone remain visible in the arena, while their world labels and prompts are hidden).
+- **Marketing presentation notes:** Combat HUD is on; debug overlays, melee hit-shape draws, on-screen engine messages, and world name labels are off (verified by script). No damage is dealt in this clip, so no damage pops appear; pop visibility in marketing captures is tracked in #219 / US-110.
 
 ## Numeric Verification (`verification.json`)
 - **ffprobe:** `{meta['width']}x{meta['height']}`, `{meta['pixel_format']}`, `{meta['frame_rate']}` fps, `{meta['frame_count']}` frames, `{meta['duration_seconds']:.3f} s`, `{meta['size_bytes']}` bytes (`metadata_passed: {summary['video']['metadata_passed']}`).
@@ -425,22 +447,12 @@ def main(argv=None):
             ),
         )
 
-        # Move along obstacle-free axis-aligned legs into the pickup-free southern open lane
-        # (~X=-620, Y=-420): DevTestMap walls sit at +-935, pickups at |X|<=400, Box_02 at
-        # X[-450..-350]/Y[-350..-250], Frontliners at (-400, +-500). Polling state(["player"])
-        # stops cleanly in open space well clear of the -935 south/west walls.
-        hold_only("S")
-        for _ in range(120):
-            loc = (bridge.state(["player"]).get("player") or {}).get("location") or [0.0, 0.0, 0.0]
-            if float(loc[0]) <= -600.0:
-                break
-            bridge.wait(0.05)
-        hold_only("A")
-        for _ in range(120):
-            loc = (bridge.state(["player"]).get("player") or {}).get("location") or [0.0, 0.0, 0.0]
-            if float(loc[1]) <= -380.0:
-                break
-            bridge.wait(0.05)
+        # Move along obstacle-free axis-aligned legs into the southern open lane outside pickup
+        # interaction range (~X=-620, Y=-420): DevTestMap walls sit at +-935, pickups at |X|<=400,
+        # Box_02 at X[-450..-350]/Y[-350..-250], Frontliners at (-400, +-500). Polling state(["player"])
+        # stops cleanly in open space well clear of the -935 south/west walls and raises loudly on stall.
+        _stage_axis_leg(bridge, hold_only, "S", axis_idx=0, target_max=-600.0, max_polls=120, poll_s=0.05)
+        _stage_axis_leg(bridge, hold_only, "A", axis_idx=1, target_max=-380.0, max_polls=120, poll_s=0.05)
         hold_only(None)
         wait_frames(2)
 

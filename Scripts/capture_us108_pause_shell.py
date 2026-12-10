@@ -39,6 +39,11 @@ THEME_FOCUS_RGB = {
     "Diorama": (255, 255, 255),
     "HighContrast": (255, 255, 0),
 }
+# Expected Tin Tally Ink outline sRGB colors and per-channel tolerances (keyed by THEMES).
+THEME_INK_SPEC = {
+    "Diorama": {"rgb": (15, 20, 24), "tol": 18},
+    "HighContrast": {"rgb": (0, 0, 0), "tol": 12},
+}
 # Meaningful theme-distinct thresholds (US-242 / issue #242): reject tiny <25% or low-RMS diffs.
 THEME_DISTINCT_MIN_RATIO = 0.25
 THEME_DISTINCT_MIN_RMS = 8.0
@@ -187,12 +192,11 @@ def _measure_tab_ink_outline_on_rgb(rgb, tab_box_px, theme="Diorama"):
     right = left + bw
     bottom = top + bh
 
-    if theme == "HighContrast":
-        ink_rgb = (0, 0, 0)
-        ink_tol = 12
-    else:
-        ink_rgb = (15, 20, 24)
-        ink_tol = 18
+    if theme not in THEMES or theme not in THEME_INK_SPEC:
+        raise ValueError(f"Unknown theme {theme!r}; expected one of {THEMES}")
+    ink_spec = THEME_INK_SPEC[theme]
+    ink_rgb = ink_spec["rgb"]
+    ink_tol = ink_spec["tol"]
 
     margin_x = max(2, int(round(3.0 * sx)))
     x_start = max(0, int(math.floor(left)) + margin_x)

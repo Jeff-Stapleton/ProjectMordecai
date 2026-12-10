@@ -421,6 +421,19 @@ class TestUs108Playtest(unittest.TestCase):
                     violations.append(
                         f"line {node.lineno}: self.{h}(...) used directly as boolean condition (always truthy tuple)"
                     )
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                h = helper_name(node.operand)
+                if h is not None:
+                    violations.append(
+                        f"line {node.lineno}: `not self.{h}(...)` negates an always-truthy (ok, data) tuple"
+                    )
+            elif isinstance(node, ast.BoolOp):
+                for val in node.values:
+                    h = helper_name(val)
+                    if h is not None:
+                        violations.append(
+                            f"line {node.lineno}: boolean expression uses `self.{h}(...)` tuple directly instead of unpacked ok"
+                        )
         return unpacked_count, violations
 
     def test_source_all_step_helper_calls_unpack_tuple(self):
