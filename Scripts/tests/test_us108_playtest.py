@@ -378,6 +378,59 @@ class TestUs108Playtest(unittest.TestCase):
         self.assertEqual(statuses.get("gp_rb_inventory"), "SKIP", statuses)
         self.assertEqual(statuses.get("ring_after_gp_rb"), "SKIP", statuses)
 
+    def test_source_all_step_helper_calls_unpack_tuple(self):
+        """Parse us108_pause_shell.py and fail if any step-helper result is assigned to a single name."""
+        import ast
+
+        helpers = {"expect", "attempt", "shot", "_kb_step", "click_button", "press"}
+        src_path = os.path.abspath(us108.__file__)
+        with open(src_path, encoding="utf-8") as f:
+            tree = ast.parse(f.read(), filename=src_path)
+
+        def helper_name(node):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "self"
+                and node.func.attr in helpers
+            ):
+                return node.func.attr
+            return None
+
+        unpacked_count = 0
+        violations = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                h = helper_name(node.value)
+                if h is not None:
+                    for target in node.targets:
+                        if isinstance(target, ast.Tuple) and len(target.elts) == 2:
+                            unpacked_count += 1
+                        else:
+                            violations.append(
+                                f"line {node.lineno}: self.{h}(...) assigned to {ast.dump(target)} instead of (ok, _)"
+                            )
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                h = helper_name(node.value)
+                if h is not None:
+                    violations.append(
+                        f"line {node.lineno}: self.{h}(...) assigned to annotated single target {ast.dump(node.target)}"
+                    )
+            elif isinstance(node, (ast.If, ast.While)):
+                h = helper_name(node.test)
+                if h is not None:
+                    violations.append(
+                        f"line {node.lineno}: self.{h}(...) used directly as boolean condition (always truthy tuple)"
+                    )
+
+        self.assertEqual(violations, [], "Step-helper tuple unpacking violations:\n" + "\n".join(violations))
+        self.assertGreaterEqual(
+            unpacked_count,
+            19,
+            f"Expected at least 19 unpacked step-helper calls in us108_pause_shell.py, found {unpacked_count}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

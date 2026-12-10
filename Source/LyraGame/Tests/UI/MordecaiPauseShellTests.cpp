@@ -1430,35 +1430,50 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 	TestEqual("S4: Focus ring restored on reopen ActivateWidget() after mouse click",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
 
-	// 4c-pre) Round 3 Should-Fix: Slate's synthesized zero-delta OnMouseEnter under a parked cursor
-	// on open/reopen must NOT light up or lift Settings until real pointer movement occurs.
-	const FPointerEvent ZeroDeltaHoverEvent;
+	// 4c-pre) Round 3 & Round 4 Should-Fix: Slate's real hover order:
+	// (a) Zero-delta synthesized OnMouseEnter under a parked cursor on reopen must NOT lift Settings;
+	// (b) A subsequent real OnMouseMove with NO re-enter must lift Settings to 53 px;
+	// (c) After keyboard nav clears hover while cursor stays parked on Settings, a zero-delta move
+	//     must keep Settings idle and a small real nudge must re-lift Settings to 53 px.
+	const FPointerEvent ZeroDeltaHoverEvent(
+		0,
+		FVector2D(1300.f, 250.f),
+		FVector2D(1300.f, 250.f),
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.f,
+		FModifierKeysState());
 	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), ZeroDeltaHoverEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	TestTrue("Synthesized zero-delta Enter marks SettingsBtn hovered in Slate", SettingsBtn->IsHovered());
 	const FSlateRect SynthesizedHoverSettingsRect = CachedRect(SettingsBtn);
 	TestTrue(FString::Printf(TEXT("Synthesized zero-delta hover on reopen must keep Settings at 50 px idle (got %.1f)"),
 		SynthesizedHoverSettingsRect.Bottom - SynthesizedHoverSettingsRect.Top),
 		FMath::IsNearlyEqual(SynthesizedHoverSettingsRect.Bottom - SynthesizedHoverSettingsRect.Top, 50.f, 1.5f));
 	TestTrue("Synthesized zero-delta hover on reopen keeps Settings fill at PlateRaised",
 		SettingsBtn->GetBackgroundColor().Equals(ThemeSub->GetActiveColors().PlateRaised, 0.01f));
-	SettingsBtn->GetCachedWidget()->OnMouseLeave(ZeroDeltaHoverEvent);
 
-	// 4c) Must-Fix item 9: Real pointer movement enables hover lift on Settings, and keyboard navigation clears stale hover.
-	const FPointerEvent RealMouseMoveEvent(
+	// Real Move with NO re-enter (Slate routes leaf OnMouseMove -> unhandled -> bubbles to PauseSlate).
+	const FPointerEvent RealMoveNoReenterEvent(
 		0,
+		FVector2D(1312.f, 250.f),
 		FVector2D(1300.f, 250.f),
-		FVector2D(1280.f, 250.f),
 		TSet<FKey>(),
 		EKeys::Invalid,
 		0.f,
 		FModifierKeysState());
-	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), RealMouseMoveEvent);
-	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), RealMouseMoveEvent);
+	const FReply LeafMoveReply = SettingsBtn->GetCachedWidget()->OnMouseMove(
+		SettingsBtn->GetCachedGeometry(), RealMoveNoReenterEvent);
+	TestFalse("SButton::OnMouseMove leaves uncaptured move unhandled so PauseMenu receives it",
+		LeafMoveReply.IsEventHandled());
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), RealMoveNoReenterEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	const FSlateRect HoveredSettingsRect = CachedRect(SettingsBtn);
-	TestTrue(FString::Printf(TEXT("Settings lifts to 53 px after real pointer movement + hover (got %.1f)"),
+	TestTrue(FString::Printf(TEXT("Settings lifts to 53 px on real pointer move after zero-delta Enter with no re-enter (got %.1f)"),
 		HoveredSettingsRect.Bottom - HoveredSettingsRect.Top),
 		FMath::IsNearlyEqual(HoveredSettingsRect.Bottom - HoveredSettingsRect.Top, 53.f, 1.5f));
+
+	// Keyboard nav clears stale hover while mouse stays parked on Settings (IsHovered stays true).
 	Slate.SetUserFocus(0, InventoryBtn->GetCachedWidget(), EFocusCause::Navigation);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	const FSlateRect NavSettingsRect = CachedRect(SettingsBtn);
@@ -1467,7 +1482,43 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 		FMath::IsNearlyEqual(NavSettingsRect.Bottom - NavSettingsRect.Top, 50.f, 1.5f));
 	TestTrue("Stale hover on Settings returns fill to PlateRaised",
 		SettingsBtn->GetBackgroundColor().Equals(ThemeSub->GetActiveColors().PlateRaised, 0.01f));
-	SettingsBtn->GetCachedWidget()->OnMouseLeave(RealMouseMoveEvent);
+	TestTrue("Cursor remains parked over SettingsBtn after keyboard nav", SettingsBtn->IsHovered());
+
+	// Zero-delta move while parked keeps Settings idle; small real nudge (2 px) re-lifts Settings.
+	const FPointerEvent ParkedZeroDeltaMoveEvent(
+		0,
+		FVector2D(1312.f, 250.f),
+		FVector2D(1312.f, 250.f),
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.f,
+		FModifierKeysState());
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), ParkedZeroDeltaMoveEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect ParkedZeroRect = CachedRect(SettingsBtn);
+	TestTrue(FString::Printf(TEXT("Zero-delta move on parked mouse keeps Settings at 50 px idle (got %.1f)"),
+		ParkedZeroRect.Bottom - ParkedZeroRect.Top),
+		FMath::IsNearlyEqual(ParkedZeroRect.Bottom - ParkedZeroRect.Top, 50.f, 1.5f));
+
+	const FPointerEvent ParkedNudgeMoveEvent(
+		0,
+		FVector2D(1314.f, 250.f),
+		FVector2D(1312.f, 250.f),
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.f,
+		FModifierKeysState());
+	const FReply NudgeLeafReply = SettingsBtn->GetCachedWidget()->OnMouseMove(
+		SettingsBtn->GetCachedGeometry(), ParkedNudgeMoveEvent);
+	TestFalse("Parked nudge move bubbles unhandled from SButton to PauseMenu",
+		NudgeLeafReply.IsEventHandled());
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), ParkedNudgeMoveEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect NudgedSettingsRect = CachedRect(SettingsBtn);
+	TestTrue(FString::Printf(TEXT("Nudge on mouse parked on Settings re-lifts tab to 53 px without re-enter (got %.1f)"),
+		NudgedSettingsRect.Bottom - NudgedSettingsRect.Top),
+		FMath::IsNearlyEqual(NudgedSettingsRect.Bottom - NudgedSettingsRect.Top, 53.f, 1.5f));
+	SettingsBtn->GetCachedWidget()->OnMouseLeave(ParkedNudgeMoveEvent);
 
 	// 5) Must-Fix #5: Gamepad RB after mouse-clicking Feats moves focus ring to active Inventory
 	// even when CommonUI's HandleInputMethodChanged queued a deferred SetUserFocus(Feats) on LocalPlayer.

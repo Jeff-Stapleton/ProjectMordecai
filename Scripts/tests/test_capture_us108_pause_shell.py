@@ -358,8 +358,11 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
                 rep = json.load(f)
             failed_names = [a["name"] for a in rep["assertions"] if not a["passed"]]
             for needle in (
+                "Diorama/focus_closeup: .tt-focus--own ring visible on keyboard focus",
+                "Diorama/mouse_closeup: :focus-visible hides ring after mouse click",
                 "Diorama/mouse_tab: S5 whole-tab-bar mouse ring check",
                 "Diorama/focus_tab: stale hover on Settings cleared",
+                "Diorama: HUD pixels remain visible under translucent veil",
                 "Diorama: S6 leading glyph pixels drawn on all 5 tabs",
                 "Diorama/gamepad_inventory: focus ring is on active Inventory tab",
             ):
@@ -367,6 +370,89 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
                     any(needle in name for name in failed_names),
                     f"Expected unconditional FAIL assertion matching {needle!r}; got {failed_names}",
                 )
+
+    def test_s5_tab_bar_present_rejects_veil_tinted_noise_without_tab_bar(self):
+        import random
+
+        tab_boxes = {
+            "character": [529.0, 226.0, 171.0, 50.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 220.0, 148.0, 56.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        rng = random.Random(24204)
+        # Non-uniform veil-tinted scene noise (no tab bar drawn): bright veiled HUD + arena
+        # background make frame_non_blank=True, while the tab-bar band contains noisy veil-darkened
+        # pixels (mean luma >= 40, frequent pixels <= 45) that fooled the old loose ink check.
+        img = Image.new("RGB", (1920, 1080), (42, 46, 48))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([32, 32, 488, 184], fill=(40, 90, 80), outline=(239, 226, 194), width=3)
+        draw.rectangle([0, 540, 1920, 1080], fill=(70, 74, 72))
+        px = img.load()
+        for y in range(200, 300):
+            for x in range(500, 1450):
+                base = 38 + rng.randint(-20, 24)
+                r = max(0, min(255, base + rng.randint(-4, 4)))
+                g = max(0, min(255, base + 4 + rng.randint(-4, 4)))
+                b = max(0, min(255, base + 6 + rng.randint(-4, 4)))
+                px[x, y] = (r, g, b)
+        with tempfile.TemporaryDirectory() as tmp:
+            noise_path = os.path.join(tmp, "veil_noise.png")
+            img.save(noise_path)
+            res = cap.measure_tab_bar_focus_rings(noise_path, tab_boxes, "Diorama")
+            self.assertTrue(res["frame_non_blank"], res)
+            self.assertFalse(
+                res["tab_bar_present"],
+                f"Non-uniform veil-tinted noise with no tab bar must fail tab_bar_present: {res}",
+            )
+            self.assertFalse(res["all_hidden"], res)
+
+    def test_s5_tab_bar_present_pins_ink_outline_coverage_criterion(self):
+        tab_boxes = {
+            "character": [529.0, 226.0, 171.0, 50.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 220.0, 148.0, 56.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1) All 5 tabs drawn with proper Diorama ink outline (15, 20, 24) + interior contrast -> PASS.
+            good_path = os.path.join(tmp, "all_five_outlined.png")
+            img_good = Image.new("RGB", (1920, 1080), (60, 63, 64))
+            dg = ImageDraw.Draw(img_good)
+            for tid, (bx, by, bw, bh) in tab_boxes.items():
+                fill = (251, 243, 225) if tid == "feats" else (28, 64, 62)
+                dg.rectangle([bx, by, bx + bw, by + bh], fill=fill, outline=(15, 20, 24), width=3)
+            img_good.save(good_path)
+            good_res = cap.measure_tab_bar_focus_rings(good_path, tab_boxes, "Diorama")
+            self.assertTrue(good_res["tab_bar_present"], good_res)
+            self.assertTrue(good_res["all_hidden"], good_res)
+
+            # 2) Same 5 tabs with interior fills, but Feats is missing its top ink outline -> FAIL.
+            missing_ink_path = os.path.join(tmp, "missing_feats_ink.png")
+            img_bad = img_good.copy()
+            db = ImageDraw.Draw(img_bad)
+            bx, by, bw, bh = tab_boxes["feats"]
+            db.rectangle([bx, by, bx + bw, by + bh], fill=(251, 243, 225))
+            img_bad.save(missing_ink_path)
+            bad_res = cap.measure_tab_bar_focus_rings(missing_ink_path, tab_boxes, "Diorama")
+            self.assertFalse(bad_res["per_tab"]["feats"]["tab_outline_present"], bad_res["per_tab"]["feats"])
+            self.assertFalse(bad_res["tab_bar_present"], bad_res)
+            self.assertFalse(bad_res["all_hidden"], bad_res)
+
+            # 3) Partial ink outline (< 75% coverage on Skills) -> FAIL.
+            partial_ink_path = os.path.join(tmp, "partial_skills_ink.png")
+            img_part = img_good.copy()
+            dp = ImageDraw.Draw(img_part)
+            sx0, sy0, sw, sh = tab_boxes["skills"]
+            # Erase right 60% of Skills top border with interior fill so ink coverage is ~40%.
+            dp.rectangle([sx0 + int(sw * 0.40), sy0, sx0 + sw, sy0 + 6], fill=(28, 64, 62))
+            img_part.save(partial_ink_path)
+            part_res = cap.measure_tab_bar_focus_rings(partial_ink_path, tab_boxes, "Diorama")
+            self.assertFalse(part_res["per_tab"]["skills"]["tab_outline_present"], part_res["per_tab"]["skills"])
+            self.assertFalse(part_res["tab_bar_present"], part_res)
+            self.assertFalse(part_res["all_hidden"], part_res)
 
 
 if __name__ == "__main__":
