@@ -47,8 +47,8 @@ STORY = "US-108"
 COVERS = ("US-242",)
 PENDING = {
     "US-242:AC-242.3b": (
-        "bridge cannot drive: press-and-hold mouse button while capturing a frame "
-        "(bridge click is atomic down+up)"
+        "bridge cannot drive: gap B2 (Specs/agent_playtest_plan_v1.md:560) — "
+        "mouse button hold/release while capturing a frame is not exposed by the bridge"
     ),
 }
 TITLE = "US-108 / US-242 Tin Tally pause shell playtest (Tier 4, keyboard + mouse/hover + gamepad)"
@@ -208,17 +208,24 @@ class PauseShellPlaytest(kit.PlaytestRun):
         def fn():
             if not self.screens:
                 return "FAIL", "no bridge screenshot captured for focus-ring check", {}
-            shot_path = self.screens[-1]["path"]
+            last_shot = self.screens[-1]
+            shot_path = last_shot["path"]
+            if last_shot.get("uniform"):
+                return (
+                    "FAIL",
+                    f"shot={os.path.basename(shot_path)} is blank/uniform (cannot verify focus ring)",
+                    {"uniform": True, "shot": os.path.basename(shot_path)},
+                )
             st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
             boxes = _tab_boxes_px(st)
             if len(boxes) != 5:
                 return "FAIL", f"expected 5 tab boxes, got {sorted(boxes.keys())}", st
             rings = cap.measure_tab_bar_focus_rings(shot_path, boxes, theme="Diorama")
             if expect_all_hidden:
-                ok = bool(rings["all_hidden"])
+                ok = bool(rings.get("tab_bar_present")) and bool(rings.get("all_hidden"))
                 detail = (
-                    f"shot={os.path.basename(shot_path)} all_hidden={ok} "
-                    f"detected={rings['detected_tabs']} max_cov={rings['max_coverage_pct']}%"
+                    f"shot={os.path.basename(shot_path)} tab_bar_present={rings.get('tab_bar_present')} "
+                    f"all_hidden={ok} detected={rings['detected_tabs']} max_cov={rings['max_coverage_pct']}%"
                 )
                 return ("PASS" if ok else "FAIL"), detail, rings
             per_tab = rings["per_tab"]
@@ -241,7 +248,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
 
     def steps(self):
         # 1. Live HUD on screen
-        hud_ok = self.expect(
+        hud_ok, _ = self.expect(
             "hud_ready",
             "pause_menu.open==false && pickups.prompt.hint_visible==true",
             timeout_s=HUD_TIMEOUT_S,
@@ -277,8 +284,8 @@ class PauseShellPlaytest(kit.PlaytestRun):
             )
             return ("PASS" if ok else "FAIL"), detail, st
 
-        shell_ok = self.attempt("escape_open_shell", open_and_verify, needs=hud_ok, needs_why="HUD not ready")
-        open_shot_ok = self.shot(
+        shell_ok, _ = self.attempt("escape_open_shell", open_and_verify, needs=hud_ok, needs_why="HUD not ready")
+        open_shot_ok, _ = self.shot(
             "Pause shell opened via Escape on Character tab with keyboard focus ring",
             needs=shell_ok,
         )
@@ -290,8 +297,8 @@ class PauseShellPlaytest(kit.PlaytestRun):
         )
 
         # 3. Keyboard Right + Enter through Skills -> Feats -> Inventory -> Settings
-        s_ok = self._kb_step("kb_tab_skills", "Right", "skills", needs=shell_ok, needs_why="shell did not open")
-        f_ok = self._kb_step("kb_tab_feats", "Right", "feats", needs=s_ok, needs_why="skills step failed")
+        s_ok, _ = self._kb_step("kb_tab_skills", "Right", "skills", needs=shell_ok, needs_why="shell did not open")
+        f_ok, _ = self._kb_step("kb_tab_feats", "Right", "feats", needs=s_ok, needs_why="skills step failed")
 
         def validate_inventory(st):
             filters = _filter_labels(st)
@@ -304,11 +311,11 @@ class PauseShellPlaytest(kit.PlaytestRun):
             )
             return ok, f"filters={filters}, list_placeholder={inv_tab.get('list_placeholder')!r}"
 
-        i_ok = self._kb_step(
+        i_ok, _ = self._kb_step(
             "kb_tab_inventory", "Right", "inventory",
             extra_validator=validate_inventory, needs=f_ok, needs_why="feats step failed",
         )
-        inv_shot_ok = self.shot("Inventory tab reached via keyboard navigation", needs=i_ok)
+        inv_shot_ok, _ = self.shot("Inventory tab reached via keyboard navigation", needs=i_ok)
         self._check_ring_on_last_shot(
             "ring_after_kb_nav",
             "inventory",
@@ -321,14 +328,14 @@ class PauseShellPlaytest(kit.PlaytestRun):
             ok = "Coming Soon" in texts
             return ok, f"has_ComingSoon={ok}"
 
-        set_ok = self._kb_step(
+        set_ok, _ = self._kb_step(
             "kb_tab_settings", "Right", "settings",
             extra_validator=validate_settings, needs=i_ok, needs_why="inventory step failed",
         )
         self.shot("Settings tab reached via keyboard navigation showing Coming Soon", needs=set_ok)
 
         # 4. Keyboard Left + Enter back to Inventory
-        left_ok = self._kb_step(
+        left_ok, _ = self._kb_step(
             "kb_left_inventory", "Left", "inventory",
             needs=set_ok, needs_why="settings step failed",
         )
@@ -357,7 +364,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             detail = f"feats center_1080.y {idle_y} -> {hovered_y} (delta={delta_y} design px)"
             return ("PASS" if ok else "FAIL"), detail, after_st
 
-        hover_ok = self.attempt(
+        hover_ok, _ = self.attempt(
             "hover_lift_feats",
             check_hover_lift,
             needs=left_ok,
@@ -365,7 +372,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
         )
 
         # 6. Mouse click on Feats tab (dismisses :focus-visible across ALL 5 tabs)
-        click_ok = self.click_button(
+        click_ok, _ = self.click_button(
             "mouse_click_feats",
             button_id="feats",
             then='pause_menu.open==true && pause_menu.active_tab=="feats"',
@@ -375,7 +382,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
         )
         if click_ok:
             self.bridge.wait(0.2)
-        mouse_shot_ok = self.shot("Feats tab after mouse click (:focus-visible ring hidden)", needs=click_ok)
+        mouse_shot_ok, _ = self.shot("Feats tab after mouse click (:focus-visible ring hidden)", needs=click_ok)
         self._check_ring_on_last_shot(
             "ring_hidden_after_mouse",
             expected_tab=None,
@@ -398,27 +405,36 @@ class PauseShellPlaytest(kit.PlaytestRun):
             st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
             return "PASS", "reopened on remembered feats tab via Escape", st
 
-        reopen_ok = self.attempt(
+        reopen_ok, _ = self.attempt(
             "esc_reopen_ring",
             reopen_and_check_ring,
             needs=click_ok,
             needs_why="mouse click step failed",
         )
-        reopen_shot_ok = self.shot("Feats tab after Escape reopen (focus ring restored)", needs=reopen_ok)
-        if reopen_shot_ok:
-            # Verify focus ring returned on Feats in the reopen frame; fail esc_reopen_ring if missing.
-            shot_path = self.screens[-1]["path"]
-            st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
-            rings = cap.measure_tab_bar_focus_rings(shot_path, _tab_boxes_px(st), theme="Diorama")
-            feats_info = rings["per_tab"].get("feats") or {}
-            if not feats_info.get("focus_ring_detected"):
+        reopen_shot_ok, _ = self.shot("Feats tab after Escape reopen (focus ring restored)", needs=reopen_ok)
+        if reopen_ok:
+            fail_reason = None
+            if not reopen_shot_ok or not self.screens:
+                fail_reason = "reopened on feats but reopen screenshot failed"
+            elif self.screens[-1].get("uniform"):
+                fail_reason = (
+                    f"reopened on feats but {os.path.basename(self.screens[-1]['path'])} is blank/uniform"
+                )
+            else:
+                shot_path = self.screens[-1]["path"]
+                st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
+                rings = cap.measure_tab_bar_focus_rings(shot_path, _tab_boxes_px(st), theme="Diorama")
+                feats_info = rings["per_tab"].get("feats") or {}
+                if not feats_info.get("focus_ring_detected"):
+                    fail_reason = (
+                        f"reopened on feats but focus ring missing in {os.path.basename(shot_path)} "
+                        f"(cov={feats_info.get('focus_ring_coverage_pct')}%, detected={rings['detected_tabs']})"
+                    )
+            if fail_reason is not None:
                 for chk in reversed(self.checks):
                     if chk["name"] == "esc_reopen_ring":
                         chk["status"] = "FAIL"
-                        chk["detail"] = (
-                            f"reopened on feats but focus ring missing in {os.path.basename(shot_path)} "
-                            f"(cov={feats_info.get('focus_ring_coverage_pct')}%, detected={rings['detected_tabs']})"
-                        )
+                        chk["detail"] = fail_reason
                         reopen_ok = False
                         break
 
@@ -433,7 +449,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             ("gp_lb_skills", "Gamepad_LeftShoulder", "skills"),
         )
         for check_name, key_name, target_tab in gp_ring:
-            gp_ok = self.press(
+            gp_ok, _ = self.press(
                 check_name,
                 key_name,
                 then=f'pause_menu.open==true && pause_menu.active_tab=="{target_tab}"',
@@ -445,7 +461,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             if check_name == "gp_rb_inventory":
                 if gp_ok:
                     self.bridge.wait(0.2)
-                rb_shot_ok = self.shot(
+                rb_shot_ok, _ = self.shot(
                     "Gamepad RB switch to Inventory (focus ring on active Inventory tab, not Feats)",
                     needs=gp_ok,
                 )
@@ -459,7 +475,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             elif check_name == "gp_rb_character":
                 self.shot("Gamepad mode on Character tab with LB/RB shoulder caps and focus ring", needs=gp_ok)
 
-        b_ok = self.press(
+        b_ok, _ = self.press(
             "gp_b_close",
             "Gamepad_FaceButton_Right",
             then="pause_menu.open==false",
@@ -468,7 +484,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             needs=gp_ok,
             needs_why="gamepad tab ring failed",
         )
-        start_ok = self.press(
+        start_ok, _ = self.press(
             "gp_start_reopen",
             "Gamepad_Special_Right",
             then='pause_menu.open==true && pause_menu.active_tab=="skills"',
@@ -477,7 +493,7 @@ class PauseShellPlaytest(kit.PlaytestRun):
             needs=b_ok,
             needs_why="gamepad B did not close menu",
         )
-        esc_ok = self.press(
+        esc_ok, _ = self.press(
             "escape_close",
             "Escape",
             then="pause_menu.open==false",

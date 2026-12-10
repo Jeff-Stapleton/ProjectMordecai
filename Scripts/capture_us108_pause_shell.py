@@ -170,23 +170,83 @@ def _measure_focus_ring_on_rgb(rgb, tab_box_px, theme):
     }
 
 
+def _measure_tab_ink_outline_on_rgb(rgb, tab_box_px):
+    """Positive evidence that the Tin Tally tab ink outline and interior are actually drawn."""
+    w, h = rgb.size
+    sx, sy = w / 1920.0, h / 1080.0
+    left, top, bw, bh = [float(v) for v in tab_box_px[:4]]
+    right = left + bw
+    bottom = top + bh
+
+    margin_x = max(2, int(round(3.0 * sx)))
+    x_start = max(0, int(math.floor(left)) + margin_x)
+    x_end = min(w - 1, int(math.ceil(right)) - margin_x)
+    y_top_lo = max(0, int(math.floor(top)) - max(1, int(math.ceil(1.0 * sy))))
+    y_top_hi = min(h - 1, int(math.ceil(top)) + max(4, int(math.ceil(5.0 * sy))))
+
+    total_cols = max(0, x_end - x_start + 1)
+    covered_cols = 0
+    for x in range(x_start, x_end + 1):
+        col_hit = False
+        for y in range(y_top_lo, y_top_hi + 1):
+            r, g, b = rgb.getpixel((x, y))
+            if r <= 45 and g <= 45 and b <= 50:
+                col_hit = True
+                break
+        if col_hit:
+            covered_cols += 1
+
+    ink_cov_pct = (100.0 * covered_cols / total_cols) if total_cols > 0 else 0.0
+    ix0 = max(0, int(round(left + 8.0 * sx)))
+    iy0 = max(0, int(round(top + 8.0 * sy)))
+    ix1 = min(w, int(round(right - 8.0 * sx)))
+    iy1 = min(h, int(round(bottom - 8.0 * sy)))
+    interior_mean_luma = 0.0
+    if ix1 > ix0 + 1 and iy1 > iy0 + 1:
+        interior = rgb.crop((ix0, iy0, ix1, iy1)).convert("L")
+        interior_mean_luma = round(ImageStat.Stat(interior).mean[0], 2)
+
+    min_cols = 14 if h < 1000 else 20
+    return {
+        "ink_outline_coverage_pct": round(ink_cov_pct, 2),
+        "interior_mean_luma": interior_mean_luma,
+        "tab_outline_present": (
+            total_cols >= min_cols
+            and ink_cov_pct >= 50.0
+            and interior_mean_luma >= 40.0
+        ),
+    }
+
+
 def measure_tab_bar_focus_rings(src_path, tab_boxes_px, theme="Diorama"):
     """Measure .tt-focus--own stroke coverage across ALL tabs in the tab bar (S5)."""
     with Image.open(src_path) as img:
         rgb = img.convert("RGB")
+        frame_max_stddev = round(max(ImageStat.Stat(rgb).stddev), 2)
+        frame_non_blank = frame_max_stddev >= 5.0
         per_tab = {}
         for tid, box in tab_boxes_px.items():
-            per_tab[tid] = _measure_focus_ring_on_rgb(rgb, box, theme)
+            entry = _measure_focus_ring_on_rgb(rgb, box, theme)
+            entry.update(_measure_tab_ink_outline_on_rgb(rgb, box))
+            per_tab[tid] = entry
         detected_tabs = [tid for tid, m in per_tab.items() if m["focus_ring_detected"]]
         max_cov = max((m["focus_ring_coverage_pct"] for m in per_tab.values()), default=0.0)
+        tab_bar_present = (
+            frame_non_blank
+            and len(per_tab) == 5
+            and all(m["tab_outline_present"] for m in per_tab.values())
+        )
         all_hidden = (
-            len(per_tab) > 0
+            tab_bar_present
             and len(detected_tabs) == 0
             and max_cov <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT
         )
         return {
             "path": os.path.abspath(src_path),
             "theme": theme,
+            "frame_max_stddev": frame_max_stddev,
+            "frame_non_blank": frame_non_blank,
+            "tab_bar_present": tab_bar_present,
             "per_tab": per_tab,
             "detected_tabs": detected_tabs,
             "max_coverage_pct": round(max_cov, 2),
@@ -203,11 +263,12 @@ def verify_tab_glyph_regions(src_path, tab_boxes_px, min_stddev=TAB_GLYPH_MIN_ST
         per_tab = {}
         for tid, box in tab_boxes_px.items():
             bx, by, bw, bh = [float(v) for v in box[:4]]
-            # Leading glyph sits on the left interior (16 px padding + 24x24 glyph, avoiding 3-4 px outline).
-            gx0 = max(0, int(round(bx + 12.0 * sx)))
-            gy0 = max(0, int(round(by + 8.0 * sy)))
-            gx1 = min(w, int(round(bx + min(bw - 12.0 * sx, 52.0 * sx))))
-            gy1 = min(h, int(round(by + bh - 8.0 * sy)))
+            # Leading glyph sits strictly inside [x+16..x+40] (16 px padding + 24x24 glyph),
+            # stopping cleanly before the 8 px gap and tab label at x+48.
+            gx0 = max(0, int(round(bx + 16.0 * sx)))
+            gy0 = max(0, int(round(by + 10.0 * sy)))
+            gx1 = min(w, int(round(bx + min(bw - 16.0 * sx, 40.0 * sx))))
+            gy1 = min(h, int(round(by + bh - 10.0 * sy)))
             if gx1 <= gx0 + 2 or gy1 <= gy0 + 2:
                 per_tab[tid] = {"roi_px": [gx0, gy0, gx1, gy1], "max_stddev": 0.0, "glyph_present": False}
                 continue
@@ -640,57 +701,53 @@ def main():
                 st["non_blank"] and st["width"] >= min_w and st["height"] >= min_h,
                 f"{st['width']}x{st['height']} max_stddev={st['max_stddev']}",
             )
-        if "focus_closeup" in tdata["screenshots"]:
-            fc = tdata["screenshots"]["focus_closeup"]
-            assert_check(
-                f"{theme}/focus_closeup: .tt-focus--own ring visible on keyboard focus (>=80% horizontal coverage)",
-                bool(fc.get("focus_ring_detected")),
-                f"coverage={fc.get('focus_ring_coverage_pct')}% "
-                f"({fc.get('focus_ring_covered_cols')}/{fc.get('focus_ring_total_cols')} cols, "
-                f"{fc.get('focus_ring_matching_px')}/{fc.get('focus_ring_band_px')} px) "
-                f"target_rgb={fc.get('focus_ring_target_rgb')}",
-            )
-        if "mouse_closeup" in tdata["screenshots"]:
-            mc = tdata["screenshots"]["mouse_closeup"]
-            assert_check(
-                f"{theme}/mouse_closeup: :focus-visible hides ring after mouse click (<=5% horizontal coverage)",
-                (not bool(mc.get("focus_ring_detected")))
-                and float(mc.get("focus_ring_coverage_pct", 100.0)) <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT,
-                f"coverage={mc.get('focus_ring_coverage_pct')}% "
-                f"({mc.get('focus_ring_covered_cols')}/{mc.get('focus_ring_total_cols')} cols) "
-                f"target_rgb={mc.get('focus_ring_target_rgb')}",
-            )
+        fc = tdata["screenshots"].get("focus_closeup") or {}
+        assert_check(
+            f"{theme}/focus_closeup: .tt-focus--own ring visible on keyboard focus (>=80% horizontal coverage)",
+            bool(fc.get("focus_ring_detected")),
+            f"coverage={fc.get('focus_ring_coverage_pct')}% "
+            f"({fc.get('focus_ring_covered_cols')}/{fc.get('focus_ring_total_cols')} cols, "
+            f"{fc.get('focus_ring_matching_px')}/{fc.get('focus_ring_band_px')} px) "
+            f"target_rgb={fc.get('focus_ring_target_rgb')}",
+        )
+        mc = tdata["screenshots"].get("mouse_closeup") or {}
+        assert_check(
+            f"{theme}/mouse_closeup: :focus-visible hides ring after mouse click (<=5% horizontal coverage)",
+            bool(mc)
+            and (not bool(mc.get("focus_ring_detected")))
+            and float(mc.get("focus_ring_coverage_pct", 100.0)) <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT,
+            f"coverage={mc.get('focus_ring_coverage_pct')}% "
+            f"({mc.get('focus_ring_covered_cols')}/{mc.get('focus_ring_total_cols')} cols) "
+            f"target_rgb={mc.get('focus_ring_target_rgb')}",
+        )
         mouse_rings = (tdata.get("mouse_probe") or {}).get("tab_bar_rings") or {}
-        if mouse_rings:
-            assert_check(
-                f"{theme}/mouse_tab: S5 whole-tab-bar mouse ring check (all 5 tabs <=5% coverage)",
-                bool(mouse_rings.get("all_hidden")),
-                f"detected={mouse_rings.get('detected_tabs')} max_cov={mouse_rings.get('max_coverage_pct')}%",
-            )
+        assert_check(
+            f"{theme}/mouse_tab: S5 whole-tab-bar mouse ring check (all 5 tabs <=5% coverage)",
+            bool(mouse_rings.get("tab_bar_present")) and bool(mouse_rings.get("all_hidden")),
+            f"tab_bar_present={mouse_rings.get('tab_bar_present')} "
+            f"detected={mouse_rings.get('detected_tabs')} max_cov={mouse_rings.get('max_coverage_pct')}%",
+        )
         focus_probe = tdata.get("focus_probe") or {}
         settings_c = focus_probe.get("settings_center_1080")
-        if isinstance(settings_c, list) and len(settings_c) >= 2:
-            assert_check(
-                f"{theme}/focus_tab: stale hover on Settings cleared after keyboard nav (center_y >= 250.5)",
-                float(settings_c[1]) >= 250.5,
-                f"settings_center_1080={settings_c}",
-            )
-        if tdata.get("hud_veil_pixels"):
-            hv = tdata["hud_veil_pixels"]
-            assert_check(
-                f"{theme}: HUD pixels remain visible under translucent veil (darkening_ratio in [0.05, 0.70])",
-                bool(hv.get("hud_visible_under_veil")),
-                f"hud_luma={hv.get('hud_mean_luma')} pause_luma={hv.get('pause_mean_luma')} "
-                f"ratio={hv.get('darkening_ratio')} pause_stddev={hv.get('pause_max_stddev')} "
-                f"darkened={hv.get('darkened_by_veil')}",
-            )
-        if tdata.get("tab_glyph_regions"):
-            tg = tdata["tab_glyph_regions"]
-            assert_check(
-                f"{theme}: S6 leading glyph pixels drawn on all 5 tabs",
-                bool(tg.get("all_glyphs_present")),
-                str({k: v["max_stddev"] for k, v in (tg.get("per_tab") or {}).items()}),
-            )
+        assert_check(
+            f"{theme}/focus_tab: stale hover on Settings cleared after keyboard nav (center_y >= 250.5)",
+            isinstance(settings_c, list) and len(settings_c) >= 2 and float(settings_c[1]) >= 250.5,
+            f"settings_center_1080={settings_c}",
+        )
+        hv = tdata.get("hud_veil_pixels") or {}
+        assert_check(
+            f"{theme}: HUD pixels remain visible under translucent veil (darkening_ratio in [0.05, 0.70])",
+            bool(hv.get("hud_visible_under_veil")),
+            f"hud_luma={hv.get('hud_mean_luma')} pause_luma={hv.get('pause_mean_luma')} "
+            f"ratio={hv.get('darkening_ratio')} pause_stddev={hv.get('pause_max_stddev')} "
+            f"darkened={hv.get('darkened_by_veil')}",
+        )
+        tg = tdata.get("tab_glyph_regions") or {}
+        assert_check(
+            f"{theme}: S6 leading glyph pixels drawn on all 5 tabs",
+            bool(tg.get("all_glyphs_present")),
+            str({k: v["max_stddev"] for k, v in (tg.get("per_tab") or {}).items()}),
+        )
         assert_check(
             f"{theme}/gamepad_inventory: captured on inventory tab",
             "gamepad_inventory" in tdata["screenshots"]
@@ -698,17 +755,17 @@ def main():
             f"active_tab={(tdata.get('gamepad_probe') or {}).get('active_tab')}",
         )
         gp_rings = (tdata.get("gamepad_probe") or {}).get("tab_bar_rings") or {}
-        if gp_rings:
-            gp_per = gp_rings.get("per_tab") or {}
-            inv_cov = float((gp_per.get("inventory") or {}).get("focus_ring_coverage_pct", 0.0))
-            feats_cov = float((gp_per.get("feats") or {}).get("focus_ring_coverage_pct", 100.0))
-            assert_check(
-                f"{theme}/gamepad_inventory: focus ring is on active Inventory tab (>=80%), not previous Feats (<=5%)",
-                gp_rings.get("detected_tabs") == ["inventory"]
-                and inv_cov >= FOCUS_RING_MIN_COVERAGE_PCT
-                and feats_cov <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT,
-                f"detected={gp_rings.get('detected_tabs')} inventory={inv_cov}% feats={feats_cov}%",
-            )
+        gp_per = gp_rings.get("per_tab") or {}
+        inv_cov = float((gp_per.get("inventory") or {}).get("focus_ring_coverage_pct", 0.0))
+        feats_cov = float((gp_per.get("feats") or {}).get("focus_ring_coverage_pct", 100.0))
+        assert_check(
+            f"{theme}/gamepad_inventory: focus ring is on active Inventory tab (>=80%), not previous Feats (<=5%)",
+            bool(gp_rings)
+            and gp_rings.get("detected_tabs") == ["inventory"]
+            and inv_cov >= FOCUS_RING_MIN_COVERAGE_PCT
+            and feats_cov <= FOCUS_RING_MAX_HIDDEN_COVERAGE_PCT,
+            f"detected={gp_rings.get('detected_tabs')} inventory={inv_cov}% feats={feats_cov}%",
+        )
         if "hud_before" in tdata["screenshots"] and "character" in tdata["screenshots"]:
             vd = image_diff(tdata["screenshots"]["hud_before"]["path"], tdata["screenshots"]["character"]["path"])
             report["veil_diffs"][theme] = vd
