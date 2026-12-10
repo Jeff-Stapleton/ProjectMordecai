@@ -162,6 +162,131 @@ class TestDefaultMaps(unittest.TestCase):
                               + "+".join(pp.DEFAULT_MAPS), text)
                 self.assertEqual("-CookAll" in text, all_maps)
 
+    def test_default_command_has_build_and_no_prebuild_steps(self):
+        import tempfile
+
+        cmd = pp.build_uat_command("Development", list(pp.DEFAULT_MAPS), clean=True)
+        self.assertIn("-build", cmd)
+        self.assertNotIn("-nobuild", cmd)
+        self.assertNotIn("-nocompileuat", cmd)
+        self.assertNotIn("-iterate", cmd)
+
+        seen_cmds = []
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_build_info = os.path.join(tmp, "build_info.json")
+            with mock.patch.object(sys, "argv", ["package_playtest.py", "--clean"]), \
+                    mock.patch.object(pp, "BUILD_INFO", fake_build_info), \
+                    mock.patch.object(pp, "LOG_DIR", tmp), \
+                    mock.patch.object(pp, "ARCHIVE_DIR", tmp), \
+                    mock.patch.object(pp, "capture_git_state", return_value={
+                        "commit": "abc123", "branch": "cursor/test", "dirty": False,
+                        "dirty_files": [], "dirty_count": 0, "dirty_fingerprint": "fp",
+                    }), \
+                    mock.patch.object(pp, "clean_archive_platform_dir", return_value=False), \
+                    mock.patch.object(pp, "run_uat", side_effect=lambda c, _lp, append=False: (seen_cmds.append((list(c), append)), (0, [], [], 0))[1]), \
+                    mock.patch.object(pp.os.path, "isfile", return_value=True), \
+                    mock.patch.object(pp.os, "remove"), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                pp.main()
+            self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(len(seen_cmds), 1, f"Default main() must not run prebuild steps: {seen_cmds}")
+        uat_cmd, append_flag = seen_cmds[0]
+        self.assertFalse(append_flag)
+        self.assertIn("-build", uat_cmd)
+        self.assertNotIn("-nobuild", uat_cmd)
+        self.assertNotIn("-nocompileuat", uat_cmd)
+
+    def test_no_engine_changes_uses_nobuild_and_nocompileuat(self):
+        cmd = pp.build_uat_command("Development", list(pp.DEFAULT_MAPS), clean=True, no_build=True)
+        self.assertIn("-nobuild", cmd)
+        self.assertIn("-nocompileuat", cmd)
+        self.assertNotIn("-build", cmd)
+        self.assertNotIn("-iterate", cmd)
+        target_cmd = pp.build_target_command("LyraGame", "Development", no_engine_changes=True)
+        self.assertIn("LyraGame", target_cmd)
+        self.assertIn("Win64", target_cmd)
+        self.assertIn("Development", target_cmd)
+        self.assertIn("-NoEngineChanges", target_cmd)
+        self.assertFalse(any(a.startswith("-Module=") for a in target_cmd), target_cmd)
+
+    def test_no_engine_changes_builds_full_lyraeditor_and_lyragame_without_module(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["package_playtest.py", "--dry-run", "--clean", "--no-engine-changes"]), \
+                mock.patch.object(pp, "capture_git_state", return_value=None), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+            pp.main()
+        self.assertEqual(cm.exception.code, 0)
+        text = out.getvalue()
+        self.assertIn("LyraEditor Win64 Development", text)
+        self.assertIn("LyraGame Win64 Development", text)
+        self.assertIn("-NoEngineChanges", text)
+        self.assertNotIn("-Module=", text, f"--no-engine-changes must build full LyraEditor without -Module: {text}")
+        self.assertIn("-nocompileuat", text)
+        self.assertIn("-nobuild", text)
+
+    def test_main_wires_prebuild_before_uat_and_aborts_on_prebuild_failure(self):
+        import tempfile
+
+        seen_cmds = []
+
+        def fake_run(c, _lp, append=False):
+            seen_cmds.append((list(c), append))
+            return (0, [], [], 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_build_info = os.path.join(tmp, "build_info.json")
+            with mock.patch.object(sys, "argv", ["package_playtest.py", "--clean", "--no-engine-changes"]), \
+                    mock.patch.object(pp, "BUILD_INFO", fake_build_info), \
+                    mock.patch.object(pp, "LOG_DIR", tmp), \
+                    mock.patch.object(pp, "ARCHIVE_DIR", tmp), \
+                    mock.patch.object(pp, "capture_git_state", return_value={
+                        "commit": "abc123", "branch": "cursor/test", "dirty": False,
+                        "dirty_files": [], "dirty_count": 0, "dirty_fingerprint": "fp",
+                    }), \
+                    mock.patch.object(pp, "clean_archive_platform_dir", return_value=False), \
+                    mock.patch.object(pp, "run_uat", side_effect=fake_run), \
+                    mock.patch.object(pp.os.path, "isfile", return_value=True), \
+                    mock.patch.object(pp.os, "remove"), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                pp.main()
+            self.assertEqual(cm.exception.code, 0)
+
+        self.assertEqual(len(seen_cmds), 3, f"Expected 2 prebuild steps + 1 UAT step, got {len(seen_cmds)}")
+        ed_cmd, ed_append = seen_cmds[0]
+        game_cmd, game_append = seen_cmds[1]
+        uat_cmd, uat_append = seen_cmds[2]
+        self.assertFalse(ed_append)
+        self.assertTrue(game_append)
+        self.assertTrue(uat_append)
+        for label, bcmd, target in (("editor", ed_cmd, "LyraEditor"), ("game", game_cmd, "LyraGame")):
+            self.assertIn(target, bcmd, label)
+            self.assertIn("-NoEngineChanges", bcmd, label)
+            self.assertFalse(any(a.startswith("-Module=") for a in bcmd), f"{label} must not pass -Module: {bcmd}")
+        self.assertIn("-nocompileuat", uat_cmd)
+        self.assertIn("-nobuild", uat_cmd)
+        self.assertNotIn("-build", uat_cmd)
+
+        # Prebuild failure must abort before UAT runs.
+        aborted_cmds = []
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_build_info = os.path.join(tmp, "build_info.json")
+            with mock.patch.object(sys, "argv", ["package_playtest.py", "--clean", "--no-engine-changes"]), \
+                    mock.patch.object(pp, "BUILD_INFO", fake_build_info), \
+                    mock.patch.object(pp, "LOG_DIR", tmp), \
+                    mock.patch.object(pp, "ARCHIVE_DIR", tmp), \
+                    mock.patch.object(pp, "capture_git_state", return_value={
+                        "commit": "abc123", "branch": "cursor/test", "dirty": False,
+                        "dirty_files": [], "dirty_count": 0, "dirty_fingerprint": "fp",
+                    }), \
+                    mock.patch.object(pp, "clean_archive_platform_dir", return_value=False), \
+                    mock.patch.object(pp, "run_uat", side_effect=lambda c, _lp, append=False: (aborted_cmds.append(list(c)), (7, [], ["err"], 1))[1]), \
+                    mock.patch.object(pp.os.path, "isfile", return_value=True), \
+                    mock.patch.object(pp.os, "remove"), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                pp.main()
+        self.assertEqual(cm.exception.code, 7)
+        self.assertEqual(len(aborted_cmds), 1, f"UAT must not run after first prebuild fails: {aborted_cmds}")
+
 
 if __name__ == "__main__":
     unittest.main()
