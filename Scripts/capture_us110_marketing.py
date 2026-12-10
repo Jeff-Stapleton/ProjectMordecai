@@ -387,28 +387,28 @@ def _drive_combat_clip(bridge, movie_dir, proofs):
     bridge.walk_to(DUMMY_MELEE_SPOT[0], DUMMY_MELEE_SPOT[1], tol=65.0, timeout_s=90.0)
     kit.aim_world_positive_x(bridge)
 
-    # Execute combo strikes interleaved with frame-paced strafes so every frame moves
-    round_idx = 0
-    while _frame_count(movie_dir) < TARGET_CLIP_FRAMES and round_idx < 10:
-        for _ in range(3):
-            if _frame_count(movie_dir) >= TARGET_CLIP_FRAMES:
-                break
+    # Execute combo strikes while gently strafing/weaving so every frame moves
+    # and live Tin Tally damage pops stay continuously visible on screen.
+    legs = [
+        ("D", 16, True),
+        ("A", 16, True),
+        ("W", 14, True),
+        ("S", 14, False),
+        ("A", 16, True),
+        ("D", 16, True),
+        ("W", 14, True),
+        ("S", 14, False),
+    ]
+    idx = 0
+    while _frame_count(movie_dir) < TARGET_CLIP_FRAMES and idx < 24:
+        key, delta_frames, do_hit = legs[idx % len(legs)]
+        _hold_for_frames(
+            bridge, movie_dir, key, delta_frames, TARGET_CLIP_FRAMES,
+            click_at_mid=do_hit,
+        )
+        if do_hit and _frame_count(movie_dir) < TARGET_CLIP_FRAMES:
             bridge.click(960, 220, button="Left")
-            _wait_for_frames(
-                movie_dir, min(TARGET_CLIP_FRAMES, _frame_count(movie_dir) + 12),
-                timeout_s=30.0,
-            )
-        if _frame_count(movie_dir) >= TARGET_CLIP_FRAMES:
-            break
-        strafe_key = "D" if round_idx % 2 == 0 else "A"
-        _hold_for_frames(bridge, movie_dir, strafe_key, 18, TARGET_CLIP_FRAMES)
-        if _frame_count(movie_dir) < TARGET_CLIP_FRAMES:
-            bridge.click(960, 220, button="Right")
-            _wait_for_frames(
-                movie_dir, min(TARGET_CLIP_FRAMES, _frame_count(movie_dir) + 15),
-                timeout_s=30.0,
-            )
-        round_idx += 1
+        idx += 1
 
     st1 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
     proof1 = _marketing_label_proof(st1)

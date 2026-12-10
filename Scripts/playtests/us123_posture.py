@@ -439,7 +439,7 @@ class Us123Run(kit.PlaytestRun):
         pre_player = _player(pre_state)
         pre_stamina = _stamina(pre_player)
         pre_tags = _tags(pre_player)
-        if pre_stamina is None or pre_stamina < 50.0 or TAG_YELLOW not in pre_tags:
+        if pre_stamina is None or pre_stamina < 60.0 or TAG_YELLOW not in pre_tags:
             self._prepare_second_route()
         first = self._parry_once()
         first_actor = self._attacker(first)
@@ -472,6 +472,18 @@ class Us123Run(kit.PlaytestRun):
         player_tags = _tags(_player(state0))
         if TAG_RIPOSTE not in player_tags:
             return "FAIL", f"'{TAG_RIPOSTE}' absent before punish: {player_tags}", None
+        # If two parries grazed the Red threshold (<=33), wait briefly for regen back into Yellow
+        # while Riposte + PostureBroken remain active.
+        st0 = _stamina(_player(state0))
+        if (st0 is not None and st0 <= 33.0) or TAG_YELLOW not in player_tags:
+            try:
+                self._wait_state(
+                    lambda s: TAG_YELLOW in _tags(_player(s))
+                    and (_stamina(_player(s)) or 0.0) > 33.0,
+                    1.5, "Yellow stamina recovery before staggered punish",
+                )
+            except RuntimeError:
+                pass
         stamina0, weapon0, tier_tags0 = self._weapon_and_tier()
         taken, state = self._tap_light_and_damage(combo=True)
         self.stagger_l1 = taken
