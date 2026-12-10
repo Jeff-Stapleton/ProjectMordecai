@@ -48,8 +48,48 @@ MAX_CAPTURE_FRAMES = 450  # 15.0s cap
 DUMMY_MELEE_SPOT = (460.0, 600.0)
 
 
+def _is_text_render_label(entry):
+    """True only for viewport-suppressed TextRenderComponent labels (never PickupLabel NameTag)."""
+    label = entry.get("label") if isinstance(entry, dict) else None
+    if not isinstance(label, dict):
+        return False
+    comp = str(label.get("component") or "")
+    if comp == "NameTag" or label.get("space") == "screen" or "state" in label:
+        return False
+    return True
+
+
+def _check_no_pink_edge_frame(image_path):
+    """Reject low-health vital-pink (#FF6F91 / #FF8FAB) borders around the still edges."""
+    with Image.open(image_path) as img:
+        rgb = img.convert("RGB")
+        w, h = rgb.size
+        px = rgb.load()
+        pink_edge_px = 0
+        total_edge_px = 0
+        for x in range(w):
+            for y in (0, 1, 2, h - 3, h - 2, h - 1):
+                r, g, b = px[x, y]
+                total_edge_px += 1
+                if r >= 220 and 85 <= g <= 165 and 120 <= b <= 190 and (r - g) >= 75:
+                    pink_edge_px += 1
+        for y in range(3, h - 3):
+            for x in (0, 1, 2, w - 3, w - 2, w - 1):
+                r, g, b = px[x, y]
+                total_edge_px += 1
+                if r >= 220 and 85 <= g <= 165 and 120 <= b <= 190 and (r - g) >= 75:
+                    pink_edge_px += 1
+    ratio = pink_edge_px / float(max(1, total_edge_px))
+    return {
+        "pink_edge_pixels": pink_edge_px,
+        "total_edge_pixels": total_edge_px,
+        "ratio": round(ratio, 5),
+        "passed": pink_edge_px <= 16,
+    }
+
+
 def _marketing_label_proof(state):
-    """Verify marketing cleanliness: HUD on, enemy/world labels and debug overlays off."""
+    """Verify marketing cleanliness: HUD on, enemy/pickup/prompt/debug labels off, pops on."""
     proof = _label_proof(state)
     visible_huds = [
         widget for widget in (state.get("widgets") or [])
@@ -66,16 +106,38 @@ def _marketing_label_proof(state):
         and str(widget.get("name") or "").startswith("DamagePop_")
         and widget.get("visible", True) is not False
     ]
-    # ShowFlag.TextRender 0 suppresses TextRenderComponent rendering at the viewport level.
-    proof["text_label_components_suppressed_by_show_flag"] = proof.pop(
-        "text_label_violations", [])
-    proof["text_label_violations"] = []
+    # Filter out ONLY TextRender entries (suppressed by ShowFlag.TextRender 0).
+    # Visible PickupLabel NameTag widgets MUST stay in text_label_violations and FAIL!
+    raw_text_labels = list(proof.get("text_label_violations") or [])
+    text_render_suppressed = [e for e in raw_text_labels if _is_text_render_label(e)]
+    remaining_label_violations = [e for e in raw_text_labels if not _is_text_render_label(e)]
+    proof["text_label_components_suppressed_by_show_flag"] = text_render_suppressed
+    proof["text_label_violations"] = remaining_label_violations
+
+    # Reject any visible "Pick up" interaction prompt in marketing capture (PM decision)
+    pickup_prompt_violations = []
+    for widget in (state.get("widgets") or []):
+        if not isinstance(widget, dict) or widget.get("visible", True) is False:
+            continue
+        cls = str(widget.get("class") or "")
+        texts = [str(t) for t in (widget.get("texts") or []) if t]
+        if "PickupPrompt" in cls or any("pick up" in t.lower() for t in texts):
+            if any("pick up" in t.lower() for t in texts):
+                pickup_prompt_violations.append({"widget": widget.get("name") or cls, "texts": texts})
+    player_prompt = ((state.get("player") or {}).get("pickup_prompt")
+                     if isinstance(state.get("player"), dict) else None)
+    if isinstance(player_prompt, dict) and player_prompt.get("visible") is True:
+        pickup_prompt_violations.append({"player_pickup_prompt": player_prompt})
+
+    proof["pickup_prompt_violations"] = pickup_prompt_violations
     proof["combat_hud_widgets"] = visible_huds
     proof["combat_hud_visible"] = bool(visible_huds)
     proof["visible_damage_pops"] = len(damage_pops)
     proof["text_render_show_flag"] = False
     proof["passed"] = bool(visible_huds) and not any((
         proof["actor_widget_violations"],
+        proof["text_label_violations"],
+        proof["pickup_prompt_violations"],
         proof["rendered_actor_name_violations"],
         proof["enemy_indicator_widgets"],
         proof["debug_text_violations"],
@@ -322,7 +384,7 @@ def _hold_for_frames(bridge, movie_dir, key, delta_frames, max_frames, click_at_
 
 
 def _drive_arena_clip(bridge, movie_dir, proofs):
-    """Drive continuous movement, dodging, and melee skirmish in dressed DevTestMap."""
+    """Drive continuous movement, dodging, and melee skirmish in the DevTestMap grey-box test map."""
     st0 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
     proof0 = _marketing_label_proof(st0)
     proof0["phase"] = "clip01_arena_start"
@@ -333,7 +395,7 @@ def _drive_arena_clip(bridge, movie_dir, proofs):
     # Wait until first marketing frame lands (post warmup)
     _wait_for_frames(movie_dir, 1, timeout_s=60.0)
 
-    # Frame-paced continuous route through dressed arena with strikes and dodges
+    # Frame-paced continuous route through the grey-box test map arena with strikes and dodges
     legs = [
         ("D", 32, False),
         ("W", 36, True),
@@ -418,11 +480,43 @@ def _drive_combat_clip(bridge, movie_dir, proofs):
         raise RuntimeError(f"clip02 end label proof failed: {proof1}")
 
 
+ATTACKER_FIGHT_SPOT = (-360.0, -600.0)
+PARRY_DELAY_S = 0.35
+TAG_BLOCKING = "Mordecai.State.Blocking"
+TAG_PARRY_WHIFF = "Mordecai.State.ParryWhiff"
+TAG_POSTURE_BROKEN = "Mordecai.State.PostureBroken"
+
+
+def _verify_still_with_border(image_path):
+    """Run verify_still plus the vital-pink low-health frame border check."""
+    chk = verify_still(image_path)
+    border = _check_no_pink_edge_frame(image_path)
+    chk["pink_edge_frame"] = border
+    chk["passed"] = bool(chk["passed"] and border["passed"])
+    return chk
+
+
+def _count_crit_starburst_gold_pixels(image_path):
+    """Count gold starburst (#F2C94C / #FFE066) pixels in the central gameplay frame."""
+    with Image.open(image_path) as img:
+        rgb = img.convert("RGB")
+        w, h = rgb.size
+        px = rgb.load()
+        gold = 0
+        # Exclude HUD margins (top 110px, bottom 160px, left/right 120px)
+        for y in range(110, h - 160):
+            for x in range(120, w - 120):
+                r, g, b = px[x, y]
+                if r >= 220 and 175 <= g <= 235 and 45 <= b <= 130 and (r - b) >= 120:
+                    gold += 1
+    return gold
+
+
 def _capture_stills(output_dir, proofs, allow_stale=False):
-    """Capture 4 verified 1920x1080 PNG stills across DevTestMap and CombatTestMap."""
+    """Capture 4 verified 1920x1080 PNG stills across DevTestMap and CombatTestMap (grey-box test maps)."""
     stills = []
 
-    # Session A: DevTestMap (dressed arena) -> still_01 and still_02
+    # Session A: DevTestMap (grey-box test map, AI frozen so player stays healthy with no pink low-HP border)
     arena_session = os.path.join(output_dir, "stills-arena-session")
     os.makedirs(arena_session, exist_ok=True)
     bridge = None
@@ -433,7 +527,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
             run_suffix="us110marketing_stills_arena",
             run_dir=arena_session,
             allow_stale=allow_stale,
-            extra_args=_capture_extra_args(movie_dir=None, freeze_ai=False),
+            extra_args=_capture_extra_args(movie_dir=None, freeze_ai=True),
         )
         bridge.wait(1.0)
         st = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
@@ -448,9 +542,9 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         stills.append({
             "file": os.path.basename(s1),
             "map": kit.DEFAULT_MAP,
-            "description": "Dressed DevTestMap arena overview with HUD on and world/debug labels suppressed",
+            "description": "DevTestMap grey-box test map overview with HUD on, cursor hidden, and enemy/pickup/prompt/debug labels suppressed",
             "sha256": _sha256(s1),
-            "check": verify_still(s1),
+            "check": _verify_still_with_border(s1),
         })
 
         # Move toward nearest enemy and swing for action still
@@ -476,9 +570,9 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         stills.append({
             "file": os.path.basename(s2),
             "map": kit.DEFAULT_MAP,
-            "description": "Dressed DevTestMap melee skirmish with HUD on and enemy tags suppressed",
+            "description": "DevTestMap grey-box test map melee skirmish with HUD on and world labels suppressed",
             "sha256": _sha256(s2),
-            "check": verify_still(s2),
+            "check": _verify_still_with_border(s2),
         })
         bridge.quit()
         bridge = None
@@ -486,7 +580,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         if bridge is not None:
             bridge.close()
 
-    # Session B: CombatTestMap -> still_03 (live damage pop) and still_04 (combo finisher pop)
+    # Session B: CombatTestMap (grey-box test map) -> still_03 (normal damage pop) and still_04 (crit starburst)
     combat_session = os.path.join(output_dir, "stills-combat-session")
     os.makedirs(combat_session, exist_ok=True)
     bridge = None
@@ -518,32 +612,114 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         stills.append({
             "file": os.path.basename(s3),
             "map": kit.COMBAT_TEST_MAP,
-            "description": "CombatTestMap melee hit with live Tin Tally damage pop visible (HUD on, enemy tags suppressed)",
+            "description": "CombatTestMap grey-box test map melee hit with live Tin Tally damage pop visible (HUD on, enemy/pickup labels suppressed)",
             "visible_damage_pops": p3["visible_damage_pops"],
             "sha256": _sha256(s3),
-            "check": verify_still(s3),
+            "check": _verify_still_with_border(s3),
         })
 
-        # Combo follow-up -> capture finisher damage pop
-        bridge.click(960, 220, button="Left")
-        bridge.wait(0.28)
-        bridge.click(960, 220, button="Left")
-        bridge.wait(0.18)
-        s4 = os.path.join(output_dir, "still_04_combat_combo_finisher.png")
+        # Walk to TestAttacker, trigger posture break via LT+RT parries, then strike for live crit starburst
+        bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=65.0, timeout_s=18.0)
+        bridge.axis({"Gamepad_RightY": -1.0}, hold_s=0.1)
+
+        def _find_attacker(state):
+            for actor in (state.get("actors") or ()):
+                if isinstance(actor, dict) and "TestAttacker" in str(actor.get("name") or ""):
+                    return actor
+            return None
+
+        st_att0 = bridge.state(["actors"], radius=3000)
+        att0 = _find_attacker(st_att0)
+        att_name = (att0 or {}).get("name") or "TestAttacker"
+
+        def _wait_att_ai(attacking, timeout_s):
+            op = "==" if attacking else "!="
+            expr = " || ".join(
+                f"(actors[{i}].name=={kit.lit(att_name)} && actors[{i}].ai_state{op}\"Attack\" "
+                f"&& actors[{i}].ai_state!=null)"
+                for i in range(12)
+            )
+            return bridge.wait_until(expr, timeout_s=timeout_s, poll_s=0.0)
+
+        broken = False
+        for _attempt in range(6):
+            st_pre = bridge.state(["player", "actors"], radius=3000)
+            att = _find_attacker(st_pre)
+            if TAG_POSTURE_BROKEN in ((att or {}).get("tags") or ()):
+                broken = True
+                break
+            w_end = time.monotonic() + 2.0
+            while time.monotonic() < w_end:
+                if TAG_PARRY_WHIFF not in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
+                    break
+                bridge.wait(0.05)
+            _wait_att_ai(False, 4.0)
+            bridge.axis({"Gamepad_LeftTriggerAxis": 1.0})
+            try:
+                blk_end = time.monotonic() + 1.2
+                while time.monotonic() < blk_end:
+                    if TAG_BLOCKING in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
+                        break
+                    bridge.wait(0.03)
+                _wait_att_ai(True, 6.0)
+                bridge.wait(PARRY_DELAY_S)
+                bridge.axis({"Gamepad_RightTriggerAxis": 1.0}, hold_s=0.1)
+                p_end = time.monotonic() + 1.2
+                while time.monotonic() < p_end:
+                    st_p = bridge.state(["actors"], radius=3000)
+                    att_p = _find_attacker(st_p)
+                    if TAG_POSTURE_BROKEN in ((att_p or {}).get("tags") or ()):
+                        broken = True
+                        break
+                    bridge.wait(0.03)
+            finally:
+                bridge.axis({"Gamepad_LeftTriggerAxis": 0.0})
+            if broken:
+                break
+
+        if not broken:
+            raise RuntimeError("still04 failed to posture-break TestAttacker for crit starburst still")
+
+        # Strike posture-broken TestAttacker -> capture live crit starburst ("N!" + gold starburst)
+        bridge.axis({"Gamepad_RightTriggerAxis": 1.0}, hold_s=0.1)
+        crit_seen = False
+        c_end = time.monotonic() + 1.5
+        st4 = None
+        while time.monotonic() < c_end:
+            st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+            pop_texts = [
+                str(t)
+                for w in (st4.get("widgets") or ())
+                if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False
+                for t in (w.get("texts") or ())
+            ]
+            if any(t.endswith("!") for t in pop_texts):
+                crit_seen = True
+                break
+            bridge.wait(0.03)
+        s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
         bridge.screenshot(s4)
-        st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+        st4 = st4 or bridge.state(["game", "player", "actors", "widgets"], radius=3000)
         p4 = _marketing_label_proof(st4)
-        p4["phase"] = "still04_combat_combo"
+        p4["phase"] = "still04_combat_crit_starburst"
         proofs.append(p4)
         if not p4["passed"]:
             raise RuntimeError(f"still04 label proof failed: {p4}")
+        gold_px = _count_crit_starburst_gold_pixels(s4)
+        chk4 = _verify_still_with_border(s4)
+        chk4["crit_starburst"] = {
+            "crit_pop_text_observed": crit_seen,
+            "gold_starburst_pixels": gold_px,
+            "passed": bool(crit_seen and gold_px >= 80),
+        }
+        chk4["passed"] = bool(chk4["passed"] and chk4["crit_starburst"]["passed"])
         stills.append({
             "file": os.path.basename(s4),
             "map": kit.COMBAT_TEST_MAP,
-            "description": "CombatTestMap melee combo finisher with live damage feedback and clean HUD-on framing",
+            "description": "CombatTestMap grey-box test map posture-break critical strike with live Tin Tally gold starburst and '!' damage pop",
             "visible_damage_pops": p4["visible_damage_pops"],
             "sha256": _sha256(s4),
-            "check": verify_still(s4),
+            "check": chk4,
         })
         bridge.quit()
         bridge = None
@@ -566,7 +742,7 @@ def capture(output_dir, allow_stale=False):
     proofs = []
     clips = []
 
-    # Clip 1: DevTestMap (dressed arena skirmish, 8s @ 30 fps)
+    # Clip 1: DevTestMap (grey-box test map arena skirmish, 8s @ 30 fps)
     clip1_session = os.path.join(output_dir, "clip01-session")
     clip1_raw = os.path.join(output_dir, "clip01-raw")
     os.makedirs(clip1_session, exist_ok=True)
@@ -647,10 +823,11 @@ def capture(output_dir, allow_stale=False):
     lines = [
         "# US-110 In-Engine Marketing Media Manifest",
         "",
+        "- Scene: Grey-box test maps (`DevTestMap`, `CombatTestMap`).",
         "- Capture method: In-engine fixed-timestep UE viewport frames (`-MordecaiMarketingCapture -BENCHMARK -FPS=30 -MarketingFrameCapture` for clips; game-owned Agent Bridge viewport screenshots for stills). No desktop capture.",
         f"- Resolution / FPS: `{OUTPUT_SIZE[0]}x{OUTPUT_SIZE[1]}`, `{FPS}` fps (`yuv420p`, H.264).",
-        "- HUD & Label policy: Combat HUD ON, Tin Tally damage pops ON (PM decision, `Specs/design_decisions_log.md`), enemy tags / pickup text labels / facing arrows / debug overlays OFF.",
-        "- Content verification: `content-check.json` verifies non-uniformity, HUD structure, debug-color absence (`<= 100 px`), SHA256 source-frame PSNR (`>= 24 dB`), 10 fps temporal continuity (`>= 0.60`), and `ffmpeg mpdecimate` (`>= 25` unique fps and `>= 0.90` unique ratio) to reject lock-screen and static frames.",
+        "- HUD & Label policy: Combat HUD ON, Tin Tally damage pops ON (PM decision, `Specs/design_decisions_log.md`), mouse cursor / enemy tags / pickup labels / 'Pick up' prompts / facing arrows / debug overlays OFF.",
+        "- Content verification: `content-check.json` verifies non-uniformity, HUD structure, debug-color absence (`<= 100 px`), vital-pink edge-frame absence (`<= 16 px`), crit starburst gold pixels (`>= 80 px` on `still_04_combat_crit_starburst.png`), SHA256 source-frame PSNR (`>= 24 dB`), 10 fps temporal continuity (`>= 0.60`), and `ffmpeg mpdecimate` (`>= 25` unique fps and `>= 0.90` unique ratio) to reject lock-screen and static frames.",
         "",
         "## Stills",
         "",

@@ -17,6 +17,7 @@
 #include "Mordecai/UI/MordecaiDamagePopWidget.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
@@ -688,16 +689,26 @@ void UMordecaiCombatHUDWidget::UpdateAimCursor()
 	const bool bHUDActive =
 		IsActivated() && GetVisibility() != ESlateVisibility::Collapsed;
 	const bool bGamePaused = UGameplayStatics::IsGamePaused(this);
+	const bool bMarketingCapture = FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 	const bool bGameplayActive = bHUDActive && !bGamePaused;
-	const bool bShowAimReticle = ShouldShowAimReticle(
+	const bool bShowAimReticle = !bMarketingCapture && ShouldShowAimReticle(
 		bHUDActive,
 		bMouseAndKeyboard,
 		bGamePaused);
-	PC->bShowMouseCursor = !bGameplayActive;
-	if (!bGameplayActive)
+	if (bMarketingCapture)
 	{
-		PC->DefaultMouseCursor = EMouseCursor::Default;
-		PC->CurrentMouseCursor = EMouseCursor::Default;
+		PC->bShowMouseCursor = false;
+		PC->DefaultMouseCursor = EMouseCursor::None;
+		PC->CurrentMouseCursor = EMouseCursor::None;
+	}
+	else
+	{
+		PC->bShowMouseCursor = !bGameplayActive;
+		if (!bGameplayActive)
+		{
+			PC->DefaultMouseCursor = EMouseCursor::Default;
+			PC->CurrentMouseCursor = EMouseCursor::Default;
+		}
 	}
 	AimCursorRoot->SetVisibility(
 		bShowAimReticle

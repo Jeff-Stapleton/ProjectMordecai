@@ -13,6 +13,7 @@
 #include "Mordecai/Items/MordecaiItemInstance.h"
 #include "Mordecai/Items/MordecaiItemLibrary.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiItemPickup)
@@ -254,6 +255,16 @@ void AMordecaiItemPickup::RefreshNameTag()
 {
 	if (!NameTag)
 	{
+		return;
+	}
+	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested())
+	{
+		NameTag->SetVisibility(false);
+		NameTag->SetHiddenInGame(true);
+		if (UMordecaiPickupLabelWidget* LabelWidget = GetPickupLabelWidget())
+		{
+			LabelWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		return;
 	}
 	if (!NameTag->GetUserWidgetObject() && GetWorld() && !IsRunningDedicatedServer())
