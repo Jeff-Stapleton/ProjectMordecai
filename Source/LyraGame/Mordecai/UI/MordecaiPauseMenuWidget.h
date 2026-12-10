@@ -17,6 +17,7 @@ class UHorizontalBox;
 class UOverlay;
 class UScrollBox;
 class UTextBlock;
+class UTexture2D;
 class UUserWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiPauseMenuSubsystem;
@@ -124,14 +125,7 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
-	virtual int32 NativePaint(
-		const FPaintArgs& Args,
-		const FGeometry& AllottedGeometry,
-		const FSlateRect& MyCullingRect,
-		FSlateWindowElementList& OutDrawElements,
-		int32 LayerId,
-		const FWidgetStyle& InWidgetStyle,
-		bool bParentEnabled) const override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 	// --- Programmatic fallback layout bindings (US-079 / US-108) ---
@@ -170,6 +164,12 @@ private:
 	UFUNCTION()
 	void HandleTabButtonClicked(FName TabId);
 
+	UFUNCTION()
+	void HandleTabButtonHovered();
+
+	UFUNCTION()
+	void HandleTabButtonVisualStateChanged();
+
 	/** I pressed in the open menu: arm the close (US-095). */
 	void HandleInventoryPressed();
 
@@ -201,13 +201,16 @@ private:
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void RefreshDevicePromptVisibility(ECommonInputType InputType);
 	void ApplyTabFocusRingStyle();
-	void HandleTabButtonFocusReceived(FName TabId);
+	void HandleTabButtonFocusReceived(FName TabId, EFocusCause FocusCause);
 	void HandleTabButtonFocusLost(FName TabId);
+	void HandleTabButtonMouseDown(FName TabId);
 	UMordecaiTabButton* FindTabButton(FName TabId) const;
 	UMordecaiTabButton* ResolveFocusedTabButton() const;
 	UMordecaiTabButton* ResolveFocusRingTargetButton() const;
-	void MoveFocusToTab(FName TabId);
-	bool SyncTabChromeGeometry() const;
+	int32 ResolveOwningSlateUserIndex() const;
+	bool MoveFocusToTab(FName TabId);
+	UTexture2D* ResolveTabGlyphTexture(FName TabId);
+	bool SyncTabChromeGeometry();
 
 	/** Wire known content widget types to the owning player's data sources. */
 	void BindTabContent(UUserWidget* ContentWidget);
@@ -221,6 +224,9 @@ private:
 	TObjectPtr<UUserWidget> CurrentContentWidget;
 
 	// --- Tin Tally shell widgets (owned by programmatic fallback layout) ---
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> RootCanvas;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> BackgroundDim;
@@ -318,6 +324,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> SpikeRod;
 
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UTexture2D>> LoadedTabGlyphs;
+
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	FDelegateHandle ThemeChangedHandle;
@@ -327,6 +336,15 @@ private:
 	TWeakObjectPtr<UCommonInputSubsystem> BoundCommonInputSubsystem;
 	ECommonInputType CurrentInputType = ECommonInputType::MouseAndKeyboard;
 	FName FocusedTabId = NAME_None;
+
+	/** True when the focus ring should show (:focus-visible): menu open via keyboard/gamepad, keyboard/gamepad focus; cleared on mouse focus/click. */
+	bool bFocusVisible = false;
+
+	/** True when the most recent focus/click interaction was pointer-driven (S2: governs SetDirectly focus visibility). */
+	bool bLastInputWasPointer = false;
+
+	/** True while hover styling is allowed; suppressed on open and keyboard/gamepad navigation until real pointer motion/hover resumes. */
+	bool bPointerHoverEnabled = false;
 
 	/** An I press reached this open menu; its release closes it. Reset on every activation and deactivation. */
 	bool bInventoryCloseArmed = false;
