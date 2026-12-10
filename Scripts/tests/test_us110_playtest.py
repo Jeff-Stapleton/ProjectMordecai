@@ -345,16 +345,24 @@ class TestUs110Playtests(unittest.TestCase):
                             "name": "EnemyTag_Dummy",
                             "actor": "BP_MordecaiEnemy_TestDummy_C_0",
                             "visible": True,
+                            "critical_brackets_visible": False,
+                            "riposte_visible": False,
                             "texts": [],
                             "rect": [500, 200, 150, 40],
                         })
                     if self.attacker_tag_visible:
+                        att_broken = (
+                            "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]
+                            and not self.cfg.get("omit_crit_window_visuals", False)
+                        )
                         st["widgets"].append({
                             "class": "UMordecaiEnemyIndicatorWidget",
                             "name": "EnemyTag_Attacker",
                             "actor": "BP_MordecaiEnemy_TestAttacker_C_0",
                             "visible": True,
-                            "texts": [],
+                            "critical_brackets_visible": att_broken,
+                            "riposte_visible": att_broken,
+                            "texts": ["Riposte"] if att_broken else [],
                             "rect": [900, 200, 150, 40],
                         })
                     st["widgets"].extend(self.pop_widgets)
@@ -414,6 +422,14 @@ class TestUs110Playtests(unittest.TestCase):
         self.assertEqual(code, 1, by_name)
         self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
                          by_name.get("crit_pop_on_posture_break"))
+
+    def test_combat_script_fails_when_crit_window_brackets_or_riposte_missing(self):
+        code, by_name, _ = self._run_combat(omit_crit_window_visuals=True)
+        self.assertEqual(code, 1, by_name)
+        self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_name.get("crit_pop_on_posture_break"))
+        self.assertIn("critical_brackets_visible",
+                      by_name["crit_pop_on_posture_break"]["detail"])
 
     def test_combat_script_rejects_fireball_alternate_amount_and_flat_heal_hp(self):
         code, by_name, _ = self._run_combat(
