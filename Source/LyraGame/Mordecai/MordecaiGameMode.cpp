@@ -14,6 +14,9 @@
 #include "Mordecai/MordecaiPlayerState.h"
 #include "Mordecai/MordecaiGameState.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
+#if !UE_BUILD_SHIPPING
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiGameMode)
 
@@ -44,6 +47,17 @@ void AMordecaiGameMode::InitGame(const FString& MapName, const FString& Options,
 	{
 		OptionsString += FString::Printf(TEXT("?Experience=%s"), *DefaultExperience.PrimaryAssetName.ToString());
 	}
+
+#if !UE_BUILD_SHIPPING
+	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested())
+	{
+		float MarketingDelay = 0.f;
+		if (FParse::Value(FCommandLine::Get(), TEXT("MordecaiMarketingRespawnDelay="), MarketingDelay) && MarketingDelay > 0.f)
+		{
+			RespawnDelaySeconds = FMath::Clamp(MarketingDelay, 1.f, 15.f);
+		}
+	}
+#endif
 }
 
 bool AMordecaiGameMode::ShouldUseDefaultExperience(const FString& Options, const TCHAR* CommandLine, bool bDeveloperOverrideApplies, bool bWorldSettingsHasExperience)

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/Button.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/Weapons/MordecaiWeaponTypes.h"
@@ -13,15 +14,39 @@
 class UBorder;
 class UMordecaiIdentificationService;
 class UMordecaiInventoryComponent;
+class UMordecaiItemCardWidget;
 class UMordecaiPauseMenuWidget;
 class UMordecaiResourceLedger;
 class UMordecaiUIThemeSubsystem;
+class UOverlay;
 class UPanelWidget;
 class UScrollBox;
 class UTextBlock;
 class UTexture2D;
 class UVerticalBox;
 class UWrapBox;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMordecaiInventoryRowSelected, const FGuid&, InstanceId);
+
+/** Focusable row hit button for inventory selection; intentionally not UMordecaiTabButton so bridge Identify lookup skips it. */
+UCLASS()
+class LYRAGAME_API UMordecaiInventoryRowButton : public UButton
+{
+	GENERATED_BODY()
+
+public:
+	void InitRow(const FGuid& InInstanceId);
+	FGuid GetRowInstanceId() const { return RowInstanceId; }
+
+	UPROPERTY(BlueprintAssignable, Category = "Mordecai|InventoryUI")
+	FOnMordecaiInventoryRowSelected OnRowSelected;
+
+private:
+	UFUNCTION()
+	void HandleActivated();
+
+	FGuid RowInstanceId;
+};
 
 /**
  * EMordecaiInventoryFilter
@@ -270,6 +295,18 @@ public:
 	 */
 	void SetIdentificationServiceOverride(UMordecaiIdentificationService* InService);
 
+	// --- Item Card selection (US-109, AC-109.3) ---
+
+	/** Select an item row to inspect in SelectedItemCard. */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|InventoryUI")
+	void SelectItem(const FGuid& InstanceId);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|InventoryUI")
+	FGuid GetSelectedItemId() const { return SelectedInstanceId; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|InventoryUI")
+	UMordecaiItemCardWidget* GetItemCardWidget() const { return SelectedItemCard; }
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
@@ -308,11 +345,17 @@ private:
 	UFUNCTION()
 	void HandleIdentifyButtonClicked(FName InstanceIdString);
 
+	UFUNCTION()
+	void HandleRowSelected(const FGuid& InstanceId);
+
 	/** Build the fallback widget tree when no Blueprint layout exists (US-079). */
 	void BuildDefaultLayout();
 
 	/** Repopulate the visual item list, filter bar highlight, and ledger panel from the caches. */
 	void RefreshVisuals();
+
+	/** Update SelectedItemCard for the currently selected item (or hide when empty). */
+	void RefreshSelectedItemCard();
 
 	/** Single-pass rebuild of the item row cache from GetSortedItems(). */
 	void RebuildRowCache();
@@ -331,9 +374,13 @@ private:
 	TWeakObjectPtr<UMordecaiIdentificationService> ServiceOverride;
 
 	EMordecaiInventoryFilter ActiveFilter = EMordecaiInventoryFilter::All;
+	FGuid SelectedInstanceId;
 
 	TArray<FMordecaiInventoryRowModel> CachedRows;
 	TArray<FMordecaiInventoryLedgerRow> CachedLedgerRows;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> ListAreaOverlay;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> ListEmptyTag;
@@ -343,6 +390,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> LedgerPanelBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiItemCardWidget> SelectedItemCard;
 
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
