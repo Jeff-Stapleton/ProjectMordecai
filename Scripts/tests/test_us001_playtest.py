@@ -961,6 +961,21 @@ class TestPlayerHygieneRegression(unittest.TestCase):
                          us001.MIN_DEBUG_COLORED_PIXELS)
         self.assertEqual(result["frames"][1]["yellow_pixels"], 0)
 
+    def test_on_screen_overlay_warning_and_error_categories_in_game_log_fail(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.09-22.05.30:567][  0]LogMoviePlayer: Warning: PassLoadingScreenWindowBackToGame failed.  No Window\n"
+            "[2026.12.09-22.05.30:567][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.09-22.05.30:971][  0]LogTemp: Warning: MORDECAI: Weapon loadout initialized — 5 weapons available\n"
+            "[2026.12.09-22.05.31:022][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 32CF28BC815B9962, error 80070057.\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        # Pre-Init LogMoviePlayer warning is before FErrorsAndWarningsCollector attaches; post-Init Warning & Error must fail.
+        self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
+        self.assertTrue(any("Weapon loadout initialized" in v for v in result["log_violations"]))
+        self.assertTrue(any("Failed to create pipeline state" in v for v in result["log_violations"]))
+
 
 # ---------------------------------------------------------------------------
 # Offline: the PLAN, the AC ids, the route

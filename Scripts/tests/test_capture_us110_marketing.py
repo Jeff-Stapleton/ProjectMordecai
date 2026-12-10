@@ -91,6 +91,62 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             cm._source_duration_seconds(700)  # 23.3s > 20s
 
+    def test_marketing_label_proof_rejects_visible_nametag(self):
+        state = _clean_marketing_state()
+        state["actors"].append({
+            "label": "Iron Ore",
+            "name": "MordecaiItemPickup_0",
+            "class": "AMordecaiItemPickup",
+            "widgets": [],
+            "text_labels": [{
+                "component": "NameTag",
+                "text": "Iron Ore",
+                "visible": True,
+                "space": "screen",
+                "state": "near",
+            }],
+        })
+        proof = cm._marketing_label_proof(state)
+        self.assertFalse(proof["passed"], msg=f"visible NameTag must FAIL: {proof}")
+        self.assertEqual(len(proof["text_label_violations"]), 1)
+
+    def test_marketing_label_proof_filters_only_text_render_entries(self):
+        state = _clean_marketing_state()
+        state["actors"].append({
+            "label": "PropSign",
+            "name": "PropSign_0",
+            "class": "AActor",
+            "widgets": [],
+            "text_labels": [{
+                "component": "NameLabel",
+                "text": "Arena",
+                "visible": True,
+            }],
+        })
+        proof = cm._marketing_label_proof(state)
+        self.assertTrue(proof["passed"], msg=f"TextRender-only entry should be filtered: {proof}")
+        self.assertEqual(proof["text_label_violations"], [])
+        self.assertEqual(len(proof["text_label_components_suppressed_by_show_flag"]), 1)
+
+    def test_marketing_label_proof_rejects_visible_pickup_prompt(self):
+        state = _clean_marketing_state(widgets=[
+            {
+                "name": "PickupPrompt",
+                "class": "MordecaiPickupPromptWidget",
+                "visible": True,
+                "texts": ["Pick up Iron Ore", "Inventory"],
+            },
+        ])
+        proof = cm._marketing_label_proof(state)
+        self.assertFalse(proof["passed"], msg=f"visible Pick up prompt must FAIL: {proof}")
+        self.assertTrue(proof.get("pickup_prompt_violations"))
+
+    def test_manifest_uses_grey_box_test_map_not_dressed(self):
+        src_path = os.path.join(SCRIPTS_DIR, "capture_us110_marketing.py")
+        with open(src_path, encoding="utf-8") as stream:
+            src = stream.read()
+        self.assertNotIn("dressed", src.lower(), "manifest must describe grey-box test map, not dressed")
+
     def test_capture_extra_args_sets_marketing_and_benchmark_flags(self):
         args = cm._capture_extra_args(movie_dir="C:/tmp/raw", frame_limit=270, freeze_ai=True)
         self.assertIn("-MordecaiMarketingCapture", args)

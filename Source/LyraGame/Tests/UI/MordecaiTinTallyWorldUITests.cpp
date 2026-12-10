@@ -1182,16 +1182,38 @@ bool FMordecai_UI_EnemyTag_VisualConformancePillRibbonTrailAndBrackets::RunTest(
 			TrailBar->GetPercent() >= 0.71f);
 	}
 
-	// 5. Positive test (SHOULD-FIX): CriticalBrackets appear on posture break; ribbon hides on Basic
+	// 5. Positive test (MUST-FIX #1): CriticalBrackets uses a DRAWN brush and RiposteTag is visible during posture break; hidden outside
 	Tag->ConfigurePreviewState(
 		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
 		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
-	UWidget* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget(TEXT("CriticalBrackets")) : nullptr;
+	UBorder* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("CriticalBrackets")) : nullptr;
+	UBorder* RiposteTagWidget = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("RiposteTag")) : nullptr;
 	if (TestNotNull("CriticalBrackets exists", CriticalBrackets))
 	{
 		TestEqual("CriticalBrackets visible when PostureBroken",
 			CriticalBrackets->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestNotEqual("CriticalBrackets uses a DRAWN brush (not NoDrawType)",
+			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+		TestNotNull("CriticalBrackets carries a drawn texture resource",
+			Cast<UTexture2D>(CriticalBrackets->Background.GetResourceObject()));
+	}
+	if (TestNotNull("RiposteTag exists", RiposteTagWidget))
+	{
+		TestEqual("RiposteTag visible when PostureBroken",
+			RiposteTagWidget->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	}
+	// Outside the window (healthy, <=25% HP without break, Far LOD): both hidden
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.20f, 0.20f, 0.80f, /*bBroken=*/false, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+	if (CriticalBrackets && RiposteTagWidget)
+	{
+		TestEqual("CriticalBrackets hidden outside critical window (<=25% HP without break)",
+			CriticalBrackets->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual("RiposteTag hidden outside critical window (<=25% HP without break)",
+			RiposteTagWidget->GetVisibility(), ESlateVisibility::Collapsed);
 	}
 	if (RibbonLeft && RibbonRight)
 	{
@@ -1342,23 +1364,23 @@ bool FMordecai_UI_DamageNumber_TargetAlternatingSidePrunesDestroyedTargets::RunT
 }
 
 // ===========================================================================
-// 17. Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDDisabled (Round 4 #3)
+// 17. Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDRestored (Round 5 MUST-FIX #3)
 // ===========================================================================
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDDisabled,
-	"Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDDisabled",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDRestored,
+	"Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDRestored",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
-bool FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDDisabled::RunTest(const FString& Parameters)
+bool FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDRestored::RunTest(const FString& Parameters)
 {
-	float Duration = 3.0f;
+	float Duration = 0.0f;
 	const bool bFound = GConfig && GConfig->GetFloat(
 		TEXT("/Script/Engine.Engine"),
 		TEXT("DurationOfErrorsAndWarningsOnHUD"),
 		Duration,
 		GEngineIni);
 	TestTrue("DurationOfErrorsAndWarningsOnHUD is configured in Engine.ini", bFound);
-	TestTrue("DurationOfErrorsAndWarningsOnHUD must be <= 0 so yellow/red log warnings do not draw on screen at (40,100)",
-		Duration <= 0.f);
+	TestTrue("DurationOfErrorsAndWarningsOnHUD is restored (> 0, not hidden with =0)",
+		Duration > 0.f);
 	return true;
 }
 
@@ -1506,36 +1528,56 @@ bool FMordecai_UI_EnemyTag_StateChipIsPillAndGaugeHasNoYellowRim::RunTest(const 
 			0.80f, 0.80f, 0.80f, false, false, {}, false, EMordecaiUITheme::Diorama);
 		TestEqual("StateChip collapsed in normal state", StateChip->GetVisibility(), ESlateVisibility::Collapsed);
 
-		// Broken state: pill radius >= 14px, "Broken ×1.5" label, NO yellow rim around gauge
+		// Broken state: full pill (HalfHeightRadius), "Broken ×1.5" label, DRAWN CriticalBrackets + visible RiposteTag
+		UBorder* RiposteTag = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("RiposteTag")) : nullptr;
 		Tag->ConfigurePreviewState(
 			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 			0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
 			{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
 		TestEqual("StateChip visible when Broken", StateChip->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		TestTrue("StateChip text contains Broken", StateChipText->GetText().ToString().ToUpper().Contains(TEXT("BROKEN")));
-		TestTrue("StateChip uses pill corner radius (>= 14px)",
-			StateChip->Background.OutlineSettings.CornerRadii.X >= 14.f);
-		TestEqual("CriticalBrackets does not paint a yellow rim around the gauge",
-			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+		TestEqual("StateChip uses full-pill HalfHeightRadius rounding when Broken",
+			StateChip->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::HalfHeightRadius);
+		TestEqual("CriticalBrackets visible when Broken",
+			CriticalBrackets->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestEqual("CriticalBrackets uses drawn Image brush when Broken",
+			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::Image);
+		TestNotNull("CriticalBrackets holds a drawn 4-corner bracket texture when Broken",
+			Cast<UTexture2D>(CriticalBrackets->Background.GetResourceObject()));
+		if (TestNotNull("RiposteTag exists when Broken", RiposteTag))
+		{
+			TestEqual("RiposteTag visible when Broken", RiposteTag->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		}
 
-		// Knocked Down state: pill radius >= 14px, "Down ×2.0" label, NO yellow rim around gauge
+		// Knocked Down state: full pill (HalfHeightRadius), "Down ×2.0" label, DRAWN CriticalBrackets + visible RiposteTag
 		Tag->ConfigurePreviewState(
 			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 			0.40f, 0.40f, 0.0f, /*bBroken=*/false, /*bKnockedDown=*/true,
 			{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
 		TestEqual("StateChip visible when KnockedDown", StateChip->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		TestTrue("StateChip text contains Down", StateChipText->GetText().ToString().ToUpper().Contains(TEXT("DOWN")));
-		TestTrue("StateChip uses pill corner radius (>= 14px) when Down",
-			StateChip->Background.OutlineSettings.CornerRadii.X >= 14.f);
-		TestEqual("CriticalBrackets paints no yellow rim around gauge when Down",
-			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+		TestEqual("StateChip uses full-pill HalfHeightRadius rounding when Down",
+			StateChip->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::HalfHeightRadius);
+		TestEqual("CriticalBrackets visible when Down",
+			CriticalBrackets->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestEqual("CriticalBrackets uses drawn Image brush when Down",
+			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::Image);
+		if (RiposteTag)
+		{
+			TestEqual("RiposteTag visible when Down", RiposteTag->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		}
 
-		// Far state hides StateChip
+		// Far state hides StateChip, CriticalBrackets, and RiposteTag
 		Tag->ConfigurePreviewState(
 			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 			0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
 			{}, /*bFar=*/true, EMordecaiUITheme::Diorama);
 		TestEqual("StateChip collapsed in Far state", StateChip->GetVisibility(), ESlateVisibility::Collapsed);
+		TestEqual("CriticalBrackets collapsed in Far state", CriticalBrackets->GetVisibility(), ESlateVisibility::Collapsed);
+		if (RiposteTag)
+		{
+			TestEqual("RiposteTag collapsed in Far state", RiposteTag->GetVisibility(), ESlateVisibility::Collapsed);
+		}
 	}
 	(void)Diorama;
 
@@ -1573,11 +1615,31 @@ bool FMordecai_UI_EnemyTag_RipostePromptIsCreamPillWithInkOutline::RunTest(const
 	{
 		const FLinearColor Fill = RiposteTag->Background.TintColor.GetSpecifiedColor();
 		const FLinearColor Outline = RiposteTag->Background.OutlineSettings.Color.GetSpecifiedColor();
+		TestEqual("RiposteTag is visible during critical window",
+			RiposteTag->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		TestTrue("RiposteTag fill is cream Enamel (not dark Plate)", Fill.Equals(Diorama.Enamel, 0.02f));
-		TestTrue("RiposteTag uses pill corner radius (>= 18px)",
-			RiposteTag->Background.OutlineSettings.CornerRadii.X >= 18.f);
+		TestEqual("RiposteTag uses full-pill HalfHeightRadius rounding",
+			RiposteTag->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::HalfHeightRadius);
 		TestTrue("RiposteTag has >= 3px Ink outline",
 			RiposteTag->Background.OutlineSettings.Width >= 3.f && Outline.Equals(Diorama.Ink, 0.02f));
+		UMordecaiKeycapWidget* RiposteKeycap = Tag->WidgetTree->FindWidget<UMordecaiKeycapWidget>(TEXT("RiposteKeycap"));
+		if (TestNotNull("RiposteKeycap (mouse/RT icon) exists inside RiposteTag", RiposteKeycap))
+		{
+			bool bInsideRiposte = false;
+			for (UPanelWidget* P = RiposteKeycap->GetParent(); P != nullptr; P = P->GetParent())
+			{
+				if (P == RiposteTag)
+				{
+					bInsideRiposte = true;
+					break;
+				}
+			}
+			TestTrue("RiposteKeycap sits inside RiposteTag pill", bInsideRiposte);
+			TestEqual("RiposteKeycap KBM binding is LeftMouseButton",
+				RiposteKeycap->GetKeyboardMouseKey(), EKeys::LeftMouseButton);
+			TestEqual("RiposteKeycap Gamepad binding is Gamepad_RightTrigger",
+				RiposteKeycap->GetGamepadKey(), EKeys::Gamepad_RightTrigger);
+		}
 		UTextBlock* RiposteText = Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("RiposteText"));
 		if (TestNotNull("RiposteText exists inside RiposteTag", RiposteText))
 		{
@@ -1854,7 +1916,8 @@ bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(cons
 			BurstFaceImage->GetColorAndOpacity().Equals(Diorama.Good, 0.02f));
 	}
 
-	// Verify DamageNumber gallery tiles have rounded corners (no square Image pattern clobbering 12px radii)
+	// Verify DamageNumber gallery floor tiles use procedural dot/grid UTexture2D (no M_UI_PatternFill hatching!)
+	// and keep rounded corners on rounded tiles + translucent shadow on Evaded dummy (MUST-FIX #5)
 	UMordecaiTinTallyGalleryWidget* Sheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
 	if (TestNotNull("DamageNumber gallery sheet created", Sheet))
 	{
@@ -1865,8 +1928,9 @@ bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(cons
 	{
 		TArray<UWidget*> AllWidgets;
 		Sheet->WidgetTree->GetAllWidgets(AllWidgets);
-		int32 RoundedPatternBorders = 0;
-		int32 SquarePatternBorders = 0;
+		int32 HatchFloorMaterials = 0;
+		int32 RoundedPatternTextures = 0;
+		int32 TranslucentShadows = 0;
 		for (UWidget* W : AllWidgets)
 		{
 			const FSlateBrush* BrushPtr = nullptr;
@@ -1878,22 +1942,38 @@ bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(cons
 			{
 				BrushPtr = &B->Background;
 			}
-			if (BrushPtr && Cast<UMaterialInstanceDynamic>(BrushPtr->GetResourceObject()))
+			if (!BrushPtr)
+			{
+				continue;
+			}
+			if (Cast<UMaterialInstanceDynamic>(BrushPtr->GetResourceObject()))
+			{
+				++HatchFloorMaterials;
+			}
+			if (const UTexture2D* Tex = Cast<UTexture2D>(BrushPtr->GetResourceObject()))
 			{
 				if (BrushPtr->DrawAs == ESlateBrushDrawType::RoundedBox
+					&& BrushPtr->Tiling == ESlateBrushTileType::Both
 					&& (BrushPtr->OutlineSettings.CornerRadii.X >= 8.f
 						|| BrushPtr->OutlineSettings.CornerRadii.Z >= 8.f))
 				{
-					++RoundedPatternBorders;
-				}
-				else if (BrushPtr->DrawAs == ESlateBrushDrawType::Image)
-				{
-					++SquarePatternBorders;
+					++RoundedPatternTextures;
 				}
 			}
+			if (BrushPtr->DrawAs == ESlateBrushDrawType::RoundedBox
+				&& BrushPtr->TintColor.GetSpecifiedColor().A < 0.99f
+				&& BrushPtr->TintColor.GetSpecifiedColor().A > 0.05f
+				&& BrushPtr->OutlineSettings.bUseBrushTransparency)
+			{
+				++TranslucentShadows;
+			}
 		}
-		TestTrue("DamageNumber gallery pattern tiles use RoundedBox with >= 8px corners", RoundedPatternBorders >= 10);
-		TestEqual("DamageNumber gallery has zero square Image pattern borders covering rounded tiles", SquarePatternBorders, 0);
+		TestEqual("DamageNumber gallery floor uses dot/grid textures, zero M_UI_PatternFill hatch MIDs",
+			HatchFloorMaterials, 0);
+		TestTrue("DamageNumber gallery rounded floor tiles use tiled dot/grid UTexture2D with >= 8px corners",
+			RoundedPatternTextures >= 10);
+		TestTrue("DamageNumber gallery translucent ground shadows enable bUseBrushTransparency",
+			TranslucentShadows >= 2);
 	}
 
 	Env.TeardownWithController();
@@ -1933,6 +2013,245 @@ bool FMordecai_UI_DamageNumber_FadeScalesShadowAlphaSmoothly::RunTest(const FStr
 	Pop->SetFadeAlpha(0.0f);
 	TestEqual("SetFadeAlpha(0.0) reaches 0 shadow alpha",
 		Pop->GetDigitsText()->GetShadowColorAndOpacity().A, 0.f);
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 27. Mordecai.UI.EnemyTag.GaugeRimAndRibbonCacheConformance (Round 5 #5 / SHOULD-FIX)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_GaugeRimAndRibbonCacheConformance,
+	"Mordecai.UI.EnemyTag.GaugeRimAndRibbonCacheConformance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_GaugeRimAndRibbonCacheConformance::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Miniboss, FText::FromString(TEXT("Drowned Automaton")),
+		0.64f, 0.64f, 0.80f, /*bBroken=*/false, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	// 1. Gauge has outer ink frame + explicit 2px inner Rim outline and enough height so rim isn't crushed
+	UBorder* GaugeRim = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("GaugeRimBorder")) : nullptr;
+	USizeBox* HealthBarSize = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<USizeBox>(TEXT("HealthBarSize")) : nullptr;
+	if (TestNotNull("GaugeRimBorder exists", GaugeRim))
+	{
+		TestTrue("GaugeRimBorder draws >= 2px Rim outline around Ink interior",
+			GaugeRim->Background.OutlineSettings.Width >= 2.f
+			&& GaugeRim->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Rim, 0.02f)
+			&& GaugeRim->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.02f));
+	}
+	if (TestNotNull("HealthBarSize exists", HealthBarSize))
+	{
+		TestTrue("Normal gauge height >= 34px so outer ink + rim + lanes fit without crushing",
+			HealthBarSize->GetHeightOverride() >= 34.f);
+	}
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Miniboss, FText::FromString(TEXT("Drowned Automaton")),
+		0.40f, 0.40f, 0.0f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+	if (HealthBarSize)
+	{
+		TestTrue("Broken gauge height >= 37px so 8px posture lane + rim fit",
+			HealthBarSize->GetHeightOverride() >= 37.f);
+	}
+
+	// 2. Miniboss ribbon textures are cached across redundant ApplyTheme refreshes (SHOULD-FIX)
+	UImage* RibbonLeft = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UImage>(TEXT("MinibossRibbonLeft")) : nullptr;
+	UImage* RibbonRight = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UImage>(TEXT("MinibossRibbonRight")) : nullptr;
+	if (TestNotNull("MinibossRibbonLeft exists", RibbonLeft) && TestNotNull("MinibossRibbonRight exists", RibbonRight))
+	{
+		UObject* LeftBefore = RibbonLeft->GetBrush().GetResourceObject();
+		UObject* RightBefore = RibbonRight->GetBrush().GetResourceObject();
+		Tag->ApplyTheme(EMordecaiUITheme::Diorama, Diorama);
+		TestEqual("MinibossRibbonLeft texture is reused on redundant ApplyTheme",
+			RibbonLeft->GetBrush().GetResourceObject(), LeftBefore);
+		TestEqual("MinibossRibbonRight texture is reused on redundant ApplyTheme",
+			RibbonRight->GetBrush().GetResourceObject(), RightBefore);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 28. Mordecai.UI.DamageNumber.StarburstSharedAndHudPoolShiftUint64 (Round 5 SHOULD-FIX)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_StarburstSharedAndHudPoolShiftUint64,
+	"Mordecai.UI.DamageNumber.StarburstSharedAndHudPoolShiftUint64",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_StarburstSharedAndHudPoolShiftUint64::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+
+	// 1. Two pop widgets share the exact same starburst texture resource
+	UMordecaiDamagePopWidget* PopA = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	UMordecaiDamagePopWidget* PopB = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	UImage* FaceA = PopA->WidgetTree ? PopA->WidgetTree->FindWidget<UImage>(TEXT("BurstFaceImage")) : nullptr;
+	UImage* FaceB = PopB->WidgetTree ? PopB->WidgetTree->FindWidget<UImage>(TEXT("BurstFaceImage")) : nullptr;
+	if (TestNotNull("BurstFaceImage A exists", FaceA) && TestNotNull("BurstFaceImage B exists", FaceB))
+	{
+		TestNotNull("Starburst texture A non-null", FaceA->GetBrush().GetResourceObject());
+		TestEqual("Starburst texture is shared across pop widget instances",
+			FaceA->GetBrush().GetResourceObject(), FaceB->GetBrush().GetResourceObject());
+	}
+
+	// 2. ActiveSequenceId does not narrow uint64 to int32
+	constexpr uint64 HighSeq = (1ULL << 33) + 7ULL;
+	FMordecaiDamagePopEntry HighEntry;
+	HighEntry.DamageAmount = 42;
+	HighEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+	HighEntry.SequenceId = HighSeq;
+	PopA->ApplyPopEntry(HighEntry, EMordecaiUITheme::Diorama, Diorama);
+	TestEqual("ActiveSequenceId preserves full 64-bit uint64 without int32 narrowing",
+		static_cast<uint64>(PopA->GetActiveSequenceId()), HighSeq);
+
+	// 3. HUD-level pool slot shift preserves original sequence_id when oldest pop is evicted
+	UMordecaiDamagePopComponent* PopComp = NewObject<UMordecaiDamagePopComponent>(Env.PC);
+	PopComp->MaxConcurrentPops = 2;
+	PopComp->RegisterComponent();
+	UMordecaiCombatHUDWidget* Hud = Env.MakeWidget<UMordecaiCombatHUDWidget>();
+	Hud->BindToDamagePopComponent(PopComp);
+
+	PopComp->RequestDamagePop(10, MordecaiGameplayTags::Damage_Physical_Slash, FVector(100.f, 100.f, 0.f), false);
+	PopComp->RequestDamagePop(20, MordecaiGameplayTags::Damage_Physical_Slash, FVector(120.f, 100.f, 0.f), false);
+	const uint64 Seq1 = PopComp->GetActivePops()[0].SequenceId;
+	const uint64 Seq2 = PopComp->GetActivePops()[1].SequenceId;
+	Hud->TakeWidget()->Tick(FGeometry(), 0.0, 0.016f);
+
+	UCanvasPanel* PopCanvas = Hud->GetDamagePopCanvas();
+	if (TestNotNull("HUD DamagePopCanvas exists", PopCanvas) && TestTrue("Pool has >= 2 widgets", PopCanvas->GetChildrenCount() >= 2))
+	{
+		UMordecaiDamagePopWidget* Slot0 = Cast<UMordecaiDamagePopWidget>(PopCanvas->GetChildAt(0));
+		UMordecaiDamagePopWidget* Slot1 = Cast<UMordecaiDamagePopWidget>(PopCanvas->GetChildAt(1));
+		if (TestNotNull("Slot0 widget", Slot0) && TestNotNull("Slot1 widget", Slot1))
+		{
+			TestEqual("Before shift: Slot0 holds Seq1", static_cast<uint64>(Slot0->GetActiveSequenceId()), Seq1);
+			TestEqual("Before shift: Slot1 holds Seq2", static_cast<uint64>(Slot1->GetActiveSequenceId()), Seq2);
+
+			// Pushing a 3rd pop evicts Pop 1 so Pop 2 shifts from Slot1 into Slot0
+			PopComp->RequestDamagePop(30, MordecaiGameplayTags::Damage_Physical_Slash, FVector(140.f, 100.f, 0.f), false);
+			const uint64 Seq3 = PopComp->GetActivePops()[1].SequenceId;
+			Hud->TakeWidget()->Tick(FGeometry(), 0.0, 0.016f);
+
+			TestEqual("After shift: Slot0 keeps Pop 2's original SequenceId (Seq2)",
+				static_cast<uint64>(Slot0->GetActiveSequenceId()), Seq2);
+			TestEqual("After shift: Slot0 text matches Pop 2 ('20')",
+				Slot0->GetDigitsText()->GetText().ToString(), FString(TEXT("20")));
+			TestEqual("After shift: Slot1 holds Pop 3 (Seq3)",
+				static_cast<uint64>(Slot1->GetActiveSequenceId()), Seq3);
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 29. Mordecai.UI.PickupLabel.SocketCompactAndGalleryMarkers (Round 5 #5)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_SocketCompactAndGalleryMarkers,
+	"Mordecai.UI.PickupLabel.SocketCompactAndGalleryMarkers",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_SocketCompactAndGalleryMarkers::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	// 1. Socket chip centers strokes and keeps 1-stroke compact relative to 5-stroke
+	UMordecaiPickupLabelWidget* LabelGreen = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+	LabelGreen->ConfigureItem(FText::FromString(TEXT("Oak Charm")), EMordecaiItemRarity::Green, false);
+	UMordecaiPickupLabelWidget* LabelGold = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+	LabelGold->ConfigureItem(FText::FromString(TEXT("Sun Relic")), EMordecaiItemRarity::Gold, false);
+
+	UBorder* ChipGreen = LabelGreen->WidgetTree ? LabelGreen->WidgetTree->FindWidget<UBorder>(TEXT("RarityChipBorder")) : nullptr;
+	if (TestNotNull("RarityChipBorder exists", ChipGreen))
+	{
+		TestEqual("RarityChipBorder centers content horizontally", ChipGreen->GetHorizontalAlignment(), HAlign_Center);
+		TestEqual("RarityChipBorder centers content vertically", ChipGreen->GetVerticalAlignment(), VAlign_Center);
+	}
+	UMordecaiTallyWidget* TallyGreen = LabelGreen->WidgetTree ? LabelGreen->WidgetTree->FindWidget<UMordecaiTallyWidget>(TEXT("RaritySocket")) : nullptr;
+	UMordecaiTallyWidget* TallyGold = LabelGold->WidgetTree ? LabelGold->WidgetTree->FindWidget<UMordecaiTallyWidget>(TEXT("RaritySocket")) : nullptr;
+	UImage* FillGreen = (TallyGreen && TallyGreen->WidgetTree) ? TallyGreen->WidgetTree->FindWidget<UImage>(TEXT("TallyFill_0")) : nullptr;
+	UImage* FillGold = (TallyGold && TallyGold->WidgetTree) ? TallyGold->WidgetTree->FindWidget<UImage>(TEXT("TallyFill_0")) : nullptr;
+	if (TestNotNull("Green TallyFill_0 exists", FillGreen) && TestNotNull("Gold TallyFill_0 exists", FillGold))
+	{
+		const float GreenW = FillGreen->GetBrush().ImageSize.X;
+		const float GoldW = FillGold->GetBrush().ImageSize.X;
+		TestTrue("Green 1-stroke brush is compact (<= 4.5px wide)", GreenW > 0.f && GreenW <= 4.5f);
+		TestTrue("Green 1-stroke is strictly narrower than Gold 5-stroke (< 35% of Gold width)",
+			GreenW < GoldW * 0.35f);
+	}
+
+	// 2. PickupLabel gallery sheet uses sphere/cone marker textures and dot/grid floor textures (zero hatch MIDs)
+	UMordecaiTinTallyGalleryWidget* PickupSheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
+	if (TestNotNull("PickupLabel gallery sheet created", PickupSheet))
+	{
+		PickupSheet->SetFixtureSelectionForTest(TEXT("PickupLabel"), TEXT("diorama"));
+		PickupSheet->Initialize();
+	}
+	if (PickupSheet && PickupSheet->WidgetTree)
+	{
+		TArray<UWidget*> AllWidgets;
+		PickupSheet->WidgetTree->GetAllWidgets(AllWidgets);
+		int32 HatchMids = 0;
+		int32 ConeOrSphereMarkers = 0;
+		for (UWidget* W : AllWidgets)
+		{
+			if (const UImage* Img = Cast<UImage>(W))
+			{
+				if (Cast<UMaterialInstanceDynamic>(Img->GetBrush().GetResourceObject()))
+				{
+					++HatchMids;
+				}
+				if (W->GetName().Contains(TEXT("MarkerHead")))
+				{
+					if (Cast<UTexture2D>(Img->GetBrush().GetResourceObject()))
+					{
+						++ConeOrSphereMarkers;
+					}
+				}
+			}
+			else if (const UBorder* B = Cast<UBorder>(W))
+			{
+				if (Cast<UMaterialInstanceDynamic>(B->Background.GetResourceObject()))
+				{
+					++HatchMids;
+				}
+			}
+		}
+		TestEqual("PickupLabel gallery uses zero M_UI_PatternFill hatch MIDs", HatchMids, 0);
+		TestTrue("PickupLabel gallery renders procedural cone/sphere marker heads (>= 2)", ConeOrSphereMarkers >= 2);
+	}
 
 	Env.TeardownWithController();
 	return true;

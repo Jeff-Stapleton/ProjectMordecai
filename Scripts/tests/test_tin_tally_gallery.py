@@ -625,8 +625,9 @@ class TestWorldLabelGalleryHardening(TempImageCase):
                     self.assertGreaterEqual(floor, 0.28, f"{comp}.{name}")
 
     def test_negative_fixture_missing_row_fails_gallery(self):
-        ref_path = gallery.reference_path("EnemyTag", "diorama")
-        self.assertTrue(os.path.isfile(ref_path), ref_path)
+        fixture_dir = os.path.join(os.path.dirname(__file__), "fixtures", "tin_tally_gallery")
+        ref_path = os.path.join(fixture_dir, "EnemyTag.diorama.png")
+        self.assertTrue(os.path.isfile(ref_path), f"Committed LFS fixture missing: {ref_path}")
         mutated_path = os.path.join(self.tmp, "enemytag-missing-col.png")
         with Image.open(ref_path) as src:
             img = src.convert("RGB").copy()
@@ -645,8 +646,9 @@ class TestWorldLabelGalleryHardening(TempImageCase):
         )
 
     def test_negative_fixture_blank_badge_fails_gallery(self):
-        ref_path = gallery.reference_path("PickupLabel", "diorama")
-        self.assertTrue(os.path.isfile(ref_path), ref_path)
+        fixture_dir = os.path.join(os.path.dirname(__file__), "fixtures", "tin_tally_gallery")
+        ref_path = os.path.join(fixture_dir, "PickupLabel.diorama.png")
+        self.assertTrue(os.path.isfile(ref_path), f"Committed LFS fixture missing: {ref_path}")
         mutated_path = os.path.join(self.tmp, "pickuplabel-blank-badge.png")
         with Image.open(ref_path) as src:
             img = src.convert("RGB").copy()
@@ -663,6 +665,14 @@ class TestWorldLabelGalleryHardening(TempImageCase):
             result["passed"],
             f"Blank Far rarity badge must FAIL gallery check: {result}",
         )
+
+    def test_compare_sweeps_includes_provenance_fields(self):
+        baseline = {"run_dir": "Saved/Playtests/20261208-161439-sweep", "rows": [], "tier4": []}
+        current = {"run_dir": "Saved/Playtests/20261210-120000-sweep", "commit": "abc1234", "rows": [], "tier4": []}
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff.get("baseline"), "Saved/Playtests/20261208-161439-sweep")
+        self.assertEqual(diff.get("current"), "Saved/Playtests/20261210-120000-sweep")
+        self.assertEqual(diff.get("commit"), "abc1234")
 
 
 if __name__ == "__main__":
