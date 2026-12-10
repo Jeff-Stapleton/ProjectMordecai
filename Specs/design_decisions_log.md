@@ -795,3 +795,11 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 
 - Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
 - Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
+
+---
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-110 EnemyTag critical window includes State_Parried (issue #109, PR #245)
+
+- Extends the 2026-12-09 critical-window entry (`Design/TinTally/ds/project/components/EnemyTag/README.md` lines 19–20 and 34): the four `CriticalBrackets` (framing the enemy's projected screen bounds + 12 px) and the `RiposteTag` (to the right of the brackets, vertically centred) always appear **together** as one critical window whenever the enemy holds `Mordecai.State.PostureBroken` (1.5 s), `Mordecai.State.KnockedDown` (2 s), **or `Mordecai.State.Parried`** (the 1 s riposte window after a successful parry).
+- Outside those three states, neither shows; Far LOD hides both; `UnbindFromASC` collapses both.
+- Source: Round 6 re-review (2026-12-10), decided by the coordinator for Jeff for US-110 / issue #109 / PR #245.

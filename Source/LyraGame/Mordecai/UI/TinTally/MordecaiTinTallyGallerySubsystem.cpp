@@ -599,6 +599,7 @@ namespace
 		Instance->SetScalarParameterValue(TEXT("LineWidth"), 1.f);
 		FSlateBrush Brush;
 		Brush.SetResourceObject(Instance);
+		Brush.ImageSize = FVector2D(Width, Height);
 		const bool bRounded = (CornerRadii.X > 0.f || CornerRadii.Y > 0.f
 			|| CornerRadii.Z > 0.f || CornerRadii.W > 0.f);
 		if (bRounded)
@@ -1882,13 +1883,18 @@ namespace
 			{
 				return;
 			}
+			const float TagGapY = bFar ? 10.f : 14.f;
+			const float HalfBoundsW = FMath::Max(BodyW * 0.5f, ShadowW * 0.45f);
+			Tag->SetPreviewEnemyBounds(FBox2D(
+				FVector2D(-HalfBoundsW, TagGapY),
+				FVector2D(HalfBoundsW, TagGapY + BodyH)));
 			Tag->ConfigurePreviewState(
 				Tier, FText::FromString(DisplayName), HealthPct, TrailPct, PosturePct,
 				bBroken, bKnockedDown, Statuses, bFar, Theme, bShowCritWindow);
 			if (UCanvasPanelSlot* Slot = TargetCanvas->AddChildToCanvas(Tag))
 			{
 				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
-				Slot->SetPosition(FVector2D(CenterX, BodyTopY - (bFar ? 10.f : 14.f)));
+				Slot->SetPosition(FVector2D(CenterX, BodyTopY - TagGapY));
 				Slot->SetAutoSize(true);
 			}
 		};
@@ -1933,57 +1939,18 @@ namespace
 		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Down"), 320.f, 268.f, 92.f, 40.f, BodyBasic,
 			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.19f, 0.38f, 0.85f, NoStatuses, /*bBroken=*/false, /*bKnockedDown=*/true, /*bFar=*/false, 110.f, 20.f);
 
-		//   Col 3 (x 426..767, body at x 540, Riposte tag at x 615): Critical window + 4 Good corner brackets + Riposte tag
+		//   Col 3 (x 426..767, body at x 540): Critical window rendered by the real UMordecaiEnemyIndicatorWidget
 		const float CritBodyX = 540.f;
 		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Crit"), CritBodyX, 268.f, 46.f, 92.f, BodyBasic,
-			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.40f, 0.40f, 0.55f, NoStatuses, /*bBroken=*/true, /*bKnockedDown=*/false);
-		auto AddCorner = [Tree, BottomCanvas, &Colors](float X, float Y, float HBarX, float VBarY)
-		{
-			// Ink backing behind each 20x20 Good corner L-bracket (5px arms)
-			AddBox(Tree, BottomCanvas, Colors.Ink, HBarX - 2.f, Y - 2.f, 24.f, 9.f, 2.f);
-			AddBox(Tree, BottomCanvas, Colors.Ink, X - 2.f, VBarY - 2.f, 9.f, 24.f, 2.f);
-			AddBox(Tree, BottomCanvas, Colors.Good, HBarX, Y, 20.f, 5.f, 1.f);
-			AddBox(Tree, BottomCanvas, Colors.Good, X, VBarY, 5.f, 20.f, 1.f);
-		};
-		const float CLeft = CritBodyX - 46.f;
-		const float CRight = CritBodyX + 41.f;
-		const float CTop = 152.f;
-		const float CBot = 266.f;
-		AddCorner(CLeft, CTop, CLeft, CTop);
-		AddCorner(CRight, CTop, CRight - 15.f, CTop);
-		AddCorner(CLeft, CBot, CLeft, CBot - 15.f);
-		AddCorner(CRight, CBot, CRight - 15.f, CBot - 15.f);
-
-		// Riposte prompt pill beside the critical brackets (cream Enamel full pill + Ink outline + LMB keycap + Ink "Riposte")
-		{
-			UBorder* RipostePill = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ET_Riposte_Pill"));
-			FSlateBrush PillBrush;
-			PillBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
-			PillBrush.TintColor = FSlateColor(Colors.Enamel);
-			PillBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
-			PillBrush.OutlineSettings.Color = FSlateColor(Colors.Ink);
-			PillBrush.OutlineSettings.Width = (Theme == EMordecaiUITheme::HighContrast) ? 4.f : 3.f;
-			RipostePill->SetBrush(PillBrush);
-			RipostePill->SetPadding(FMargin(0.f));
-			RipostePill->SetVisibility(ESlateVisibility::HitTestInvisible);
-			Place(BottomCanvas, RipostePill, 610.f, 194.f, 136.f, 40.f);
-		}
-		if (UMordecaiKeycapWidget* RiposteKey = EmbedShippedWidget<UMordecaiKeycapWidget>(
-			Owner, Tree, BottomCanvas, TEXT("ET_Riposte_LMB"),
-			FVector2D(616.f, 198.f), FVector2D(32.f, 32.f)))
-		{
-			RiposteKey->SetAction(EMordecaiKeycapAction::LightAttack);
-			RiposteKey->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
-			RiposteKey->ApplyExplicitTheme(Theme, Colors);
-		}
-		AddText(Tree, BottomCanvas, TEXT("Riposte"), TEXT("ui_label"), Colors.Ink, 654.f, 201.f, 82.f, 26.f);
+			EMordecaiEnemyTier::Basic, TEXT("Frontliner"), 0.40f, 0.40f, 0.55f, NoStatuses,
+			/*bBroken=*/true, /*bKnockedDown=*/false, /*bFar=*/false, 76.f, 20.f, /*bShowCritWindow=*/true);
 
 		//   Col 4 (x 767..960, center 864): Far LOD (> 14 m)
 		PlaceEnemyStandin(BottomCanvas, TEXT("ET_Far"), 864.f, 238.f, 26.f, 50.f, BodyElite,
 			EMordecaiEnemyTier::Elite, TEXT("Corrupted Knight"), 0.72f, 0.72f, 1.00f, NoStatuses,
 			/*bBroken=*/false, /*bKnockedDown=*/false, /*bFar=*/true, 44.f, 12.f);
 
-		AddText(Tree, BottomCanvas, TEXT("Posture Broken \u00B7 1 s"),    TEXT("ui_label"), Colors.TextMuted,   4.f, 300.f, 205.f, 28.f, ETextJustify::Center);
+		AddText(Tree, BottomCanvas, TEXT("Posture Broken \u00B7 1.5 s"),  TEXT("ui_label"), Colors.TextMuted,   4.f, 300.f, 205.f, 28.f, ETextJustify::Center);
 		AddText(Tree, BottomCanvas, TEXT("Knocked Down \u00B7 2 s"),      TEXT("ui_label"), Colors.TextMuted, 217.f, 300.f, 205.f, 28.f, ETextJustify::Center);
 		AddText(Tree, BottomCanvas, TEXT("Critical window \u00B7 riposte"),TEXT("ui_label"), Colors.TextMuted, 430.f, 300.f, 333.f, 28.f, ETextJustify::Center);
 		AddText(Tree, BottomCanvas, TEXT("Far \u00B7 past 14 m"),         TEXT("ui_label"), Colors.TextMuted, 771.f, 300.f, 185.f, 28.f, ETextJustify::Center);

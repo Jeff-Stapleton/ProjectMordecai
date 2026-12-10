@@ -13,6 +13,7 @@
 
 class UAbilitySystemComponent;
 class UBorder;
+class UCanvasPanel;
 class UIndicatorDescriptor;
 class UMaterialInstanceDynamic;
 class UMordecaiEnemyIndicatorComponent;
@@ -25,6 +26,7 @@ class UTextBlock;
 class UHorizontalBox;
 class UImage;
 class UTexture2D;
+class UVerticalBox;
 struct FOnAttributeChangeData;
 
 /**
@@ -62,6 +64,12 @@ public:
 	static constexpr float NearGaugeWidthPx = 150.f;
 	static constexpr float FarGaugeWidthPx = 112.f;
 
+	/** Padding around the enemy's projected bounds for the critical brackets (EnemyTag README:19). */
+	static constexpr float CriticalBracketsPaddingPx = 12.f;
+
+	/** Gap between the right edge of CriticalBrackets and the Riposte tag (EnemyTag preview). */
+	static constexpr float RiposteTagGapPx = 10.f;
+
 	// --- Status Icon Configuration (AC-064.7) ---
 
 	/** Maps status tags to icon textures. Missing textures fall back to Tin Tally status glyphs. */
@@ -92,6 +100,19 @@ public:
 	/** True when the Riposte prompt pill is currently visible (for bridge telemetry & tests). */
 	bool IsRiposteTagVisible() const;
 
+	/** Sub-widgets for bridge geometry inspection & tests. */
+	UWidget* GetCriticalBracketsWidget() const { return CriticalBrackets; }
+	UWidget* GetRiposteTagWidget() const { return RiposteTag; }
+
+	/** Set preview enemy bounds relative to the tag's bottom-centre anchor (gallery / Tier 1 tests). */
+	void SetPreviewEnemyBounds(const FBox2D& BoundsRelativeToAnchor);
+
+	/** Compute the bound enemy's projected screen-space bounds in viewport pixels. */
+	bool ComputeProjectedEnemyBoundsScreenRect(FBox2D& OutViewportRect) const;
+
+	/** Restrict display to critical-window overlay only (used by -MordecaiMarketingShowCritWindow). */
+	void SetMarketingCritWindowOnly(bool bInCritWindowOnly);
+
 	/** Deterministic preview setup for Tin Tally gallery and Tier 1 tests. */
 	void ConfigurePreviewState(
 		EMordecaiEnemyTier InTier,
@@ -104,7 +125,8 @@ public:
 		const TArray<FGameplayTag>& InStatuses,
 		bool bInFarLOD,
 		EMordecaiUITheme InTheme,
-		bool bInShowCriticalWindow = true);
+		bool bInShowCriticalWindow = true,
+		bool bInParried = false);
 
 	/** Direct theme override for headless tests / gallery sheets. */
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
@@ -160,6 +182,11 @@ private:
 
 	void UpdateHealthDisplay(bool bSnapTrail = false);
 	void UpdatePostureDisplay();
+	void UpdateCriticalWindowVisibility();
+	void ApplyCriticalWindowBounds(const FBox2D& EnemyBoundsRelativeToAnchor);
+	void UpdateProjectedCriticalBounds(const FGeometry& MyGeometry);
+	void RefreshCriticalBracketsBrush(const FVector2D& BracketsSizePx);
+	bool IsCriticalWindowActive() const;
 	void UpdateHeaderDisplay();
 	void UpdateLODVisibility();
 	void RebuildStatusTokens();
@@ -169,6 +196,15 @@ private:
 	static UTexture2D* LoadStatusGlyphTexture(const FGameplayTag& Tag);
 
 	// Owned native sub-widgets for Tin Tally layout & live theme retinting
+	UPROPERTY()
+	TObjectPtr<UVerticalBox> TagColumn;
+
+	UPROPERTY()
+	TObjectPtr<USizeBox> CriticalAnchorBox;
+
+	UPROPERTY()
+	TObjectPtr<UCanvasPanel> CriticalOverlayCanvas;
+
 	UPROPERTY()
 	TObjectPtr<UHorizontalBox> HeaderRow;
 
@@ -258,9 +294,13 @@ private:
 	float KnockDownMultiplier = 2.0f;
 	bool bPostureBroken = false;
 	bool bKnockedDown = false;
+	bool bParried = false;
 	bool bIsFarLOD = false;
 	bool bFreezePreviewState = false;
 	bool bShowCriticalWindowInPreview = true;
+	bool bMarketingCritWindowOnly = false;
+	FBox2D PreviewEnemyBounds = FBox2D(FVector2D(-38.f, 14.f), FVector2D(38.f, 116.f));
+	FVector2D LastBracketsSizePx = FVector2D(100.f, 126.f);
 
 	/** Active status tags sorted on rebuild. */
 	TArray<FGameplayTag> ActiveStatusTags;

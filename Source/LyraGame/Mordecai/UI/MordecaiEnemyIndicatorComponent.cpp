@@ -27,8 +27,10 @@ void UMordecaiEnemyIndicatorComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// US-125 AC8 / label-free marketing rule: suppress world enemy tags during marketing captures.
-	bSuppressedForMarketingCapture = FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
+	// US-125 AC8 / label-free marketing rule: suppress world enemy tags during marketing captures,
+	// unless -MordecaiMarketingShowCritWindow is explicitly passed to show only the critical window brackets/Riposte.
+	bMarketingCritWindowOnly = FMordecaiPlaytestCaptureConfig::IsMarketingCritWindowRequested();
+	bSuppressedForMarketingCapture = FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested() && !bMarketingCritWindowOnly;
 	if (bSuppressedForMarketingCapture || !ShouldUseEnemyTag())
 	{
 		bIndicatorRequested = false;
@@ -135,6 +137,7 @@ void UMordecaiEnemyIndicatorComponent::RegisterBoundWidget(UMordecaiEnemyIndicat
 	if (Widget)
 	{
 		Widget->SetFarLOD(bIsCurrentlyFar);
+		Widget->SetMarketingCritWindowOnly(bMarketingCritWindowOnly);
 	}
 }
 
@@ -161,7 +164,10 @@ bool UMordecaiEnemyIndicatorComponent::ShouldUseEnemyTag() const
 
 void UMordecaiEnemyIndicatorComponent::RegisterIndicator()
 {
-	if (bSuppressedForMarketingCapture || FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested()
+	const bool bMarketingSuppressedNow =
+		FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested()
+		&& !FMordecaiPlaytestCaptureConfig::IsMarketingCritWindowRequested();
+	if (bSuppressedForMarketingCapture || bMarketingSuppressedNow
 		|| !bIndicatorRequested || bIndicatorRegistered || !ShouldUseEnemyTag())
 	{
 		return;

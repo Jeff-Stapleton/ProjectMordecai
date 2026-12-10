@@ -4,8 +4,12 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
@@ -18,6 +22,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
@@ -211,21 +218,52 @@ namespace MordecaiEnemyTagPrivate
 		return Created;
 	}
 
+	struct FCriticalBracketsCacheKey
+	{
+		uint32 GoodColor;
+		uint32 InkColor;
+		int32 InkWidthTenths;
+		int32 WidthPx;
+		int32 HeightPx;
+		bool operator==(const FCriticalBracketsCacheKey& Other) const
+		{
+			return GoodColor == Other.GoodColor
+				&& InkColor == Other.InkColor
+				&& InkWidthTenths == Other.InkWidthTenths
+				&& WidthPx == Other.WidthPx
+				&& HeightPx == Other.HeightPx;
+		}
+	};
+
+	static uint32 GetTypeHash(const FCriticalBracketsCacheKey& Key)
+	{
+		uint32 H = HashCombine(GetTypeHash(Key.GoodColor), GetTypeHash(Key.InkColor));
+		H = HashCombine(H, GetTypeHash(Key.InkWidthTenths));
+		H = HashCombine(H, GetTypeHash(Key.WidthPx));
+		return HashCombine(H, GetTypeHash(Key.HeightPx));
+	}
+
 	/**
-	 * Rasterizes a 4-corner L-bracket overlay matching EnemyTag.css:79-86
-	 * (20x20 corner brackets in Good with 5px arms and 2px Ink edge, transparent interior).
+	 * Rasterizes a 4-corner L-bracket overlay matching EnemyTag/README.md:19 and EnemyTag.css:79-86
+	 * (four 20x20 px corners, 5 px Good strokes with a 2 px Ink edge, transparent interior)
+	 * sized to frame the enemy's projected bounds + 12 px without distorting corner proportions.
 	 */
 	static UTexture2D* GetOrCreateCriticalBracketsTexture(
 		const FLinearColor& GoodColor,
 		const FLinearColor& InkColor,
-		float InkWidthPx)
+		float InkWidthPx,
+		float TargetWidthPx,
+		float TargetHeightPx)
 	{
-		static TMap<FSwallowtailCacheKey, TWeakObjectPtr<UTexture2D>> Cache;
-		const FSwallowtailCacheKey Key{
-			false,
+		static TMap<FCriticalBracketsCacheKey, TWeakObjectPtr<UTexture2D>> Cache;
+		const int32 QuantizedW = FMath::Clamp(FMath::RoundToInt(TargetWidthPx / 4.f) * 4, 48, 512);
+		const int32 QuantizedH = FMath::Clamp(FMath::RoundToInt(TargetHeightPx / 4.f) * 4, 48, 512);
+		const FCriticalBracketsCacheKey Key{
 			GoodColor.ToFColor(true).DWColor(),
 			InkColor.ToFColor(true).DWColor(),
-			FMath::RoundToInt(InkWidthPx * 10.f)
+			FMath::RoundToInt(InkWidthPx * 10.f),
+			QuantizedW,
+			QuantizedH
 		};
 		if (const TWeakObjectPtr<UTexture2D>* Found = Cache.Find(Key))
 		{
@@ -235,9 +273,9 @@ namespace MordecaiEnemyTagPrivate
 			}
 		}
 
-		// 300x80 (150x40 @ 2x) with 4 crisp corner L-brackets
-		constexpr int32 W = 300;
-		constexpr int32 H = 80;
+		// 2x supersampled for crisp corner edges matching the target bounds
+		const int32 W = QuantizedW * 2;
+		const int32 H = QuantizedH * 2;
 		UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
 		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
 		{
@@ -252,10 +290,10 @@ namespace MordecaiEnemyTagPrivate
 		const FColor InkPx = InkColor.ToFColor(true);
 		const FColor ClearPx(0, 0, 0, 0);
 
-		const int32 InkPad = FMath::Clamp(FMath::RoundToInt(InkWidthPx), 2, 5);
+		const int32 InkPad = FMath::Clamp(FMath::RoundToInt(InkWidthPx), 2, 4);
 		const int32 Border2x = InkPad * 2;
-		const int32 ArmLen = 36;
-		const int32 ArmThick = 10;
+		const int32 ArmLen = 40;   // 20 px corner @ 2x
+		const int32 ArmThick = 10; // 5 px stroke @ 2x
 
 		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
 		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
@@ -365,6 +403,11 @@ void UMordecaiEnemyIndicatorWidget::NativeTick(const FGeometry& MyGeometry, floa
 		return;
 	}
 
+	if (IsCriticalWindowActive())
+	{
+		UpdateProjectedCriticalBounds(MyGeometry);
+	}
+
 	const float TargetPercent = (CachedMaxHealth > 0.f)
 		? FMath::Clamp(CachedHealth / CachedMaxHealth, 0.f, 1.f)
 		: 0.f;
@@ -396,10 +439,20 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 {
 	using namespace MordecaiEnemyTagPrivate;
 
+	UOverlay* RootOverlay = WidgetTree->ConstructWidget<UOverlay>(
+		UOverlay::StaticClass(), TEXT("RootOverlay"));
+	RootOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
+	WidgetTree->RootWidget = RootOverlay;
+
 	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>(
 		UVerticalBox::StaticClass(), TEXT("Root"));
 	Root->SetVisibility(ESlateVisibility::HitTestInvisible);
-	WidgetTree->RootWidget = Root;
+	TagColumn = Root;
+	if (UOverlaySlot* TagSlot = RootOverlay->AddChildToOverlay(Root))
+	{
+		TagSlot->SetHorizontalAlignment(HAlign_Center);
+		TagSlot->SetVerticalAlignment(VAlign_Bottom);
+	}
 
 	// --- Row 1: Optional Miniboss ribbon wings + Rounded NamePill (with TierMarks INSIDE) ---
 	HeaderRow = WidgetTree->ConstructWidget<UHorizontalBox>(
@@ -585,17 +638,6 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		NotchSlot->SetPadding(FMargin(34.f, 0.f, 0.f, 0.f)); // 25% of 136px inner lane
 	}
 
-	// Optional critical brackets indicator (visible <= 25% health)
-	UBorder* BracketsBorder = WidgetTree->ConstructWidget<UBorder>(
-		UBorder::StaticClass(), TEXT("CriticalBrackets"));
-	BracketsBorder->SetVisibility(ESlateVisibility::Collapsed);
-	CriticalBrackets = BracketsBorder;
-	if (UOverlaySlot* BracketSlot = GaugeOuterOverlay->AddChildToOverlay(BracketsBorder))
-	{
-		BracketSlot->SetHorizontalAlignment(HAlign_Fill);
-		BracketSlot->SetVerticalAlignment(VAlign_Fill);
-	}
-
 	// 2px ink gap between health and posture lanes
 	LaneGap = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("LaneGap"));
 	USizeBox* GapSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("LaneGapSize"));
@@ -665,11 +707,52 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 	MordecaiUITypography::Apply(StateText, TEXT("ui_label"));
 	StateChip->SetContent(StateText);
 
-	// Optional riposte cue pill (cream Enamel pill with Ink outline + mouse/RT LightAttack icon per EnemyTag.css:62-66,87-88)
+	// --- Row 4: StatusIconContainer (max 3 sorted 30px tokens + "+N" overflow) ---
+	StatusIconContainer = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("StatusIconContainer"));
+	if (UVerticalBoxSlot* IconSlot = Root->AddChildToVerticalBox(StatusIconContainer))
+	{
+		IconSlot->SetHorizontalAlignment(HAlign_Center);
+		IconSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+	}
+
+	// --- Critical window overlay anchored at bottom-centre of the tag (zero layout size impact) ---
+	// CriticalBrackets frames the enemy's projected screen bounds + 12 px (EnemyTag README:19),
+	// and RiposteTag sits to the right of the brackets, vertically centred (EnemyTag README:20).
+	CriticalAnchorBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("CriticalAnchorBox"));
+	CriticalAnchorBox->SetWidthOverride(0.f);
+	CriticalAnchorBox->SetHeightOverride(0.f);
+	CriticalAnchorBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (UOverlaySlot* AnchorSlot = RootOverlay->AddChildToOverlay(CriticalAnchorBox))
+	{
+		AnchorSlot->SetHorizontalAlignment(HAlign_Center);
+		AnchorSlot->SetVerticalAlignment(VAlign_Bottom);
+	}
+
+	CriticalOverlayCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
+		UCanvasPanel::StaticClass(), TEXT("CriticalOverlayCanvas"));
+	CriticalOverlayCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	CriticalAnchorBox->SetContent(CriticalOverlayCanvas);
+
+	UBorder* BracketsBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("CriticalBrackets"));
+	BracketsBorder->SetVisibility(ESlateVisibility::Collapsed);
+	CriticalBrackets = BracketsBorder;
+	if (UCanvasPanelSlot* BracketSlot = CriticalOverlayCanvas->AddChildToCanvas(BracketsBorder))
+	{
+		BracketSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 0.f));
+		BracketSlot->SetAutoSize(false);
+	}
+
+	// Riposte cue pill (cream Enamel pill, 40px high, Ink outline + mouse/RT LightAttack icon per EnemyTag README:20)
 	UBorder* RiposteBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("RiposteTag"));
 	RiposteBorder->SetPadding(FMargin(6.f, 4.f, 14.f, 4.f));
 	RiposteBorder->SetVisibility(ESlateVisibility::Collapsed);
+	USizeBox* RiposteHeightBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("RiposteHeightBox"));
+	RiposteHeightBox->SetHeightOverride(32.f);
 	UHorizontalBox* RiposteRow = WidgetTree->ConstructWidget<UHorizontalBox>(
 		UHorizontalBox::StaticClass(), TEXT("RiposteRow"));
 	USizeBox* RiposteKeyBox = WidgetTree->ConstructWidget<USizeBox>(
@@ -696,22 +779,17 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 	{
 		TextSlot->SetVerticalAlignment(VAlign_Center);
 	}
-	RiposteBorder->SetContent(RiposteRow);
+	RiposteHeightBox->SetContent(RiposteRow);
+	RiposteBorder->SetContent(RiposteHeightBox);
 	RiposteTag = RiposteBorder;
-	if (UVerticalBoxSlot* RiposteSlot = Root->AddChildToVerticalBox(RiposteBorder))
+	if (UCanvasPanelSlot* RiposteSlot = CriticalOverlayCanvas->AddChildToCanvas(RiposteBorder))
 	{
-		RiposteSlot->SetHorizontalAlignment(HAlign_Center);
-		RiposteSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+		RiposteSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 0.f));
+		RiposteSlot->SetAlignment(FVector2D(0.f, 0.5f));
+		RiposteSlot->SetAutoSize(true);
 	}
 
-	// --- Row 4: StatusIconContainer (max 3 sorted 30px tokens + "+N" overflow) ---
-	StatusIconContainer = WidgetTree->ConstructWidget<UHorizontalBox>(
-		UHorizontalBox::StaticClass(), TEXT("StatusIconContainer"));
-	if (UVerticalBoxSlot* IconSlot = Root->AddChildToVerticalBox(StatusIconContainer))
-	{
-		IconSlot->SetHorizontalAlignment(HAlign_Center);
-		IconSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
-	}
+	ApplyCriticalWindowBounds(PreviewEnemyBounds);
 }
 
 // ---------------------------------------------------------------------------
@@ -808,6 +886,8 @@ void UMordecaiEnemyIndicatorWidget::BindToASC(UAbilitySystemComponent* ASC)
 		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged);
 	ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_KnockedDown, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged);
+	ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_Parried, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged);
 
 	bool bFound = false;
 	CachedHealth = ASC->GetGameplayAttributeValue(UMordecaiAttributeSet::GetHealthAttribute(), bFound);
@@ -824,6 +904,7 @@ void UMordecaiEnemyIndicatorWidget::BindToASC(UAbilitySystemComponent* ASC)
 
 	bPostureBroken = ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_PostureBroken);
 	bKnockedDown = ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_KnockedDown);
+	bParried = ASC->HasMatchingGameplayTag(MordecaiGameplayTags::State_Parried);
 
 	ActiveStatusTags.Reset();
 	for (const FGameplayTag& Tag : MordecaiEnemyTagPrivate::GetTrackedStatusTags())
@@ -864,6 +945,8 @@ void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
 			.RemoveAll(this);
 		ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_KnockedDown, EGameplayTagEventType::NewOrRemoved)
 			.RemoveAll(this);
+		ASC->RegisterGameplayTagEvent(MordecaiGameplayTags::State_Parried, EGameplayTagEventType::NewOrRemoved)
+			.RemoveAll(this);
 
 		for (const FGameplayTag& Tag : MordecaiEnemyTagPrivate::GetTrackedStatusTags())
 		{
@@ -876,6 +959,7 @@ void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
 	BoundEnemy.Reset();
 	bPostureBroken = false;
 	bKnockedDown = false;
+	bParried = false;
 	TrailHoldRemaining = 0.f;
 	ActiveStatusTags.Reset();
 
@@ -886,6 +970,14 @@ void UMordecaiEnemyIndicatorWidget::UnbindFromASC()
 	if (StateChip)
 	{
 		StateChip->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CriticalBrackets)
+	{
+		CriticalBrackets->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (RiposteTag)
+	{
+		RiposteTag->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
@@ -943,6 +1035,10 @@ void UMordecaiEnemyIndicatorWidget::OnPostureStateTagChanged(const FGameplayTag 
 	else if (Tag == MordecaiGameplayTags::State_KnockedDown)
 	{
 		bKnockedDown = NewCount > 0;
+	}
+	else if (Tag == MordecaiGameplayTags::State_Parried)
+	{
+		bParried = NewCount > 0;
 	}
 	UpdatePostureDisplay();
 }
@@ -1021,20 +1117,7 @@ void UMordecaiEnemyIndicatorWidget::UpdateHealthDisplay(bool bSnapTrail)
 		HealthTrailBar->SetPercent(FMath::Max(Percent, TrailPercent));
 		HealthTrailBar->SetFillColorAndOpacity(CurrentThemeColors.VitalTrail);
 	}
-	const bool bShowCritWindow = (bPostureBroken || bKnockedDown)
-		&& !bIsFarLOD
-		&& (!bFreezePreviewState || bShowCriticalWindowInPreview);
-	const ESlateVisibility CritVis = bShowCritWindow
-		? ESlateVisibility::HitTestInvisible
-		: ESlateVisibility::Collapsed;
-	if (CriticalBrackets)
-	{
-		CriticalBrackets->SetVisibility(CritVis);
-	}
-	if (RiposteTag)
-	{
-		RiposteTag->SetVisibility(CritVis);
-	}
+	UpdateCriticalWindowVisibility();
 }
 
 void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
@@ -1077,9 +1160,19 @@ void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
 	{
 		HealthBarSize->SetHeightOverride((bVulnerable ? 37.f : 34.f) + ExtraInkH);
 	}
-	const bool bShowCritWindow = bVulnerable
+	UpdateCriticalWindowVisibility();
+}
+
+bool UMordecaiEnemyIndicatorWidget::IsCriticalWindowActive() const
+{
+	return (bPostureBroken || bKnockedDown || bParried)
 		&& !bIsFarLOD
 		&& (!bFreezePreviewState || bShowCriticalWindowInPreview);
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdateCriticalWindowVisibility()
+{
+	const bool bShowCritWindow = IsCriticalWindowActive();
 	const ESlateVisibility CritVis = bShowCritWindow
 		? ESlateVisibility::HitTestInvisible
 		: ESlateVisibility::Collapsed;
@@ -1090,6 +1183,185 @@ void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
 	if (RiposteTag)
 	{
 		RiposteTag->SetVisibility(CritVis);
+	}
+	if (bShowCritWindow)
+	{
+		if (bFreezePreviewState)
+		{
+			ApplyCriticalWindowBounds(PreviewEnemyBounds);
+		}
+		else
+		{
+			UpdateProjectedCriticalBounds(GetCachedGeometry());
+		}
+	}
+}
+
+void UMordecaiEnemyIndicatorWidget::SetPreviewEnemyBounds(const FBox2D& BoundsRelativeToAnchor)
+{
+	PreviewEnemyBounds = BoundsRelativeToAnchor;
+	ApplyCriticalWindowBounds(PreviewEnemyBounds);
+}
+
+void UMordecaiEnemyIndicatorWidget::SetMarketingCritWindowOnly(bool bInCritWindowOnly)
+{
+	bMarketingCritWindowOnly = bInCritWindowOnly;
+	if (TagColumn)
+	{
+		TagColumn->SetVisibility(bMarketingCritWindowOnly
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::HitTestInvisible);
+	}
+}
+
+void UMordecaiEnemyIndicatorWidget::ApplyCriticalWindowBounds(const FBox2D& EnemyBoundsRelativeToAnchor)
+{
+	FVector2D BMin = EnemyBoundsRelativeToAnchor.Min - FVector2D(CriticalBracketsPaddingPx, CriticalBracketsPaddingPx);
+	FVector2D BMax = EnemyBoundsRelativeToAnchor.Max + FVector2D(CriticalBracketsPaddingPx, CriticalBracketsPaddingPx);
+	const FVector2D Center = (BMin + BMax) * 0.5f;
+	const FVector2D Size(
+		FMath::Max(48.f, BMax.X - BMin.X),
+		FMath::Max(48.f, BMax.Y - BMin.Y));
+	BMin = Center - Size * 0.5f;
+	BMax = Center + Size * 0.5f;
+
+	if (CriticalBrackets)
+	{
+		if (UCanvasPanelSlot* BracketSlot = Cast<UCanvasPanelSlot>(CriticalBrackets->Slot))
+		{
+			BracketSlot->SetPosition(BMin);
+			BracketSlot->SetSize(Size);
+		}
+	}
+
+	LastBracketsSizePx = Size;
+	RefreshCriticalBracketsBrush(Size);
+
+	if (RiposteTag)
+	{
+		if (UCanvasPanelSlot* RiposteSlot = Cast<UCanvasPanelSlot>(RiposteTag->Slot))
+		{
+			RiposteSlot->SetAlignment(FVector2D(0.f, 0.5f));
+			RiposteSlot->SetPosition(FVector2D(BMax.X + RiposteTagGapPx, Center.Y));
+		}
+	}
+}
+
+bool UMordecaiEnemyIndicatorWidget::ComputeProjectedEnemyBoundsScreenRect(FBox2D& OutViewportRect) const
+{
+	const AActor* Enemy = BoundEnemy.Get();
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC && Enemy && Enemy->GetWorld())
+	{
+		PC = Enemy->GetWorld()->GetFirstPlayerController();
+	}
+	if (!Enemy || !PC)
+	{
+		return false;
+	}
+
+	FVector Origin = Enemy->GetActorLocation();
+	FVector Extent(34.f, 34.f, 88.f);
+	if (const ACharacter* Char = Cast<ACharacter>(Enemy))
+	{
+		if (const UCapsuleComponent* Capsule = Char->GetCapsuleComponent())
+		{
+			Origin = Capsule->GetComponentLocation();
+			const float Radius = FMath::Max(Capsule->GetScaledCapsuleRadius(), 20.f);
+			const float HalfHeight = FMath::Max(Capsule->GetScaledCapsuleHalfHeight(), 40.f);
+			Extent = FVector(Radius, Radius, HalfHeight);
+		}
+	}
+	else
+	{
+		FVector BoundsOrigin, BoundsExtent;
+		Enemy->GetActorBounds(/*bOnlyCollidingComponents=*/true, BoundsOrigin, BoundsExtent);
+		if (BoundsExtent.SizeSquared() > 1.f)
+		{
+			Origin = BoundsOrigin;
+			Extent = BoundsExtent;
+		}
+	}
+
+	FBox2D Projected(ForceInit);
+	bool bAnyProjected = false;
+	for (int32 CornerIdx = 0; CornerIdx < 8; ++CornerIdx)
+	{
+		const FVector Corner(
+			Origin.X + ((CornerIdx & 1) ? Extent.X : -Extent.X),
+			Origin.Y + ((CornerIdx & 2) ? Extent.Y : -Extent.Y),
+			Origin.Z + ((CornerIdx & 4) ? Extent.Z : -Extent.Z));
+		FVector2D ScreenPt;
+		if (UGameplayStatics::ProjectWorldToScreen(PC, Corner, ScreenPt, /*bPlayerViewportRelative=*/true))
+		{
+			Projected += ScreenPt;
+			bAnyProjected = true;
+		}
+	}
+	if (!bAnyProjected || !Projected.bIsValid)
+	{
+		return false;
+	}
+	OutViewportRect = Projected;
+	return true;
+}
+
+void UMordecaiEnemyIndicatorWidget::UpdateProjectedCriticalBounds(const FGeometry& MyGeometry)
+{
+	const AActor* Enemy = BoundEnemy.Get();
+	APlayerController* PC = GetOwningPlayer();
+	if (!PC && Enemy && Enemy->GetWorld())
+	{
+		PC = Enemy->GetWorld()->GetFirstPlayerController();
+	}
+	if (!Enemy || !PC)
+	{
+		return;
+	}
+
+	FBox2D EnemyViewportRect(ForceInit);
+	if (!ComputeProjectedEnemyBoundsScreenRect(EnemyViewportRect))
+	{
+		return;
+	}
+
+	const float AnchorZOffset = BoundIndicatorComponent.IsValid()
+		? BoundIndicatorComponent->IndicatorHeightOffset
+		: 120.f;
+	const USceneComponent* RootComp = Enemy->GetRootComponent();
+	const FVector AnchorWorld = (RootComp ? RootComp->GetComponentLocation() : Enemy->GetActorLocation())
+		+ FVector(0.f, 0.f, AnchorZOffset);
+	FVector2D AnchorViewportPt;
+	if (!UGameplayStatics::ProjectWorldToScreen(PC, AnchorWorld, AnchorViewportPt, /*bPlayerViewportRelative=*/true))
+	{
+		return;
+	}
+
+	const float Scale = (MyGeometry.Scale > KINDA_SMALL_NUMBER && MyGeometry.GetLocalSize().SizeSquared() > 0.f)
+		? MyGeometry.Scale
+		: FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.01f);
+
+	const FBox2D RelBounds(
+		(EnemyViewportRect.Min - AnchorViewportPt) / Scale,
+		(EnemyViewportRect.Max - AnchorViewportPt) / Scale);
+	ApplyCriticalWindowBounds(RelBounds);
+}
+
+void UMordecaiEnemyIndicatorWidget::RefreshCriticalBracketsBrush(const FVector2D& BracketsSizePx)
+{
+	using namespace MordecaiEnemyTagPrivate;
+
+	if (UBorder* BracketsBorder = Cast<UBorder>(CriticalBrackets))
+	{
+		const float InkWidth = (CurrentTheme == EMordecaiUITheme::HighContrast) ? 3.f : 2.f;
+		CriticalBracketsTex = GetOrCreateCriticalBracketsTexture(
+			CurrentThemeColors.Good, CurrentThemeColors.Ink, InkWidth,
+			BracketsSizePx.X, BracketsSizePx.Y);
+		FSlateBrush BracketsBrush;
+		BracketsBrush.SetResourceObject(CriticalBracketsTex);
+		BracketsBrush.DrawAs = ESlateBrushDrawType::Image;
+		BracketsBrush.ImageSize = BracketsSizePx;
+		BracketsBorder->SetBrush(BracketsBrush);
 	}
 }
 
@@ -1473,16 +1745,7 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	{
 		CriticalNotch->SetBrush(MakeSolidBrush(CurrentThemeColors.Ink));
 	}
-	if (UBorder* BracketsBorder = Cast<UBorder>(CriticalBrackets))
-	{
-		CriticalBracketsTex = GetOrCreateCriticalBracketsTexture(
-			CurrentThemeColors.Good, CurrentThemeColors.Ink, InkWidth);
-		FSlateBrush BracketsBrush;
-		BracketsBrush.SetResourceObject(CriticalBracketsTex);
-		BracketsBrush.DrawAs = ESlateBrushDrawType::Image;
-		BracketsBrush.ImageSize = FVector2D(NearGaugeWidthPx, 40.f);
-		BracketsBorder->SetBrush(BracketsBrush);
-	}
+	RefreshCriticalBracketsBrush(LastBracketsSizePx);
 	if (LaneGap)
 	{
 		LaneGap->SetBrush(MakeSolidBrush(CurrentThemeColors.Ink));
@@ -1538,7 +1801,8 @@ void UMordecaiEnemyIndicatorWidget::ConfigurePreviewState(
 	const TArray<FGameplayTag>& InStatuses,
 	bool bInFarLOD,
 	EMordecaiUITheme InTheme,
-	bool bInShowCriticalWindow)
+	bool bInShowCriticalWindow,
+	bool bInParried)
 {
 	CurrentTheme = InTheme;
 	CurrentThemeColors = (InTheme == EMordecaiUITheme::HighContrast)
@@ -1555,10 +1819,16 @@ void UMordecaiEnemyIndicatorWidget::ConfigurePreviewState(
 	CachedPosture = FMath::Clamp(InPosturePercent, 0.f, 1.f) * 100.f;
 	bPostureBroken = bInPostureBroken;
 	bKnockedDown = bInKnockedDown;
+	bParried = bInParried;
 	bIsFarLOD = bInFarLOD;
 	bFreezePreviewState = true;
 	bShowCriticalWindowInPreview = bInShowCriticalWindow;
 	ActiveStatusTags = InStatuses;
+
+	if (RiposteKeycap)
+	{
+		RiposteKeycap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+	}
 
 	UpdateHeaderDisplay();
 	UpdateHealthDisplay(/*bSnapTrail=*/false);

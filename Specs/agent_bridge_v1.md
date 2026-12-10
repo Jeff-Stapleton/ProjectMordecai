@@ -183,7 +183,9 @@ pause_menu:{valid, open, active_tab, tabs:[{id,name}],
                            identify_button:{label,center:[x,y],enabled}|null}], ledger_rows:[text],
                            list_placeholder, ledger_placeholder}|null}
 widgets:   [{class, name, owner?:string, actor?:string, critical_brackets_visible?:bool,
-             riposte_visible?:bool, sequence_id?:int, rect:[x,y,w,h], texts:[str],
+             riposte_visible?:bool, critical_brackets_rect?:[x,y,w,h]|null,
+             riposte_rect?:[x,y,w,h]|null, enemy_projected_bounds?:[x,y,w,h]|null,
+             sequence_id?:int, rect:[x,y,w,h], texts:[str],
             buttons:[{id,label,center:[x,y],enabled}],
             keycap?:{valid,visible,device_family,key,state,bound,shape,label,glyph_asset,has_glyph}}]
 actors:    [{label, name, class, native_class, kind:"enemy"|"pickup"|"pawn"|"projectile"|"illusion"|"other",

@@ -58,7 +58,9 @@ AIM_Y = "Gamepad_RightY"
 FIREBALL_KEY = "Q"
 RESTORATION_KEY = "One"
 TAG_POSTURE_BROKEN = "Mordecai.State.PostureBroken"
+TAG_KNOCKED_DOWN = "Mordecai.State.KnockedDown"
 TAG_PARRIED = "Mordecai.State.Parried"
+CRITICAL_WINDOW_TAGS = (TAG_POSTURE_BROKEN, TAG_KNOCKED_DOWN, TAG_PARRIED)
 TAG_PARRY_WHIFF = "Mordecai.State.ParryWhiff"
 TAG_BLOCKING = "Mordecai.State.Blocking"
 PARRY_DELAY_S = 0.35
@@ -544,14 +546,34 @@ class Run(kit.PlaytestRun):
                 st0 = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
                 att0 = _attacker_of(st0)
                 att_name = (att0 or {}).get("name") or ATTACKER
-                pre_att_tags = [
-                    w for w in _enemy_indicator_widgets(st0.get("widgets"))
-                    if w.get("actor") == att_name
-                ]
+
+                def _valid_rect(r):
+                    return (isinstance(r, list) and len(r) == 4
+                            and all(isinstance(v, (int, float)) for v in r)
+                            and r[2] > 0 and r[3] > 0)
+
+                def _has_crit_tag(state):
+                    a = _attacker_of(state)
+                    tags = set((a or {}).get("tags") or ())
+                    return any(t in tags for t in CRITICAL_WINDOW_TAGS)
+
+                # Wait briefly so TestAttacker's EnemyTag is visible before parrying (avoid vacuous pass).
+                pre_att_tags = []
+                pre_end = time.monotonic() + 0.6
+                while True:
+                    pre_att_tags = [
+                        w for w in _enemy_indicator_widgets(st0.get("widgets"))
+                        if w.get("actor") == att_name
+                    ]
+                    if pre_att_tags or time.monotonic() >= pre_end:
+                        break
+                    b.wait(0.05)
+                    st0 = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
+                pre_att_tag_seen = bool(pre_att_tags)
                 pre_brackets_hidden = (
-                    all(not w.get("critical_brackets_visible") and not w.get("riposte_visible")
-                        for w in pre_att_tags)
-                    if pre_att_tags else True
+                    pre_att_tag_seen
+                    and all(not w.get("critical_brackets_visible") and not w.get("riposte_visible")
+                            for w in pre_att_tags)
                 )
 
                 def _wait_att_ai(attacking, timeout_s):
@@ -632,9 +654,15 @@ class Run(kit.PlaytestRun):
                 window_brackets_visible = False
                 window_riposte_visible = False
                 window_riposte_text = False
+                window_brackets_rect = None
+                window_riposte_rect = None
+                window_enemy_bounds = None
+                post_window_ended = False
+                post_att_tag_visible = False
+                post_brackets_hidden = False
                 if broken_state is not None and observed_post_input_transition:
-                    # Poll briefly so the indicator widget ticks at least once inside the break window.
-                    win_end = time.monotonic() + 0.45
+                    # Poll briefly so the indicator widget ticks and paints inside the break window.
+                    win_end = time.monotonic() + 0.60
                     win_state = broken_state
                     while True:
                         att_tags = [
@@ -647,7 +675,16 @@ class Run(kit.PlaytestRun):
                             any("riposte" in str(t).lower() for t in (w.get("texts") or ()))
                             for w in att_tags
                         )
-                        if window_brackets_visible and window_riposte_visible and window_riposte_text:
+                        for w in att_tags:
+                            if _valid_rect(w.get("critical_brackets_rect")):
+                                window_brackets_rect = w.get("critical_brackets_rect")
+                            if _valid_rect(w.get("riposte_rect")):
+                                window_riposte_rect = w.get("riposte_rect")
+                            if _valid_rect(w.get("enemy_projected_bounds")):
+                                window_enemy_bounds = w.get("enemy_projected_bounds")
+                        if (window_brackets_visible and window_riposte_visible and window_riposte_text
+                                and _valid_rect(window_brackets_rect) and _valid_rect(window_riposte_rect)
+                                and _valid_rect(window_enemy_bounds)):
                             break
                         if time.monotonic() >= win_end:
                             break
@@ -671,8 +708,39 @@ class Run(kit.PlaytestRun):
                     crit_texts = seen_texts
                     self.shot("crit_pop_on_posture_break")
 
+                    # Wait for the critical window (PostureBroken / KnockedDown / Parried) to end,
+                    # then verify both brackets and Riposte HIDE while TestAttacker's EnemyTag stays visible.
+                    end_wait = time.monotonic() + 4.5
+                    st_after = None
+                    while time.monotonic() < end_wait:
+                        st_after = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
+                        if not _has_crit_tag(st_after):
+                            post_window_ended = True
+                            break
+                        b.wait(0.05)
+                    if post_window_ended:
+                        hide_end = time.monotonic() + 0.50
+                        while True:
+                            post_tags = [
+                                w for w in _enemy_indicator_widgets((st_after or {}).get("widgets"))
+                                if w.get("actor") == att_name
+                            ]
+                            post_att_tag_visible = bool(post_tags)
+                            post_brackets_hidden = (
+                                post_att_tag_visible
+                                and all(not w.get("critical_brackets_visible")
+                                        and not w.get("riposte_visible")
+                                        for w in post_tags)
+                            )
+                            if post_brackets_hidden or time.monotonic() >= hide_end:
+                                break
+                            b.wait(0.03)
+                            st_after = b.state(("actors", "widgets"), radius=ENEMY_RADIUS)
+
                 problems = []
-                if not pre_brackets_hidden:
+                if not pre_att_tag_seen:
+                    problems.append("TestAttacker EnemyTag was not visible before posture break (would make pre-check vacuous)")
+                elif not pre_brackets_hidden:
                     problems.append("critical brackets or Riposte pill were visible before posture break")
                 if broken_state is None or not observed_post_input_transition:
                     problems.append("no post-LT+RT Parried/PostureBroken transition observed on TestAttacker")
@@ -683,6 +751,43 @@ class Run(kit.PlaytestRun):
                         problems.append("EnemyTag riposte_visible was not true during posture-break window")
                     if not window_riposte_text:
                         problems.append("EnemyTag texts missing 'Riposte' during posture-break window")
+                    if not (_valid_rect(window_brackets_rect) and _valid_rect(window_enemy_bounds)):
+                        problems.append(
+                            f"missing critical geometry rects: brackets={window_brackets_rect}, "
+                            f"enemy_bounds={window_enemy_bounds}"
+                        )
+                    else:
+                        bx, by, bw, bh = window_brackets_rect
+                        ex, ey, ew, eh = window_enemy_bounds
+                        tol = 4.0
+                        if not (bx <= ex + tol and by <= ey + tol
+                                and (bx + bw) >= (ex + ew) - tol
+                                and (by + bh) >= (ey + eh) - tol):
+                            problems.append(
+                                f"critical_brackets_rect {window_brackets_rect} does not contain "
+                                f"enemy_projected_bounds {window_enemy_bounds}"
+                            )
+                    if not (_valid_rect(window_brackets_rect) and _valid_rect(window_riposte_rect)):
+                        problems.append(
+                            f"missing riposte geometry rects: brackets={window_brackets_rect}, "
+                            f"riposte={window_riposte_rect}"
+                        )
+                    else:
+                        bx, by, bw, bh = window_brackets_rect
+                        rx, ry, rw, rh = window_riposte_rect
+                        b_right = bx + bw
+                        b_cy = by + bh * 0.5
+                        r_cy = ry + rh * 0.5
+                        if rx < b_right - 4.0:
+                            problems.append(
+                                f"riposte_rect {window_riposte_rect} is not to the right of "
+                                f"critical_brackets_rect {window_brackets_rect}"
+                            )
+                        if abs(r_cy - b_cy) > max(28.0, bh * 0.40):
+                            problems.append(
+                                f"riposte_rect {window_riposte_rect} is not vertically centred on "
+                                f"critical_brackets_rect {window_brackets_rect}"
+                            )
                     if crit_delta <= 0:
                         problems.append(f"crit hit did not reduce TestAttacker HP (delta={crit_delta})")
                     elif crit_pop is None:
@@ -691,12 +796,20 @@ class Run(kit.PlaytestRun):
                         want_delta = f"{crit_delta}!"
                         if want_delta not in crit_texts:
                             problems.append(f"new pop texts {crit_texts} missing exact crit HP delta {want_delta!r}")
+                    if not post_window_ended:
+                        problems.append("critical window tags did not clear on TestAttacker after crit strike")
+                    elif not post_att_tag_visible:
+                        problems.append("TestAttacker EnemyTag was not visible after critical window ended")
+                    elif not post_brackets_hidden:
+                        problems.append("critical brackets or Riposte tag remained visible after critical window ended")
                 ok_crit = not problems
                 self.check(
                     "crit_pop_on_posture_break",
                     "PASS" if ok_crit else "FAIL",
                     f"Crit hit on posture-broken TestAttacker: delta={crit_delta}, brackets={window_brackets_visible}, "
-                    f"riposte={window_riposte_visible}, pop={crit_pop}, new_pop_texts={crit_texts}"
+                    f"riposte={window_riposte_visible}, brackets_rect={window_brackets_rect}, "
+                    f"enemy_bounds={window_enemy_bounds}, riposte_rect={window_riposte_rect}, "
+                    f"post_hidden={post_brackets_hidden}, pop={crit_pop}, new_pop_texts={crit_texts}"
                     if ok_crit else "; ".join(problems))
             except Exception as exc:
                 self.check("crit_pop_on_posture_break", "FAIL", str(exc))

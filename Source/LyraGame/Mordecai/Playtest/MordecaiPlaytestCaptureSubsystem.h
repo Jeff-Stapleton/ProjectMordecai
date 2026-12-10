@@ -53,6 +53,26 @@ struct FMordecaiPlaytestCaptureConfig
 #endif
 	}
 
+	/** Returns true only in non-Shipping builds when both -MordecaiMarketingCapture and -MordecaiMarketingShowCritWindow are set. */
+	static bool IsMarketingCritWindowRequested(const TCHAR* CommandLine)
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		return IsMarketingCaptureRequested(CommandLine)
+			&& FParse::Param(CommandLine, TEXT("MordecaiMarketingShowCritWindow"));
+#endif
+	}
+
+	static bool IsMarketingCritWindowRequested()
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		return IsMarketingCritWindowRequested(FCommandLine::Get());
+#endif
+	}
+
 	/** <ShotDir>/engine_01.png for Index 0, and so on. */
 	FString GetShotPath(int32 Index) const;
 

@@ -1610,8 +1610,28 @@ namespace MordecaiAgentBridge::State
 			{
 				Entry->SetStringField(TEXT("actor"), BoundEnemy->GetName());
 			}
-			Entry->SetBoolField(TEXT("critical_brackets_visible"), EnemyIndicator->IsCriticalBracketsVisible());
-			Entry->SetBoolField(TEXT("riposte_visible"), EnemyIndicator->IsRiposteTagVisible());
+			const bool bBracketsVisible = EnemyIndicator->IsCriticalBracketsVisible();
+			const bool bRiposteVisible = EnemyIndicator->IsRiposteTagVisible();
+			Entry->SetBoolField(TEXT("critical_brackets_visible"), bBracketsVisible);
+			Entry->SetBoolField(TEXT("riposte_visible"), bRiposteVisible);
+			const UWidget* BracketsWidget = EnemyIndicator->GetCriticalBracketsWidget();
+			const UWidget* RiposteWidget = EnemyIndicator->GetRiposteTagWidget();
+			Entry->SetField(TEXT("critical_brackets_rect"),
+				(bBracketsVisible && BracketsWidget) ? WidgetRect(BracketsWidget, Transform) : NullValue());
+			Entry->SetField(TEXT("riposte_rect"),
+				(bRiposteVisible && RiposteWidget) ? WidgetRect(RiposteWidget, Transform) : NullValue());
+			FBox2D ProjectedBounds(ForceInit);
+			if (EnemyIndicator->ComputeProjectedEnemyBoundsScreenRect(ProjectedBounds))
+			{
+				const FVector2D BoundsSize = ProjectedBounds.GetSize();
+				Entry->SetField(TEXT("enemy_projected_bounds"), MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+					MakeNumber(ProjectedBounds.Min.X, 1), MakeNumber(ProjectedBounds.Min.Y, 1),
+					MakeNumber(BoundsSize.X, 1), MakeNumber(BoundsSize.Y, 1) }));
+			}
+			else
+			{
+				Entry->SetField(TEXT("enemy_projected_bounds"), NullValue());
+			}
 		}
 		else if (const UMordecaiDamagePopWidget* DamagePop = Cast<UMordecaiDamagePopWidget>(Widget))
 		{

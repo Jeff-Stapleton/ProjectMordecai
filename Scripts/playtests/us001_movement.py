@@ -174,6 +174,22 @@ STEAM_SOCKET_RE = re.compile(
 # immediately after "LogEngine: Initializing Engine..." and collects every Warning/Error line.
 ENGINE_INIT_RE = re.compile(r"\bLogEngine\s*:\s*Initializing Engine\.\.\.", re.IGNORECASE)
 OVERLAY_LOG_RE = re.compile(r"\bLog\w+\s*:\s*(?:Warning|Error)\s*:", re.IGNORECASE)
+# Narrow allowlist for the UE 5.7 D3D12 compute-PSO 80070057 / "Shader: <unknown>" block
+# (Refs #246). Never allowlist project categories (LogTemp, LogMordecai*, LogLyra*,
+# LogBlueprintUserMessages) or unrelated engine warnings/errors.
+PSO_BLOCK_START_RE = re.compile(
+    r"\bLogD3D12RHI\s*:\s*Error\s*:\s*Failed to create pipeline state with combined hash "
+    r"[0-9A-Fa-f]+,\s*error 80070057\.",
+    re.IGNORECASE,
+)
+PSO_BLOCK_CONT_RE = re.compile(
+    r"(?:\bLogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
+    r"0x[0-9A-Fa-f]+:"
+    r"|\bLogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\."
+    r"|\bLogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>)",
+    re.IGNORECASE,
+)
+PSO_CATEGORY_RE = re.compile(r"\b(?:LogD3D12RHI|LogRHI)\s*:", re.IGNORECASE)
 
 KNOWN_ISSUES = ()
 
@@ -615,23 +631,29 @@ class Us001Run(kit.PlaytestRun):
         result = analyze_player_hygiene(frames, log_path)
         if self.mode == "launch" and not result["log_checked"]:
             result["passed"] = False
+            result["status"] = "FAIL"
             result["analysis_errors"].append("game.log was unavailable during the launched run")
         samples = ", ".join(
             f"{os.path.basename(frame['image'])}: {frame['yellow_pixels']} yellow/"
-            f"{frame['cyan_pixels']} cyan"
+            f"{frame['cyan_pixels']} cyan/{frame['red_pixels']} red"
             for frame in result["frames"]
         )
         detail = (
             f"{len(result['frames'])} boot frame(s), upper-screen region {result['region']} of "
             f"{result['image_size']} ({samples}); each fails at "
             f"{MIN_DEBUG_COLORED_PIXELS} debug-color pixels; "
-            f"{len(result['log_violations'])} on-screen/socket/Steam warning log violation(s)"
+            f"{len(result['log_violations'])} on-screen/socket/Steam/post-init warning/error log violation(s)"
         )
+        if result["pso_warning_count"]:
+            detail += (
+                f"; {result['pso_warning_count']} allowlisted compute-PSO 80070057 "
+                f"LogD3D12RHI/LogRHI line(s) (Refs #246)"
+            )
         if result["log_violations"]:
             detail += ": " + " | ".join(result["log_violations"][:4])
         if result["analysis_errors"]:
             detail += "; " + "; ".join(result["analysis_errors"])
-        return ("PASS" if result["passed"] else "FAIL"), detail, result
+        return result["status"], detail, result
 
     # --- step 2: WASD ----------------------------------------------------------------------
     def step_moves(self):
@@ -1337,6 +1359,7 @@ def analyze_player_hygiene(image_paths, log_path=None):
             )
             yellow = 0
             cyan = 0
+            red_px = 0
             for red, green, blue in flattened_image_data(image.crop(region)):
                 yellow += (
                     red >= 200 and green >= 200 and blue <= 90 and abs(red - green) <= 70
@@ -1344,21 +1367,27 @@ def analyze_player_hygiene(image_paths, log_path=None):
                 cyan += (
                     red <= 90 and green >= 180 and blue >= 180 and abs(green - blue) <= 70
                 )
+                red_px += (
+                    red >= 200 and green <= 80 and blue <= 80
+                )
             frames.append({
                 "image": os.path.abspath(image_path),
                 "image_size": [image.width, image.height],
                 "region": list(region),
                 "yellow_pixels": yellow,
                 "cyan_pixels": cyan,
+                "red_pixels": red_px,
             })
     if not frames:
         errors.append("no boot frames were supplied for player-hygiene analysis")
     yellow = max((frame["yellow_pixels"] for frame in frames), default=0)
     cyan = max((frame["cyan_pixels"] for frame in frames), default=0)
+    red_px = max((frame["red_pixels"] for frame in frames), default=0)
     image_size = frames[0]["image_size"] if frames else None
     region = frames[0]["region"] if frames else None
 
     violations = []
+    pso_warnings = []
     log_checked = bool(log_path and os.path.isfile(log_path))
     if log_checked:
         try:
@@ -1366,24 +1395,49 @@ def analyze_player_hygiene(image_paths, log_path=None):
                 raw_lines = [(number, line.strip()) for number, line in enumerate(stream, 1)]
             has_engine_init = any(ENGINE_INIT_RE.search(text) for _, text in raw_lines)
             collector_active = not has_engine_init
+            in_pso_block = False
             for number, text in raw_lines:
                 if ENGINE_INIT_RE.search(text):
                     collector_active = True
+                    in_pso_block = False
                     continue
                 if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
+                    in_pso_block = False
                     violations.append(f"line {number}: {text}")
-                elif collector_active and OVERLAY_LOG_RE.search(text):
+                    continue
+                if not collector_active:
+                    continue
+                if PSO_BLOCK_START_RE.search(text):
+                    in_pso_block = True
+                    pso_warnings.append(f"line {number}: {text}")
+                elif in_pso_block and PSO_BLOCK_CONT_RE.search(text):
+                    pso_warnings.append(f"line {number}: {text}")
+                elif OVERLAY_LOG_RE.search(text):
+                    in_pso_block = False
                     violations.append(f"line {number}: {text}")
+                elif not text or PSO_CATEGORY_RE.search(text):
+                    # Blank separator or non-warning LogD3D12RHI/LogRHI line inside the PSO block.
+                    pass
+                else:
+                    in_pso_block = False
         except OSError as exc:
             errors.append(f"could not read game.log: {exc}")
     passed = (
         yellow < MIN_DEBUG_COLORED_PIXELS
         and cyan < MIN_DEBUG_COLORED_PIXELS
+        and red_px < MIN_DEBUG_COLORED_PIXELS
         and not violations
         and not errors
     )
+    if not passed:
+        status = "FAIL"
+    elif pso_warnings:
+        status = "WARN"
+    else:
+        status = "PASS"
     return {
         "passed": passed,
+        "status": status,
         "image": frames[0]["image"] if len(frames) == 1 else None,
         "images": [frame["image"] for frame in frames],
         "frames": frames,
@@ -1392,9 +1446,12 @@ def analyze_player_hygiene(image_paths, log_path=None):
         "minimum_colored_pixels": MIN_DEBUG_COLORED_PIXELS,
         "yellow_pixels": yellow,
         "cyan_pixels": cyan,
+        "red_pixels": red_px,
         "log_checked": log_checked,
         "log": os.path.abspath(log_path) if log_path else None,
         "log_violations": violations,
+        "pso_warnings": pso_warnings,
+        "pso_warning_count": len(pso_warnings),
         "analysis_errors": errors,
     }
 

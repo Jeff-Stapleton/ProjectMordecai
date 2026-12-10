@@ -351,17 +351,17 @@ class TestUs110Playtests(unittest.TestCase):
                             "rect": [500, 200, 150, 40],
                         })
                     if self.attacker_tag_visible:
+                        if self.crit_hit_done:
+                            self.enemies[1]["tags"] = [
+                                t for t in self.enemies[1]["tags"]
+                                if t not in ("Mordecai.State.PostureBroken", "Mordecai.State.Parried", "Mordecai.State.KnockedDown")
+                            ]
                         att_broken = (
-                            "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]
+                            any(t in self.enemies[1]["tags"]
+                                for t in ("Mordecai.State.PostureBroken", "Mordecai.State.Parried", "Mordecai.State.KnockedDown"))
                             and not self.cfg.get("omit_crit_window_visuals", False)
                         )
-                        if self.crit_hit_done and not self.cfg.get("keep_brackets_after_window_ends", False):
-                            if "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]:
-                                self.enemies[1]["tags"].remove("Mordecai.State.PostureBroken")
-                            att_broken = False
-                        elif self.crit_hit_done and self.cfg.get("keep_brackets_after_window_ends", False):
-                            if "Mordecai.State.PostureBroken" in self.enemies[1]["tags"]:
-                                self.enemies[1]["tags"].remove("Mordecai.State.PostureBroken")
+                        if self.crit_hit_done and self.cfg.get("keep_brackets_after_window_ends", False):
                             att_broken = True
                         enemy_bounds = [940, 260, 70, 120]
                         if self.cfg.get("brackets_over_gauge_only", False):

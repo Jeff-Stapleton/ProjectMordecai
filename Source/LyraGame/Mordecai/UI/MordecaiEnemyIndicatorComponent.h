@@ -122,5 +122,6 @@ private:
 	bool bIndicatorRequested = false;
 	bool bIndicatorRegistered = false;
 	bool bSuppressedForMarketingCapture = false;
+	bool bMarketingCritWindowOnly = false;
 	bool bIsCurrentlyFar = false;
 };
