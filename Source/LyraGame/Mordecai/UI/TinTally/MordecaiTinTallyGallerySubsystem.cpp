@@ -128,6 +128,7 @@ namespace
 		Brush.TintColor = FSlateColor(Fill);
 		Brush.OutlineSettings =
 			FSlateBrushOutlineSettings(FVector4(Radius), FSlateColor(Outline), OutlineWidth);
+		Brush.OutlineSettings.bUseBrushTransparency = (Fill.A < 0.999f);
 		return Brush;
 	}
 
@@ -401,6 +402,133 @@ namespace
 			Tree, Canvas, LoadObject<UTexture2D>(nullptr, *Path), Tint, X, Y, Size, Size);
 	}
 
+	struct FGalleryFloorTileKey
+	{
+		uint32 BaseRGBA = 0;
+		uint32 LineRGBA = 0;
+		bool bGrid = false;
+		int32 TileSize = 32;
+		int32 RadiusTenths = 36;
+
+		bool operator==(const FGalleryFloorTileKey& Other) const
+		{
+			return BaseRGBA == Other.BaseRGBA
+				&& LineRGBA == Other.LineRGBA
+				&& bGrid == Other.bGrid
+				&& TileSize == Other.TileSize
+				&& RadiusTenths == Other.RadiusTenths;
+		}
+	};
+
+	uint32 GetTypeHash(const FGalleryFloorTileKey& K)
+	{
+		uint32 H = ::GetTypeHash(K.BaseRGBA);
+		H = HashCombine(H, ::GetTypeHash(K.LineRGBA));
+		H = HashCombine(H, ::GetTypeHash(K.bGrid));
+		H = HashCombine(H, ::GetTypeHash(K.TileSize));
+		return HashCombine(H, ::GetTypeHash(K.RadiusTenths));
+	}
+
+	UTexture2D* GetOrCreateFloorPatternTexture(
+		const FLinearColor& BaseColor,
+		const FLinearColor& LineColor)
+	{
+		static const FMordecaiUIThemeColors RefColors = FMordecaiUIThemeColors::MakeDiorama();
+		const bool bIsBlockout = BaseColor.Equals(RefColors.WorldBlockout, 0.03f);
+		int32 TilePx = 32;
+		float DotFraction = 0.18f;
+		if (bIsBlockout)
+		{
+			TilePx = 96;
+		}
+		else if (BaseColor.Equals(RefColors.WorldGrass, 0.03f))
+		{
+			TilePx = 28; DotFraction = 0.18f;
+		}
+		else if (BaseColor.Equals(RefColors.WorldSand, 0.03f))
+		{
+			TilePx = 34; DotFraction = 0.16f;
+		}
+		else if (BaseColor.Equals(RefColors.WorldMire, 0.03f))
+		{
+			TilePx = 40; DotFraction = 0.22f;
+		}
+		else if (BaseColor.Equals(RefColors.WorldNight, 0.03f))
+		{
+			TilePx = 36; DotFraction = 0.20f;
+		}
+		else if (BaseColor.Equals(RefColors.WorldSnow, 0.03f))
+		{
+			TilePx = 30; DotFraction = 0.18f;
+		}
+
+		const float DotRadius = DotFraction * (static_cast<float>(TilePx) * 0.5f * 1.41421356f);
+		const FGalleryFloorTileKey Key{
+			BaseColor.ToFColor(true).DWColor(),
+			LineColor.ToFColor(true).DWColor(),
+			bIsBlockout,
+			TilePx,
+			FMath::RoundToInt(DotRadius * 10.f)
+		};
+
+		static TMap<FGalleryFloorTileKey, TWeakObjectPtr<UTexture2D>> TileCache;
+		if (const TWeakObjectPtr<UTexture2D>* Found = TileCache.Find(Key))
+		{
+			if (UTexture2D* Existing = Found->Get())
+			{
+				return Existing;
+			}
+		}
+
+		UTexture2D* Tex = UTexture2D::CreateTransient(TilePx, TilePx, PF_B8G8R8A8);
+		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+		{
+			return nullptr;
+		}
+		Tex->SRGB = true;
+		Tex->Filter = TF_Bilinear;
+		Tex->AddressX = TA_Wrap;
+		Tex->AddressY = TA_Wrap;
+
+		const FColor BasePx = BaseColor.ToFColor(true);
+		const FColor LinePx = LineColor.ToFColor(true);
+		const float Center = static_cast<float>(TilePx) * 0.5f;
+
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+		if (Pixels)
+		{
+			for (int32 y = 0; y < TilePx; ++y)
+			{
+				for (int32 x = 0; x < TilePx; ++x)
+				{
+					if (bIsBlockout)
+					{
+						// _core.css:35: 96x96 grid with 2px lines
+						Pixels[y * TilePx + x] = (x < 2 || y < 2) ? LinePx : BasePx;
+					}
+					else
+					{
+						// _core.css:36-40: radial dot grid centered in tile
+						const float dx = (static_cast<float>(x) + 0.5f) - Center;
+						const float dy = (static_cast<float>(y) + 0.5f) - Center;
+						const float Dist = FMath::Sqrt(dx * dx + dy * dy);
+						const float Alpha = FMath::Clamp(DotRadius - Dist + 0.5f, 0.f, 1.f);
+						Pixels[y * TilePx + x] = FColor(
+							static_cast<uint8>(FMath::RoundToInt(FMath::Lerp(static_cast<float>(BasePx.R), static_cast<float>(LinePx.R), Alpha))),
+							static_cast<uint8>(FMath::RoundToInt(FMath::Lerp(static_cast<float>(BasePx.G), static_cast<float>(LinePx.G), Alpha))),
+							static_cast<uint8>(FMath::RoundToInt(FMath::Lerp(static_cast<float>(BasePx.B), static_cast<float>(LinePx.B), Alpha))),
+							255);
+					}
+				}
+			}
+			Mip.BulkData.Unlock();
+		}
+		Tex->UpdateResource();
+		TileCache.Add(Key, Tex);
+		return Tex;
+	}
+
 	void AddPattern(
 		UWidgetTree* Tree,
 		UCanvasPanel* Canvas,
@@ -412,22 +540,15 @@ namespace
 		float Height,
 		const FVector4& CornerRadii = FVector4(0.f, 0.f, 0.f, 0.f))
 	{
-		UMaterialInterface* Pattern = LoadObject<UMaterialInterface>(
-			nullptr,
-			TEXT("/MordecaiCore/UI/TinTally/Materials/M_UI_PatternFill.M_UI_PatternFill"));
-		UMaterialInstanceDynamic* Instance =
-			Pattern ? UMaterialInstanceDynamic::Create(Pattern, Canvas) : nullptr;
-		if (!Instance)
+		UTexture2D* TileTex = GetOrCreateFloorPatternTexture(BaseColor, LineColor);
+		if (!TileTex)
 		{
 			return;
 		}
-		Instance->SetVectorParameterValue(TEXT("Base"), BaseColor);
-		Instance->SetVectorParameterValue(TEXT("Line"), LineColor);
-		Instance->SetScalarParameterValue(TEXT("Period"), 16.f);
-		Instance->SetScalarParameterValue(TEXT("Angle"), 0.f);
-		Instance->SetScalarParameterValue(TEXT("LineWidth"), 1.f);
 		FSlateBrush Brush;
-		Brush.SetResourceObject(Instance);
+		Brush.SetResourceObject(TileTex);
+		Brush.Tiling = ESlateBrushTileType::Both;
+		Brush.ImageSize = FVector2D(static_cast<float>(TileTex->GetSizeX()), static_cast<float>(TileTex->GetSizeY()));
 		const bool bRounded = (CornerRadii.X > 0.f || CornerRadii.Y > 0.f
 			|| CornerRadii.Z > 0.f || CornerRadii.W > 0.f);
 		if (bRounded)
@@ -441,7 +562,6 @@ namespace
 		{
 			Brush.DrawAs = ESlateBrushDrawType::Image;
 		}
-		Brush.ImageSize = FVector2D(Width, Height);
 		AddBrush(Tree, Canvas, Brush, FLinearColor::White, X, Y, Width, Height);
 	}
 
@@ -1697,7 +1817,8 @@ namespace
 			bool bKnockedDown = false,
 			bool bFar = false,
 			float ShadowW = 76.f,
-			float ShadowH = 20.f)
+			float ShadowH = 20.f,
+			bool bShowCritWindow = false)
 		{
 			const float ShadowY = FloorBottomY - ShadowH;
 			const float BodyBottomY = ShadowY + ShadowH * 0.5f;
@@ -1713,7 +1834,7 @@ namespace
 			}
 			Tag->ConfigurePreviewState(
 				Tier, FText::FromString(DisplayName), HealthPct, TrailPct, PosturePct,
-				bBroken, bKnockedDown, Statuses, bFar, Theme);
+				bBroken, bKnockedDown, Statuses, bFar, Theme, bShowCritWindow);
 			if (UCanvasPanelSlot* Slot = TargetCanvas->AddChildToCanvas(Tag))
 			{
 				Slot->SetAlignment(FVector2D(0.5f, 1.0f));
@@ -1783,8 +1904,20 @@ namespace
 		AddCorner(CLeft, CBot, CLeft, CBot - 15.f);
 		AddCorner(CRight, CBot, CRight - 15.f, CBot - 15.f);
 
-		// Riposte prompt pill beside the critical brackets (cream Enamel pill + Ink outline + LMB keycap + Ink "Riposte")
-		AddBox(Tree, BottomCanvas, Colors.Enamel, 610.f, 194.f, 136.f, 40.f, 20.f, Colors.Ink, 3.f);
+		// Riposte prompt pill beside the critical brackets (cream Enamel full pill + Ink outline + LMB keycap + Ink "Riposte")
+		{
+			UBorder* RipostePill = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ET_Riposte_Pill"));
+			FSlateBrush PillBrush;
+			PillBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			PillBrush.TintColor = FSlateColor(Colors.Enamel);
+			PillBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::HalfHeightRadius;
+			PillBrush.OutlineSettings.Color = FSlateColor(Colors.Ink);
+			PillBrush.OutlineSettings.Width = (Theme == EMordecaiUITheme::HighContrast) ? 4.f : 3.f;
+			RipostePill->SetBrush(PillBrush);
+			RipostePill->SetPadding(FMargin(0.f));
+			RipostePill->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Place(BottomCanvas, RipostePill, 610.f, 194.f, 136.f, 40.f);
+		}
 		if (UMordecaiKeycapWidget* RiposteKey = EmbedShippedWidget<UMordecaiKeycapWidget>(
 			Owner, Tree, BottomCanvas, TEXT("ET_Riposte_LMB"),
 			FVector2D(616.f, 198.f), FVector2D(32.f, 32.f)))
@@ -2027,7 +2160,104 @@ namespace
 		const FLinearColor ItemAmulet(0.24f, 0.30f, 0.38f, 1.f);
 		const FLinearColor ItemSword(0.36f, 0.22f, 0.14f, 1.f);
 
-		auto PlacePickup = [Owner, Tree, Theme, &Colors](
+		enum class EMarkerShape : uint8 { Block, Sphere, Cone, Bottle, Blade };
+		auto GetMarkerShape = [&](const FLinearColor& C) -> EMarkerShape
+		{
+			if (C.Equals(ItemKey, 0.01f))    return EMarkerShape::Cone;
+			if (C.Equals(ItemAmulet, 0.01f)) return EMarkerShape::Sphere;
+			if (C.Equals(ItemPotion, 0.01f)) return EMarkerShape::Bottle;
+			if (C.Equals(ItemSword, 0.01f))  return EMarkerShape::Blade;
+			return EMarkerShape::Block;
+		};
+		auto CreateMarkerHeadTexture = [](EMarkerShape Shape, const FLinearColor& BaseColor, float Wf, float Hf) -> UTexture2D*
+		{
+			const int32 W = FMath::Max(16, FMath::RoundToInt(Wf * 2.f));
+			const int32 H = FMath::Max(16, FMath::RoundToInt(Hf * 2.f));
+			UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+			if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+			{
+				return nullptr;
+			}
+			Tex->SRGB = true;
+			Tex->Filter = TF_Bilinear;
+			Tex->AddressX = TA_Clamp;
+			Tex->AddressY = TA_Clamp;
+
+			const FLinearColor HiColor = FMath::Lerp(BaseColor, FLinearColor(0.95f, 0.94f, 0.90f, 1.f), 0.38f);
+			const FColor BasePx = BaseColor.ToFColor(true);
+			const FColor HiPx = HiColor.ToFColor(true);
+			const FColor ClearPx(0, 0, 0, 0);
+
+			FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+			FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+			if (Pixels)
+			{
+				const float CX = W * 0.5f;
+				const float CY = H * 0.5f;
+				const float RX = W * 0.48f;
+				const float RY = H * 0.48f;
+				for (int32 y = 0; y < H; ++y)
+				{
+					const float fy = static_cast<float>(y) + 0.5f;
+					for (int32 x = 0; x < W; ++x)
+					{
+						const float fx = static_cast<float>(x) + 0.5f;
+						bool bInside = false;
+						bool bHighlight = false;
+						switch (Shape)
+						{
+						case EMarkerShape::Cone:
+						{
+							// PickupLabel.css:54: clip-path: polygon(50% 0, 100% 100%, 0 100%)
+							const float HalfSpan = (fy / static_cast<float>(H)) * CX;
+							bInside = FMath::Abs(fx - CX) <= HalfSpan;
+							bHighlight = bInside && (fx < CX) && (fy < H * 0.65f);
+							break;
+						}
+						case EMarkerShape::Sphere:
+						{
+							// PickupLabel.css:55: border-radius: 50% + inset 5px 5px specular crescent
+							const float nx = (fx - CX) / RX;
+							const float ny = (fy - CY) / RY;
+							bInside = (nx * nx + ny * ny) <= 1.0f;
+							const float hx = (fx - (CX + RX * 0.25f)) / RX;
+							const float hy = (fy - (CY + RY * 0.25f)) / RY;
+							bHighlight = bInside && ((hx * hx + hy * hy) > 0.95f) && (fx < CX + RX * 0.2f) && (fy < CY + RY * 0.2f);
+							break;
+						}
+						case EMarkerShape::Bottle:
+						{
+							const float R = FMath::Min(W, H) * 0.28f;
+							const float dx = FMath::Max(0.f, FMath::Abs(fx - CX) - (CX - R));
+							const float dy = FMath::Max(0.f, FMath::Abs(fy - CY) - (CY - R));
+							bInside = (dx * dx + dy * dy) <= (R * R);
+							bHighlight = bInside && (fy < H * 0.26f);
+							break;
+						}
+						case EMarkerShape::Blade:
+						{
+							bInside = true;
+							bHighlight = (fy < H * 0.28f);
+							break;
+						}
+						case EMarkerShape::Block:
+						default:
+						{
+							bInside = true;
+							bHighlight = (fy < H * 0.34f);
+							break;
+						}
+						}
+						Pixels[y * W + x] = bInside ? (bHighlight ? HiPx : BasePx) : ClearPx;
+					}
+				}
+				Mip.BulkData.Unlock();
+			}
+			Tex->UpdateResource();
+			return Tex;
+		};
+
+		auto PlacePickup = [Owner, Tree, Theme, &Colors, &GetMarkerShape, &CreateMarkerHeadTexture](
 			UCanvasPanel* TargetCanvas,
 			const TCHAR* Name,
 			float ItemX, float ItemBaseY,
@@ -2037,13 +2267,30 @@ namespace
 			bool bUnidentified,
 			EMordecaiPickupLabelState State)
 		{
+			(void)ItemRadius;
 			const bool bFar = (State == EMordecaiPickupLabelState::Far);
 			const bool bFocused = (State == EMordecaiPickupLabelState::Focused);
 			const float TagLeftOffset = bFar ? -12.f : (bFocused ? -20.f : -14.f);
 
-			// Ground contact shadow + stand-in item; the widget's built-in cord drops to the item top
+			// Ground contact shadow + preview stand-in head shape (sphere/cone/bottle/block/blade per PickupLabel.css:51-56)
 			AddBox(Tree, TargetCanvas, Colors.WorldShade, ItemX - 17.f, ItemBaseY - 6.f, 34.f, 12.f, 6.f);
-			AddBox(Tree, TargetCanvas, ItemColor, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH, ItemRadius);
+			const EMarkerShape Shape = GetMarkerShape(ItemColor);
+			if (UTexture2D* MarkerTex = CreateMarkerHeadTexture(Shape, ItemColor, ItemW, ItemH))
+			{
+				UImage* MarkerImg = Tree->ConstructWidget<UImage>(
+					UImage::StaticClass(), *FString::Printf(TEXT("%s_MarkerHead"), Name));
+				FSlateBrush MarkerBrush;
+				MarkerBrush.SetResourceObject(MarkerTex);
+				MarkerBrush.DrawAs = ESlateBrushDrawType::Image;
+				MarkerBrush.ImageSize = FVector2D(ItemW, ItemH);
+				MarkerImg->SetBrush(MarkerBrush);
+				MarkerImg->SetVisibility(ESlateVisibility::HitTestInvisible);
+				Place(TargetCanvas, MarkerImg, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH);
+			}
+			else
+			{
+				AddBox(Tree, TargetCanvas, ItemColor, ItemX - ItemW * 0.5f, ItemBaseY - ItemH, ItemW, ItemH, ItemRadius);
+			}
 
 			UMordecaiPickupLabelWidget* Tag = CreateWidget<UMordecaiPickupLabelWidget>(
 				Owner, UMordecaiPickupLabelWidget::StaticClass(), FName(Name));

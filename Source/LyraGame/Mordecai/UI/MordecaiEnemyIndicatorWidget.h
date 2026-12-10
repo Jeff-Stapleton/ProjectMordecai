@@ -16,6 +16,7 @@ class UBorder;
 class UIndicatorDescriptor;
 class UMaterialInstanceDynamic;
 class UMordecaiEnemyIndicatorComponent;
+class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
 class UOverlay;
 class UProgressBar;
@@ -85,6 +86,12 @@ public:
 	/** Current bound enemy actor (for HUD damage-pop overlap avoidance). */
 	AActor* GetBoundEnemyActor() const { return BoundEnemy.Get(); }
 
+	/** True when the critical-window corner brackets are currently visible (for bridge telemetry & tests). */
+	bool IsCriticalBracketsVisible() const;
+
+	/** True when the Riposte prompt pill is currently visible (for bridge telemetry & tests). */
+	bool IsRiposteTagVisible() const;
+
 	/** Deterministic preview setup for Tin Tally gallery and Tier 1 tests. */
 	void ConfigurePreviewState(
 		EMordecaiEnemyTier InTier,
@@ -96,7 +103,8 @@ public:
 		bool bInKnockedDown,
 		const TArray<FGameplayTag>& InStatuses,
 		bool bInFarLOD,
-		EMordecaiUITheme InTheme);
+		EMordecaiUITheme InTheme,
+		bool bInShowCriticalWindow = true);
 
 	/** Direct theme override for headless tests / gallery sheets. */
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
@@ -176,6 +184,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> MinibossRibbonRightTex;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> CriticalBracketsTex;
+
+	UPROPERTY()
+	TObjectPtr<UMordecaiKeycapWidget> RiposteKeycap;
+
 	UPROPERTY()
 	TObjectPtr<UTextBlock> RiposteText;
 
@@ -246,6 +260,7 @@ private:
 	bool bKnockedDown = false;
 	bool bIsFarLOD = false;
 	bool bFreezePreviewState = false;
+	bool bShowCriticalWindowInPreview = true;
 
 	/** Active status tags sorted on rebuild. */
 	TArray<FGameplayTag> ActiveStatusTags;

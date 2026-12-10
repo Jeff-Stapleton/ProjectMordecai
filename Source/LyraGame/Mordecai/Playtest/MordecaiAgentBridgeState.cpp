@@ -1582,13 +1582,15 @@ namespace MordecaiAgentBridge::State
 			{
 				Entry->SetStringField(TEXT("actor"), BoundEnemy->GetName());
 			}
+			Entry->SetBoolField(TEXT("critical_brackets_visible"), EnemyIndicator->IsCriticalBracketsVisible());
+			Entry->SetBoolField(TEXT("riposte_visible"), EnemyIndicator->IsRiposteTagVisible());
 		}
 		else if (const UMordecaiDamagePopWidget* DamagePop = Cast<UMordecaiDamagePopWidget>(Widget))
 		{
-			const int32 SeqId = DamagePop->GetActiveSequenceId();
+			const uint64 SeqId = DamagePop->GetActiveSequenceId();
 			if (SeqId > 0)
 			{
-				Entry->SetNumberField(TEXT("sequence_id"), SeqId);
+				Entry->SetNumberField(TEXT("sequence_id"), static_cast<double>(SeqId));
 			}
 		}
 		Entry->SetField(TEXT("rect"), WidgetRect(Widget, Transform));

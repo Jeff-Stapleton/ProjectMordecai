@@ -111,11 +111,11 @@ namespace MordecaiPickupLabelPrivate
 		}
 		struct FTightStrokeCrop { float LocalX0; float LocalX1; float WidthScale; };
 		static const FTightStrokeCrop Crops[5] = {
-			{ 5.f, 19.f, 0.36f }, // 1 stroke centered at x=12
-			{ 6.f, 30.f, 0.64f }, // 2 strokes x=12,24
-			{ 6.f, 42.f, 0.92f }, // 3 strokes x=12,24,36
-			{ 6.f, 54.f, 1.20f }, // 4 strokes x=12,24,36,48
-			{ 2.f, 62.f, 1.40f }, // 5 crossed strokes x=3..61
+			{ 5.f, 19.f, 0.26f }, // 1 stroke centered at x=12 (~4px)
+			{ 6.f, 30.f, 0.50f }, // 2 strokes x=12,24 (~7px)
+			{ 6.f, 42.f, 0.78f }, // 3 strokes x=12,24,36 (~11px)
+			{ 6.f, 54.f, 1.07f }, // 4 strokes x=12,24,36,48 (~15px)
+			{ 2.f, 62.f, 1.32f }, // 5 crossed strokes x=3..61 (~18px)
 		};
 		for (int32 Frame = 1; Frame <= 5; ++Frame)
 		{
@@ -299,6 +299,8 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	RarityChipBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("RarityChipBorder"));
 	RarityChipBorder->SetPadding(FMargin(4.f, 3.f));
+	RarityChipBorder->SetHorizontalAlignment(HAlign_Center);
+	RarityChipBorder->SetVerticalAlignment(VAlign_Center);
 	RarityChipBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
 	RaritySocket = CreateWidget<UMordecaiTallyWidget>(
 		this, UMordecaiTallyWidget::StaticClass(), TEXT("RaritySocket"));
@@ -567,6 +569,8 @@ void UMordecaiPickupLabelWidget::RefreshPresentation()
 	if (RarityChipBorder)
 	{
 		RarityChipBorder->SetPadding(bFar ? FMargin(3.f, 2.f) : FMargin(4.f, 3.f));
+		RarityChipBorder->SetHorizontalAlignment(HAlign_Center);
+		RarityChipBorder->SetVerticalAlignment(VAlign_Center);
 		RarityChipBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 5.f));
 		RarityChipBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
 		if (UHorizontalBoxSlot* SockSlot = Cast<UHorizontalBoxSlot>(RarityChipBorder->Slot))

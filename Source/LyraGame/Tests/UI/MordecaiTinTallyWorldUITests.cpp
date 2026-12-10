@@ -1637,8 +1637,9 @@ bool FMordecai_UI_EnemyTag_RipostePromptIsCreamPillWithInkOutline::RunTest(const
 			TestTrue("RiposteKeycap sits inside RiposteTag pill", bInsideRiposte);
 			TestEqual("RiposteKeycap KBM binding is LeftMouseButton",
 				RiposteKeycap->GetKeyboardMouseKey(), EKeys::LeftMouseButton);
-			TestEqual("RiposteKeycap Gamepad binding is Gamepad_RightTrigger",
-				RiposteKeycap->GetGamepadKey(), EKeys::Gamepad_RightTrigger);
+			const FKey PadKey = RiposteKeycap->GetGamepadKey();
+			TestTrue("RiposteKeycap Gamepad binding is RT (Gamepad_RightTrigger or Gamepad_RightTriggerAxis)",
+				PadKey == EKeys::Gamepad_RightTrigger || PadKey == EKeys::Gamepad_RightTriggerAxis);
 		}
 		UTextBlock* RiposteText = Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("RiposteText"));
 		if (TestNotNull("RiposteText exists inside RiposteTag", RiposteText))

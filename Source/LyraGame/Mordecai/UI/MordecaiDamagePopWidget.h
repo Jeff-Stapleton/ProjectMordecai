@@ -53,7 +53,7 @@ public:
 	void SetFadeAlpha(float Alpha);
 
 	/** Additive per-pop sequence id from FMordecaiDamagePopEntry (0 when collapsed/idle). */
-	int32 GetActiveSequenceId() const { return ActiveSequenceId; }
+	uint64 GetActiveSequenceId() const { return ActiveSequenceId; }
 	void ClearActiveSequenceId() { ActiveSequenceId = 0; }
 
 	/** Pure formatting rules for Tier 1 testing & deterministic display. */
@@ -121,5 +121,5 @@ private:
 
 	FLinearColor CachedInkColor = FMordecaiUIThemeColors::MakeDiorama().Ink;
 	bool bCachedUseHaloShadow = false;
-	int32 ActiveSequenceId = 0;
+	uint64 ActiveSequenceId = 0;
 };

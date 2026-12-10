@@ -90,6 +90,21 @@ namespace MordecaiDamagePopPrivate
 		Tex->UpdateResource();
 		return Tex;
 	}
+
+	static UTexture2D* GetOrCreateSharedStarburstTexture()
+	{
+		static TWeakObjectPtr<UTexture2D> CachedStarburst;
+		if (UTexture2D* Existing = CachedStarburst.Get())
+		{
+			return Existing;
+		}
+		UTexture2D* Created = CreateTwelvePointStarburstTexture(GetTransientPackage());
+		if (Created)
+		{
+			CachedStarburst = Created;
+		}
+		return Created;
+	}
 }
 
 void UMordecaiDamagePopWidget::NativeOnInitialized()
@@ -128,7 +143,7 @@ void UMordecaiDamagePopWidget::BuildDefaultContent()
 		BurstSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	StarburstTexture = MordecaiDamagePopPrivate::CreateTwelvePointStarburstTexture(this);
+	StarburstTexture = MordecaiDamagePopPrivate::GetOrCreateSharedStarburstTexture();
 	if (!StarburstTexture)
 	{
 		StarburstTexture = LoadObject<UTexture2D>(nullptr, MordecaiDamagePopPrivate::CritStarburstPath);

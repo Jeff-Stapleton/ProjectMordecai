@@ -357,7 +357,7 @@ bool FMordecai_Recovery_EnemyIndicator_ReplacesLegacyHealthBar::RunTest(const FS
 		TestTrue("health-bar width override is set", HealthBarSize->IsWidthOverride());
 		TestEqual("health-bar width matches the 150px Tin Tally gauge", HealthBarSize->GetWidthOverride(), 150.f);
 		TestTrue("health-bar height override is set", HealthBarSize->IsHeightOverride());
-		TestEqual("health-bar height matches the 31px dual-edged Tin Tally gauge", HealthBarSize->GetHeightOverride(), 31.f);
+		TestEqual("health-bar height matches the 34px dual-edged Tin Tally gauge (31px frame + 3px bottom shadow)", HealthBarSize->GetHeightOverride(), 34.f);
 	}
 
 	UProgressBar* HealthBar = IndicatorWidget && IndicatorWidget->WidgetTree
