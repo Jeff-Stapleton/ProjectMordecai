@@ -31,7 +31,11 @@ def _make_passing_summary():
         },
         "tab_holds_ok": True,
         "label_proofs": [{"phase": "start", "passed": True}, {"phase": "end", "passed": True}],
-        "pickup_prompt_checks": [{"phase": f"p{i}", "prompts": []} for i in range(9)],
+        "pickup_prompt_checks": [
+            {"phase": f"p{i}", "player_location": [-620.0, -200.0 + i * 50.0, 92.15], "prompts": []}
+            for i in range(9)
+        ],
+        "open_space": {"checked_beats": 9, "coord_limit": 820.0, "violations": [], "passed": True},
         "stills": {
             mkt.STILL_1_FILENAME: {"passed": True, "width": 1920, "height": 1080},
             "still_02_pause_inventory.png": {"passed": True, "width": 1920, "height": 1080},
@@ -98,12 +102,30 @@ class TestCaptureIssue242Marketing(unittest.TestCase):
             ("blackdetect_failed", lambda s: s["blackdetect"].__setitem__("passed", False)),
             ("motion_failed", lambda s: s["video"]["motion"].__setitem__("passed", False)),
             ("continuity_failed", lambda s: s["video"]["temporal_continuity"].__setitem__("passed", False)),
+            ("open_space_failed", lambda s: s["open_space"].__setitem__("passed", False)),
         ]
         for name, mutate in cases:
             with self.subTest(gate=name):
                 s = _make_passing_summary()
                 mutate(s)
                 self.assertFalse(mkt._compute_overall_passed(s), f"Gate {name} must fail overall_passed")
+
+    def test_check_open_space_rejects_wall_pinned_coordinates(self):
+        wall_checks = [
+            {"phase": f"p{i}", "player_location": [-934.867, -200.0 + i * 50.0, 92.15], "prompts": []}
+            for i in range(9)
+        ]
+        res = mkt._check_open_space(wall_checks)
+        self.assertFalse(res["passed"])
+        self.assertEqual(len(res["violations"]), 9)
+
+        open_checks = [
+            {"phase": f"p{i}", "player_location": [-620.0, -400.0 + i * 80.0, 92.15], "prompts": []}
+            for i in range(9)
+        ]
+        res_ok = mkt._check_open_space(open_checks)
+        self.assertTrue(res_ok["passed"])
+        self.assertEqual(res_ok["violations"], [])
 
 
 if __name__ == "__main__":

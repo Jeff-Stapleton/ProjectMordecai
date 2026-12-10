@@ -49,6 +49,30 @@ TAB_SEQUENCE = ("character", "skills", "feats", "inventory", "settings")
 STILL_1_FILENAME = "still_01_arena_gameplay.png"
 STILL_2_FILENAME = "still_02_pause_inventory.png"
 STILL_3_FILENAME = "still_03_resumed_gameplay.png"
+# Arena walls on DevTestMap sit at +-935 on X and Y; every sampled beat must stay
+# strictly inside +-820 (>= 115 cm clear of every wall) to prove open-space movement.
+OPEN_SPACE_COORD_LIMIT = 820.0
+
+
+def _check_open_space(pickup_checks, limit=OPEN_SPACE_COORD_LIMIT):
+    """Verify every sampled beat stays clear of DevTestMap's +-935 arena walls."""
+    violations = []
+    checked = 0
+    for c in (pickup_checks or []):
+        loc = c.get("player_location")
+        if not isinstance(loc, (list, tuple)) or len(loc) < 2:
+            violations.append({"phase": c.get("phase"), "location": loc, "reason": "missing_location"})
+            continue
+        x, y = float(loc[0]), float(loc[1])
+        checked += 1
+        if abs(x) > limit or abs(y) > limit:
+            violations.append({"phase": c.get("phase"), "location": [x, y], "limit": limit})
+    return {
+        "checked_beats": checked,
+        "coord_limit": limit,
+        "violations": violations,
+        "passed": checked >= len(TAB_SEQUENCE) + 3 and len(violations) == 0,
+    }
 
 
 def _find_pickup_prompts(state):
@@ -203,6 +227,8 @@ def _compute_overall_passed(summary):
         return False
     if not (summary.get("blackdetect") or {}).get("passed"):
         return False
+    if not (summary.get("open_space") or {}).get("passed"):
+        return False
     return True
 
 
@@ -283,6 +309,7 @@ def _build_manifest_md(summary):
 - **mpdecimate (non-hold Beat 1 + Beat 3 gameplay segments):** `{mpdec_nh['kept_frames']} / {mpdec_nh['input_frames']}` kept frames (`unique_frame_ratio: {mpdec_nh['unique_frame_ratio']}`, `passed: {mpdec_nh['passed']}`, excluding intentional static pause-menu holds in clip frames `{mpdec_nh['excluded_hold_frame_range']}`).
 - **mpdecimate (full clip, diagnostic):** `{mpdec['kept_frames']} / {mpdec['input_frames']}` kept frames (`unique_frame_ratio: {mpdec['unique_frame_ratio']}`, `passed: {mpdec['passed']}`). Full-clip `mpdecimate` drops duplicate frames during Beat 2 because each of the 5 static pause tabs is intentionally held on screen for >= 1.5 s (`{hold_lines}`); non-hold gameplay cadence is verified by `mpdecimate_non_hold` above.
 - **blackdetect:** `{black['black_count']}` black intervals (`passed: {black['passed']}`).
+- **Open-space clearance:** `{(summary.get('open_space') or {}).get('checked_beats', 0)}` sampled beats inside `±{(summary.get('open_space') or {}).get('coord_limit', OPEN_SPACE_COORD_LIMIT):g}` (`violations: {len((summary.get('open_space') or {}).get('violations') or [])}`, `passed: {(summary.get('open_space') or {}).get('passed')}`).
 - **Source-frame PSNR match:** {len(summary['video']['samples'])}/{len(summary['video']['samples'])} sampled timestamps against all {summary['video']['source_frame_count']} manifested frames, minimum PSNR `{min_psnr_text}`.
 - **Temporal continuity:** `{cont['moving_pairs']} / {cont['pair_count']}` moving pairs (`{cont['moving_pair_ratio']}`, `passed: {cont['passed']}`); consecutive motion `{motion['moving_pairs']} / 8` (`passed: {motion['passed']}`).
 - **Stills (3/3):** all `1920x1080`, `passed: {all(s['passed'] for s in summary['stills'].values())}`.
@@ -398,13 +425,24 @@ def main(argv=None):
             ),
         )
 
-        # Move into the pickup-free, obstacle-free southern open lane (~X=-640, Y=-520):
-        # arena walls sit at +-935, pickups at |X|<=400, Frontliners at (-400, +-500),
-        # Box_02 at X[-450..-350], Y[-350..-250].
+        # Move along obstacle-free axis-aligned legs into the pickup-free southern open lane
+        # (~X=-620, Y=-420): DevTestMap walls sit at +-935, pickups at |X|<=400, Box_02 at
+        # X[-450..-350]/Y[-350..-250], Frontliners at (-400, +-500). Polling state(["player"])
+        # stops cleanly in open space well clear of the -935 south/west walls.
         hold_only("S")
-        wait_frames(32)
+        for _ in range(120):
+            loc = (bridge.state(["player"]).get("player") or {}).get("location") or [0.0, 0.0, 0.0]
+            if float(loc[0]) <= -600.0:
+                break
+            bridge.wait(0.05)
         hold_only("A")
-        wait_frames(26)
+        for _ in range(120):
+            loc = (bridge.state(["player"]).get("player") or {}).get("location") or [0.0, 0.0, 0.0]
+            if float(loc[1]) <= -380.0:
+                break
+            bridge.wait(0.05)
+        hold_only(None)
+        wait_frames(2)
 
         record_beat_state("start", check_label=True)
 
@@ -414,19 +452,19 @@ def main(argv=None):
         clip_start = cur_frame_count()
         beat_frame_indices["clip_start"] = clip_start
 
-        # Beat 1 (~4.0s = ~120 frames): continuous open-space movement sweeping east (+Y)
-        # across the southern arena floor (~X=-640, Y=-520..+600) with light swing,
-        # Fireball, and westward dodge — staying well clear of all walls and pickups.
+        # Beat 1 (~3.8s = ~114 frames): continuous open-space movement sweeping east (+Y)
+        # then west (-Y) along the southern arena corridor (X~=-620, Y in [-550..+550])
+        # with light swings, Fireball, and dodge — staying >= 115 cm clear of all walls.
         wait_frames(18)
         bridge.click(960, 540)
-        wait_frames(8)
+        wait_frames(12)
         beat_frame_indices["still_01_arena_gameplay"] = cur_frame_count()
         st1 = record_beat_state("arena_gameplay")
         still_01_has_hit1 = _has_hit1_label(st1)
 
-        wait_frames(26)
+        wait_frames(14)
         bridge.tap("Q", hold_s=0.05)
-        wait_frames(16)
+        wait_frames(14)
         hold_only("A")
         bridge.tap("SpaceBar", hold_s=0.05)
         wait_frames(22)
@@ -455,26 +493,27 @@ def main(argv=None):
             t_end = cur_frame_count()
             tab_spans[tab_id] = {"start_frame": t_start, "end_frame": t_end}
 
-        # Beat 3 (~4.0s = ~120 frames): Close pause menu with Escape back into open-space
-        # arena movement sweeping west (-Y) then east (+Y) across the southern lane
-        # (~X=-640, Y in [-550..+600]) with Restoration cast, dodge, and light swing.
+        # Beat 3 (~3.8s = ~114 frames): Close pause menu with Escape back into open-space
+        # arena movement sweeping east (+Y) then west (-Y) along X~=-620 with Restoration
+        # cast, dodge, and light swing — staying well clear of all walls.
         bridge.tap("Escape", hold_s=0.06)
         bridge.wait_until("pause_menu.open==false", timeout_s=6.0)
-        hold_only("A")
+        hold_only("D")
         wait_frames(8)
         beat_frame_indices["pause_closed"] = cur_frame_count()
         record_beat_state("resumed")
         bridge.tap("One", hold_s=0.05)  # Restoration cast on resume
-        wait_frames(24)
+        wait_frames(20)
 
-        hold_only("D")
+        hold_only("A")
         bridge.tap("SpaceBar", hold_s=0.05)
-        wait_frames(24)
-        wait_frames(24)
+        wait_frames(26)
+        hold_only("D")
+        wait_frames(18)
         bridge.click(960, 540)
         wait_frames(16)
         hold_only("A")
-        wait_frames(16)
+        wait_frames(14)
 
         beat_frame_indices["clip_end"] = cur_frame_count()
         hold_only(None)
@@ -583,6 +622,7 @@ def main(argv=None):
         and mpdec_non_hold["passed"]
     )
 
+    open_space = _check_open_space(pickup_checks)
     summary = {
         "map": kit.DEFAULT_MAP,
         "allow_stale": bool(args.allow_stale),
@@ -599,6 +639,7 @@ def main(argv=None):
         "tab_holds_ok": holds_ok,
         "label_proofs": label_proofs,
         "pickup_prompt_checks": pickup_checks,
+        "open_space": open_space,
         "stills": still_reports,
         "video": v_report,
         "mpdecimate_non_hold": mpdec_non_hold,
@@ -626,6 +667,7 @@ def main(argv=None):
     print("STILLS:", {k: (v["width"], v["height"], v["passed"], v["debug_colors"]) for k, v in still_reports.items()})
     print("LABELS_PASSED:", [p["passed"] for p in label_proofs])
     print("PICKUP_PROMPTS_COUNT:", sum(len(c["prompts"]) for c in pickup_checks))
+    print("OPEN_SPACE:", open_space)
     return 0 if summary["overall_passed"] else 1
 
 
