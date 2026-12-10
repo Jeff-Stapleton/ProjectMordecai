@@ -143,11 +143,14 @@ class TestUs110Playtests(unittest.TestCase):
                 self.attacker_tag_visible = True
                 self.attacker_attack_toggle = 0
 
-            def _add_pop_widget(self, text):
+            def _add_pop_widget(self, text, seq_id=None):
                 self.hit_seq += 1
+                seq = self.hit_seq if seq_id is None else int(seq_id)
+                slot_idx = len(self.pop_widgets)
                 self.pop_widgets.append({
                     "class": "UMordecaiDamagePopWidget",
-                    "name": f"DamagePop_{self.hit_seq:02d}",
+                    "name": f"DamagePop_{slot_idx:02d}",
+                    "sequence_id": seq,
                     "visible": True,
                     "texts": [str(text)],
                     "rect": [600, 300, 64, 36],
@@ -174,6 +177,11 @@ class TestUs110Playtests(unittest.TestCase):
                         "spawn_world_time": self.tick_t,
                     })
                     if not self.cfg.get("omit_kbm_pop_widget", False):
+                        if self.cfg.get("shift_stale_gamepad_pop", False) and not self.pop_widgets:
+                            # Pre-seed an older slot (DamagePop_00 = "10") before KBM's "20"
+                            # (DamagePop_01) so when DamagePop_00 expires on gamepad RT, the stale
+                            # "20" shifts into DamagePop_00 with its original sequence_id.
+                            self._add_pop_widget(10)
                         self._add_pop_widget(int(dmg))
                 return res
 
@@ -213,7 +221,15 @@ class TestUs110Playtests(unittest.TestCase):
                             "is_blocked": False,
                             "spawn_world_time": self.tick_t,
                         })
-                        if not self.cfg.get("stale_gamepad_pop", False):
+                        if self.cfg.get("shift_stale_gamepad_pop", False):
+                            # Model the real CombatHUD pool: oldest slot expires and remaining
+                            # pops shift down into DamagePop_00 with their ORIGINAL sequence_id,
+                            # while no new pop widget is rendered.
+                            if len(self.pop_widgets) >= 2:
+                                self.pop_widgets.pop(0)
+                                for idx, pw in enumerate(self.pop_widgets):
+                                    pw["name"] = f"DamagePop_{idx:02d}"
+                        elif not self.cfg.get("stale_gamepad_pop", False):
                             self._add_pop_widget(20)
                     else:
                         att = self.enemies[1]
@@ -224,18 +240,20 @@ class TestUs110Playtests(unittest.TestCase):
                             if self.parry_count >= 2 and "Mordecai.State.PostureBroken" not in att["tags"]:
                                 att["tags"].append("Mordecai.State.PostureBroken")
                         elif "Mordecai.State.PostureBroken" in att["tags"]:
-                            att["health"] = max(0.0, att["health"] - 30.0)
+                            crit_drop = float(self.cfg.get("crit_hp_drop", 30.0))
+                            att["health"] = max(0.0, att["health"] - crit_drop)
                             self.crit_hit_done = True
                             self.tick_t += 1.0
                             self.damage_pops.append({
-                                "amount": 30,
+                                "amount": int(self.cfg.get("crit_pop_amount", 30)),
                                 "damage_type": "Mordecai.Damage.Physical.Slash",
                                 "is_healing": False,
                                 "is_critical": True,
                                 "is_blocked": False,
                                 "spawn_world_time": self.tick_t,
                             })
-                            self._add_pop_widget("30!")
+                            crit_text = self.cfg.get("crit_pop_text", "30!")
+                            self._add_pop_widget(crit_text)
                 return res
 
             def key_down(self, conn_id, key):
@@ -405,6 +423,37 @@ class TestUs110Playtests(unittest.TestCase):
                          by_name.get("typed_fireball_pop"))
         self.assertEqual(by_name["heal_pop"]["status"], "FAIL",
                          by_name.get("heal_pop"))
+
+    def test_combat_script_passes_on_default_fake(self):
+        """Positive control: the combat playtest passes cleanly on the default fake."""
+        code, by_name, _ = self._run_combat()
+        self.assertEqual(code, 0, by_name)
+        for step in us110_combat.PLAN:
+            self.assertEqual(by_name[step.check]["status"], "PASS",
+                             by_name.get(step.check))
+
+    def test_combat_script_fails_when_damage_pop_slot_shifts_stale_value(self):
+        """Reusing DamagePop_00..19 with slot shifting must NOT pass a stale '20'."""
+        code, by_name, _ = self._run_combat(shift_stale_gamepad_pop=True)
+        self.assertEqual(code, 1, by_name)
+        self.assertEqual(by_name["kbm_hit_pop_and_tag"]["status"], "PASS",
+                         by_name.get("kbm_hit_pop_and_tag"))
+        self.assertEqual(by_name["gamepad_hit_pop"]["status"], "FAIL",
+                         by_name.get("gamepad_hit_pop"))
+
+    def test_combat_script_fails_when_crit_delta_is_zero(self):
+        code, by_name, _ = self._run_combat(crit_hp_drop=0.0)
+        self.assertEqual(code, 1, by_name)
+        self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_name.get("crit_pop_on_posture_break"))
+
+    def test_combat_script_fails_when_crit_text_lacks_bang_or_wrong_delta(self):
+        for bad_text in ("30", "99!"):
+            with self.subTest(crit_pop_text=bad_text):
+                code, by_name, _ = self._run_combat(crit_pop_text=bad_text)
+                self.assertEqual(code, 1, by_name)
+                self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
+                                 by_name.get("crit_pop_on_posture_break"))
 
     def test_combat_script_plan_has_required_checks(self):
         names = [s.check for s in us110_combat.PLAN]

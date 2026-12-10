@@ -596,5 +596,74 @@ class TestSweepComparison(unittest.TestCase):
         )
 
 
+class TestWorldLabelGalleryHardening(TempImageCase):
+    def test_compare_images_fails_when_capture_is_shorter_than_reference(self):
+        ref = self.image("ref.png", color=(40, 80, 70, 255), size=(960, 1124))
+        cap = self.image("cap.png", color=(40, 80, 70, 255), size=(960, 700))
+        result = gallery.compare_images(ref, cap, self.tmp, "PickupLabel.diorama")
+        self.assertFalse(result["passed"], result)
+        self.assertIn("size mismatch", result["reason"].lower())
+
+    def test_world_label_localized_regions_split_per_scene_or_column(self):
+        expected_min = {
+            "enemytag": 9,
+            "damagenumber": 10,
+            "pickuplabel": 9,
+        }
+        for comp, min_count in expected_min.items():
+            regions = gallery.LOCALIZED_REGIONS.get(comp, {})
+            thresholds = gallery.LOCALIZED_MIN_SCORE.get(comp, {})
+            self.assertGreaterEqual(
+                len(regions),
+                min_count,
+                f"{comp} should split panels into per-scene/column regions, got {list(regions)}",
+            )
+            for name, floor in thresholds.items():
+                if name == "specband":
+                    self.assertGreaterEqual(floor, 0.20, f"{comp}.{name}")
+                else:
+                    self.assertGreaterEqual(floor, 0.28, f"{comp}.{name}")
+
+    def test_negative_fixture_missing_row_fails_gallery(self):
+        ref_path = gallery.reference_path("EnemyTag", "diorama")
+        self.assertTrue(os.path.isfile(ref_path), ref_path)
+        mutated_path = os.path.join(self.tmp, "enemytag-missing-col.png")
+        with Image.open(ref_path) as src:
+            img = src.convert("RGB").copy()
+        # Blank the Miniboss scene (row 1, col 3) with its sage stage background
+        bg = img.getpixel((650, 20))
+        for y in range(10, 280):
+            for x in range(650, 950):
+                img.putpixel((x, y), bg)
+        img.save(mutated_path)
+        result = gallery.compare_images(
+            ref_path, mutated_path, self.tmp, "EnemyTag.diorama"
+        )
+        self.assertFalse(
+            result["passed"],
+            f"Missing Miniboss column must FAIL gallery check: {result}",
+        )
+
+    def test_negative_fixture_blank_badge_fails_gallery(self):
+        ref_path = gallery.reference_path("PickupLabel", "diorama")
+        self.assertTrue(os.path.isfile(ref_path), ref_path)
+        mutated_path = os.path.join(self.tmp, "pickuplabel-blank-badge.png")
+        with Image.open(ref_path) as src:
+            img = src.convert("RGB").copy()
+        # Blank the 6th Far rarity badge (Gold, rightmost slot in Scene C)
+        bg = img.getpixel((790, 710))
+        for y in range(704, 816):
+            for x in range(784, 936):
+                img.putpixel((x, y), bg)
+        img.save(mutated_path)
+        result = gallery.compare_images(
+            ref_path, mutated_path, self.tmp, "PickupLabel.diorama"
+        )
+        self.assertFalse(
+            result["passed"],
+            f"Blank Far rarity badge must FAIL gallery check: {result}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

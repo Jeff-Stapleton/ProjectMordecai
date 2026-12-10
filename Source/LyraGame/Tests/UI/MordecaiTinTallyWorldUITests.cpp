@@ -25,7 +25,10 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
@@ -1332,6 +1335,597 @@ bool FMordecai_UI_DamageNumber_TargetAlternatingSidePrunesDestroyedTargets::RunT
 		PopComp->RequestDamagePopEx(12, MordecaiGameplayTags::Damage_Physical_Slash, FVector::ZeroVector, false, false, 0, false, Survivor);
 		TestEqual("Destroyed Ephemeral entry pruned leaving only Survivor", PopComp->GetTrackedTargetCount(), 1);
 	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 17. Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDDisabled (Round 4 #3)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDDisabled,
+	"Mordecai.UI.PlayerHygiene.ErrorsAndWarningsOnHUDDisabled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PlayerHygiene_ErrorsAndWarningsOnHUDDisabled::RunTest(const FString& Parameters)
+{
+	float Duration = 3.0f;
+	const bool bFound = GConfig && GConfig->GetFloat(
+		TEXT("/Script/Engine.Engine"),
+		TEXT("DurationOfErrorsAndWarningsOnHUD"),
+		Duration,
+		GEngineIni);
+	TestTrue("DurationOfErrorsAndWarningsOnHUD is configured in Engine.ini", bFound);
+	TestTrue("DurationOfErrorsAndWarningsOnHUD must be <= 0 so yellow/red log warnings do not draw on screen at (40,100)",
+		Duration <= 0.f);
+	return true;
+}
+
+// ===========================================================================
+// 18. Mordecai.UI.EnemyTag.MinibossRibbonHasNotchedTails (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_MinibossRibbonHasNotchedTails,
+	"Mordecai.UI.EnemyTag.MinibossRibbonHasNotchedTails",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_MinibossRibbonHasNotchedTails::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Miniboss, FText::FromString(TEXT("Hollow Warden")),
+		0.58f, 0.72f, 0.60f, /*bBroken=*/false, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	UImage* RibbonLeft = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UImage>(TEXT("MinibossRibbonLeft")) : nullptr;
+	UImage* RibbonRight = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UImage>(TEXT("MinibossRibbonRight")) : nullptr;
+	if (TestNotNull("MinibossRibbonLeft is a UImage (not a flat UBorder rectangle)", RibbonLeft)
+		&& TestNotNull("MinibossRibbonRight is a UImage (not a flat UBorder rectangle)", RibbonRight))
+	{
+		UTexture2D* LeftTex = Cast<UTexture2D>(RibbonLeft->GetBrush().GetResourceObject());
+		UTexture2D* RightTex = Cast<UTexture2D>(RibbonRight->GetBrush().GetResourceObject());
+		if (TestNotNull("Left ribbon carries a procedural swallowtail texture", LeftTex)
+			&& TestNotNull("Right ribbon carries a procedural swallowtail texture", RightTex))
+		{
+			const int32 W = LeftTex->GetSizeX();
+			const int32 H = LeftTex->GetSizeY();
+			TestTrue("Swallowtail texture has non-trivial resolution", W >= 24 && H >= 24);
+			FTexture2DMipMap& Mip = LeftTex->GetPlatformData()->Mips[0];
+			const FColor* Pixels = static_cast<const FColor*>(Mip.BulkData.LockReadOnly());
+			if (TestNotNull("Swallowtail texture pixel data readable", Pixels))
+			{
+				// Left ribbon outer edge is x=0: top-left corner and bottom-left corner are opaque,
+				// while the vertical center at the outer edge (x=1, y=H/2) is carved out by the V-notch.
+				const FColor OuterTopCorner = Pixels[2 * W + 2];
+				const FColor OuterMidNotch = Pixels[(H / 2) * W + 1];
+				const FColor InnerMidFill = Pixels[(H / 2) * W + (W - 3)];
+				TestTrue("Left ribbon outer top tip is opaque", OuterTopCorner.A > 200);
+				TestEqual("Left ribbon outer vertical midpoint is carved out (transparent notch)", OuterMidNotch.A, static_cast<uint8>(0));
+				TestTrue("Left ribbon inner edge is solid/opaque", InnerMidFill.A > 200);
+			}
+			Mip.BulkData.Unlock();
+		}
+		TestEqual("Left ribbon brush ImageSize width matches 24px tail", RibbonLeft->GetBrush().ImageSize.X, 24.f);
+		TestEqual("Right ribbon brush ImageSize width matches 24px tail", RibbonRight->GetBrush().ImageSize.X, 24.f);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 19. Mordecai.UI.EnemyTag.PostureBrokenUsesDiagonalHatching (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_PostureBrokenUsesDiagonalHatching,
+	"Mordecai.UI.EnemyTag.PostureBrokenUsesDiagonalHatching",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_PostureBrokenUsesDiagonalHatching::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	UImage* StripeOverlay = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UImage>(TEXT("PostureStripeOverlay")) : nullptr;
+	if (TestNotNull("PostureStripeOverlay exists", StripeOverlay))
+	{
+		TestEqual("PostureStripeOverlay visible when broken",
+			StripeOverlay->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(StripeOverlay->GetBrush().GetResourceObject());
+		if (TestNotNull("PostureStripeOverlay uses M_UI_PatternFill MID", MID))
+		{
+			float Angle = -1.f;
+			float LineWidth = 0.f;
+			MID->GetScalarParameterValue(TEXT("Angle"), Angle);
+			MID->GetScalarParameterValue(TEXT("LineWidth"), LineWidth);
+			// T_UI_Hatch16 is natively 45 deg diagonal; rotating by +45 deg (0.785 rad) makes vertical ticks!
+			// Rotating by 0 rad (/) or PI/2 rad (\) preserves 45 deg diagonal hatching.
+			const bool bIsDiagonal = FMath::IsNearlyEqual(Angle, 0.f, 0.05f)
+				|| FMath::IsNearlyEqual(Angle, HALF_PI, 0.05f);
+			TestTrue("PostureStripeMID Angle preserves 45-deg diagonal hatching (0 or PI/2, not PI/4 vertical ticks)",
+				bIsDiagonal);
+			TestTrue("PostureStripeMID LineWidth is full-strength (>= 0.95)", LineWidth >= 0.95f);
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 20. Mordecai.UI.EnemyTag.StateChipIsPillAndGaugeHasNoYellowRim (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_StateChipIsPillAndGaugeHasNoYellowRim,
+	"Mordecai.UI.EnemyTag.StateChipIsPillAndGaugeHasNoYellowRim",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_StateChipIsPillAndGaugeHasNoYellowRim::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	UBorder* StateChip = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("StateChip")) : nullptr;
+	UTextBlock* StateChipText = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("StateText")) : nullptr;
+	UBorder* CriticalBrackets = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("CriticalBrackets")) : nullptr;
+
+	if (TestNotNull("StateChip exists", StateChip)
+		&& TestNotNull("StateText exists", StateChipText)
+		&& TestNotNull("CriticalBrackets exists", CriticalBrackets))
+	{
+		// Normal state: StateChip collapsed
+		Tag->ConfigurePreviewState(
+			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+			0.80f, 0.80f, 0.80f, false, false, {}, false, EMordecaiUITheme::Diorama);
+		TestEqual("StateChip collapsed in normal state", StateChip->GetVisibility(), ESlateVisibility::Collapsed);
+
+		// Broken state: pill radius >= 14px, "Broken ×1.5" label, NO yellow rim around gauge
+		Tag->ConfigurePreviewState(
+			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+			0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+			{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+		TestEqual("StateChip visible when Broken", StateChip->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestTrue("StateChip text contains Broken", StateChipText->GetText().ToString().ToUpper().Contains(TEXT("BROKEN")));
+		TestTrue("StateChip uses pill corner radius (>= 14px)",
+			StateChip->Background.OutlineSettings.CornerRadii.X >= 14.f);
+		TestEqual("CriticalBrackets does not paint a yellow rim around the gauge",
+			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+
+		// Knocked Down state: pill radius >= 14px, "Down ×2.0" label, NO yellow rim around gauge
+		Tag->ConfigurePreviewState(
+			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+			0.40f, 0.40f, 0.0f, /*bBroken=*/false, /*bKnockedDown=*/true,
+			{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+		TestEqual("StateChip visible when KnockedDown", StateChip->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestTrue("StateChip text contains Down", StateChipText->GetText().ToString().ToUpper().Contains(TEXT("DOWN")));
+		TestTrue("StateChip uses pill corner radius (>= 14px) when Down",
+			StateChip->Background.OutlineSettings.CornerRadii.X >= 14.f);
+		TestEqual("CriticalBrackets paints no yellow rim around gauge when Down",
+			CriticalBrackets->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+
+		// Far state hides StateChip
+		Tag->ConfigurePreviewState(
+			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+			0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+			{}, /*bFar=*/true, EMordecaiUITheme::Diorama);
+		TestEqual("StateChip collapsed in Far state", StateChip->GetVisibility(), ESlateVisibility::Collapsed);
+	}
+	(void)Diorama;
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 21. Mordecai.UI.EnemyTag.RipostePromptIsCreamPillWithInkOutline (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_RipostePromptIsCreamPillWithInkOutline,
+	"Mordecai.UI.EnemyTag.RipostePromptIsCreamPillWithInkOutline",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_RipostePromptIsCreamPillWithInkOutline::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama);
+
+	UBorder* RiposteTag = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("RiposteTag")) : nullptr;
+	if (TestNotNull("RiposteTag exists", RiposteTag))
+	{
+		const FLinearColor Fill = RiposteTag->Background.TintColor.GetSpecifiedColor();
+		const FLinearColor Outline = RiposteTag->Background.OutlineSettings.Color.GetSpecifiedColor();
+		TestTrue("RiposteTag fill is cream Enamel (not dark Plate)", Fill.Equals(Diorama.Enamel, 0.02f));
+		TestTrue("RiposteTag uses pill corner radius (>= 18px)",
+			RiposteTag->Background.OutlineSettings.CornerRadii.X >= 18.f);
+		TestTrue("RiposteTag has >= 3px Ink outline",
+			RiposteTag->Background.OutlineSettings.Width >= 3.f && Outline.Equals(Diorama.Ink, 0.02f));
+		UTextBlock* RiposteText = Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("RiposteText"));
+		if (TestNotNull("RiposteText exists inside RiposteTag", RiposteText))
+		{
+			const FLinearColor TextColor = RiposteText->GetColorAndOpacity().GetSpecifiedColor();
+			TestTrue("RiposteText uses Ink on cream pill", TextColor.Equals(Diorama.Ink, 0.02f));
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 22. Mordecai.UI.EnemyTag.GaugeInnerInkAndSummonGlyphInsidePill (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_GaugeInnerInkAndSummonGlyphInsidePill,
+	"Mordecai.UI.EnemyTag.GaugeInnerInkAndSummonGlyphInsidePill",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_GaugeInnerInkAndSummonGlyphInsidePill::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Summon, FText::FromString(TEXT("Bone Hound")),
+		0.72f, 0.72f, 0.50f, false, false, {}, false, EMordecaiUITheme::Diorama);
+
+	// 1. Gauge inner ink framing border
+	UBorder* GaugeInnerInk = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("GaugeInnerInk")) : nullptr;
+	if (TestNotNull("GaugeInnerInk exists inside GaugeRimBorder", GaugeInnerInk))
+	{
+		TestTrue("GaugeInnerInk uses Ink tint",
+			GaugeInnerInk->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.02f));
+		TestTrue("GaugeInnerInk has 2px framing padding", GaugeInnerInk->GetPadding().Left >= 2.f);
+	}
+
+	// 2. Summon glyph lives inside NamePill with explicit Brush.ImageSize (not 32x32 default)
+	UBorder* NamePill = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("NamePill")) : nullptr;
+	UHorizontalBox* TierMarks = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UHorizontalBox>(TEXT("TierMarks")) : nullptr;
+	if (TestNotNull("NamePill exists", NamePill) && TestNotNull("TierMarks exists", TierMarks))
+	{
+		bool bInsidePill = false;
+		for (UPanelWidget* P = TierMarks->GetParent(); P != nullptr; P = P->GetParent())
+		{
+			if (P == NamePill)
+			{
+				bInsidePill = true;
+				break;
+			}
+		}
+		TestTrue("Summon TierMarks sits inside NamePill", bInsidePill);
+		TestEqual("Summon TierMarks is visible", TierMarks->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestTrue("Summon TierMarks has a child glyph image", TierMarks->GetChildrenCount() >= 1);
+		UImage* SummonGlyph = TierMarks->GetChildrenCount() > 0 ? Cast<UImage>(TierMarks->GetChildAt(0)) : nullptr;
+		if (TestNotNull("Summon glyph is UImage", SummonGlyph))
+		{
+			TestNotNull("Summon glyph has texture loaded", SummonGlyph->GetBrush().GetResourceObject());
+			TestEqual("Summon glyph Brush.ImageSize.X is 20 (not default 32)",
+				static_cast<float>(SummonGlyph->GetBrush().ImageSize.X), 20.f);
+			TestEqual("Summon glyph Brush.ImageSize.Y is 20 (not default 32)",
+				static_cast<float>(SummonGlyph->GetBrush().ImageSize.Y), 20.f);
+		}
+		// Lighter pill fill for Summon vs Basic Plate
+		const FLinearColor SummonFill = NamePill->Background.TintColor.GetSpecifiedColor();
+		TestFalse("Summon NamePill uses lighter fill than raw Plate", SummonFill.Equals(Diorama.Plate, 0.005f));
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 23. Mordecai.UI.PickupLabel.FarBadgeCreamFrameNoBracketSliversAndAllRarities (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_FarBadgeCreamFrameNoBracketSliversAndAllRarities,
+	"Mordecai.UI.PickupLabel.FarBadgeCreamFrameNoBracketSliversAndAllRarities",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_FarBadgeCreamFrameNoBracketSliversAndAllRarities::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiPickupLabelWidget* Label = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+
+	UBorder* FocusOuterInk = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("FocusOuterInk")) : nullptr;
+	UBorder* FocusRing = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("FocusRing")) : nullptr;
+	UBorder* TagBody = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("TagBody")) : nullptr;
+	UBorder* RarityBand = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("RarityBand")) : nullptr;
+	UBorder* RarityChipBorder = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("RarityChipBorder")) : nullptr;
+
+	if (TestNotNull("FocusOuterInk", FocusOuterInk)
+		&& TestNotNull("FocusRing", FocusRing)
+		&& TestNotNull("TagBody", TagBody)
+		&& TestNotNull("RarityBand", RarityBand)
+		&& TestNotNull("RarityChipBorder", RarityChipBorder))
+	{
+		const EMordecaiItemRarity Rarities[] = {
+			EMordecaiItemRarity::Common,
+			EMordecaiItemRarity::Green,
+			EMordecaiItemRarity::Blue,
+			EMordecaiItemRarity::Purple,
+			EMordecaiItemRarity::Red,
+			EMordecaiItemRarity::Gold,
+		};
+		for (int32 Idx = 0; Idx < UE_ARRAY_COUNT(Rarities); ++Idx)
+		{
+			const EMordecaiItemRarity Rarity = Rarities[Idx];
+			Label->ApplyTheme(EMordecaiUITheme::Diorama, Diorama);
+			Label->ConfigureItem(FText::FromString(TEXT("Test Item")), Rarity, /*bInUnidentified=*/false);
+			Label->SetLabelState(EMordecaiPickupLabelState::Far);
+
+			// No stray white bracket slivers when unfocused: FocusOuterInk and FocusRing must be NoDrawType
+			TestEqual("Unfocused Far FocusOuterInk uses NoDrawType",
+				FocusOuterInk->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+			TestEqual("Unfocused Far FocusRing uses NoDrawType",
+				FocusRing->Background.DrawAs.GetValue(), ESlateBrushDrawType::NoDrawType);
+
+			// Far badge keeps cream Enamel frame with asymmetric radii (4,10,10,4)
+			TestTrue("Far badge TagBody keeps cream Enamel fill",
+				TagBody->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Enamel, 0.02f));
+			TestEqual("Far badge TagBody uses asymmetric left-4 / right-10 radii",
+				TagBody->Background.OutlineSettings.CornerRadii, FVector4(4.f, 10.f, 10.f, 4.f));
+
+			// Per-rarity band color and socket visibility
+			const FLinearColor ExpectedBand = UMordecaiPickupLabelWidget::GetRarityBandColor(Rarity, Diorama);
+			TestTrue("Far badge RarityBand matches rarity theme token",
+				RarityBand->Background.TintColor.GetSpecifiedColor().Equals(ExpectedBand, 0.02f));
+			TestEqual("Far badge RarityChipBorder remains visible",
+				RarityChipBorder->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 24. Mordecai.UI.PickupLabel.CompactRarityChipCenteredStrokesRingPinAndNoFocusBand (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_CompactRarityChipCenteredStrokesRingPinAndNoFocusBand,
+	"Mordecai.UI.PickupLabel.CompactRarityChipCenteredStrokesRingPinAndNoFocusBand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_CompactRarityChipCenteredStrokesRingPinAndNoFocusBand::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiPickupLabelWidget* Label = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+	Label->ApplyTheme(EMordecaiUITheme::Diorama, Diorama);
+	Label->ConfigureItem(FText::FromString(TEXT("Sun-Forged Halberd")), EMordecaiItemRarity::Green, false);
+	Label->SetLabelState(EMordecaiPickupLabelState::Near);
+
+	// 1. Compact rarity chip with tight cropped UV stroke region centered in socket
+	UBorder* RarityChipBorder = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("RarityChipBorder")) : nullptr;
+	UMordecaiTallyWidget* RaritySocket = Label->GetRaritySocket();
+	if (TestNotNull("RarityChipBorder", RarityChipBorder) && TestNotNull("RaritySocket", RaritySocket))
+	{
+		TestTrue("RarityChipBorder uses compact horizontal padding (<= 4px)", RarityChipBorder->GetPadding().Left <= 4.f);
+		TestTrue("RarityChipBorder uses compact vertical padding (<= 3px)", RarityChipBorder->GetPadding().Top <= 3.f);
+		const TArray<FSlateBrush>& Frames = RaritySocket->GetBundleFrames();
+		if (TestTrue("RaritySocket has 6 rarity tally frames", Frames.Num() >= 6))
+		{
+			const FBox2D UV = Frames[1].GetUVRegion();
+			// Single-stroke Green frame (cell 1 of 6) must crop tightly around stroke 1 (width < 0.09 of full atlas,
+			// not the full 1/6 = 0.1667 cell which pushes the stroke off-center to the left!).
+			TestTrue("Single-stroke Green tally uses tight cropped UV width (< 0.09) so stroke centers in socket",
+				UV.bIsValid && (UV.Max.X - UV.Min.X) < 0.09);
+			TestTrue("Rarity tally height is compact (<= 14px)", Frames[1].ImageSize.Y <= 14.f);
+		}
+	}
+
+	// 2. Pin head (grommet) is a 3-layer concentric ring (Ink -> EnamelShade -> Well), not a solid dot
+	UBorder* GrommetOuter = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("GrommetOuter")) : nullptr;
+	UBorder* GrommetRing = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("GrommetRing")) : nullptr;
+	UBorder* GrommetInner = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("GrommetInner")) : nullptr;
+	if (TestNotNull("GrommetOuter exists", GrommetOuter)
+		&& TestNotNull("GrommetRing exists (visible ring layer between outer ink and inner hole)", GrommetRing)
+		&& TestNotNull("GrommetInner exists", GrommetInner))
+	{
+		TestTrue("GrommetOuter uses Ink color",
+			GrommetOuter->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.02f));
+		TestTrue("GrommetRing uses EnamelShade ring color",
+			GrommetRing->Background.TintColor.GetSpecifiedColor().Equals(Diorama.EnamelShade, 0.02f));
+		TestTrue("GrommetInner uses Well hole color",
+			GrommetInner->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Well, 0.02f));
+	}
+
+	// 3. Focused card has NO heavy dark bottom band inside FocusRing
+	Label->ConfigureItem(FText::FromString(TEXT("Sun-Forged Halberd")), EMordecaiItemRarity::Gold, false);
+	Label->SetLabelState(EMordecaiPickupLabelState::Focused);
+	UBorder* ShadowBorder = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("TagShadow")) : nullptr;
+	if (TestNotNull("TagShadow exists", ShadowBorder))
+	{
+		const bool bNoDarkBottomBand = (ShadowBorder->GetPadding().Bottom <= 0.1f)
+			|| (ShadowBorder->Background.DrawAs == ESlateBrushDrawType::NoDrawType);
+		TestTrue("Focused card removes heavy dark bottom band from TagShadow", bNoDarkBottomBand);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 25. Mordecai.UI.DamageNumber.CritStarburstAndRoundedGalleryTiles (Round 4 #4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles,
+	"Mordecai.UI.DamageNumber.CritStarburstAndRoundedGalleryTiles",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_CritStarburstAndRoundedGalleryTiles::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiDamagePopWidget* Pop = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	FMordecaiDamagePopEntry CritEntry;
+	CritEntry.DamageAmount = 42;
+	CritEntry.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+	CritEntry.bIsCritical = true;
+	Pop->ApplyPopEntry(CritEntry, EMordecaiUITheme::Diorama, Diorama);
+
+	UOverlay* BurstContainer = Pop->WidgetTree ? Pop->WidgetTree->FindWidget<UOverlay>(TEXT("BurstContainer")) : nullptr;
+	UImage* BurstInkImage = Pop->WidgetTree ? Pop->WidgetTree->FindWidget<UImage>(TEXT("BurstInkImage")) : nullptr;
+	UImage* BurstFaceImage = Pop->WidgetTree ? Pop->WidgetTree->FindWidget<UImage>(TEXT("BurstFaceImage")) : nullptr;
+	if (TestNotNull("BurstContainer", BurstContainer)
+		&& TestNotNull("BurstInkImage", BurstInkImage)
+		&& TestNotNull("BurstFaceImage", BurstFaceImage))
+	{
+		TestEqual("BurstContainer visible for crit pop", BurstContainer->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestNotNull("BurstInkImage carries starburst texture", BurstInkImage->GetBrush().GetResourceObject());
+		TestNotNull("BurstFaceImage carries starburst texture", BurstFaceImage->GetBrush().GetResourceObject());
+		// Must set Brush.ImageSize directly (SetDesiredSizeOverride is a silent no-op before RebuildWidget!)
+		TestEqual("BurstInkImage Brush.ImageSize.X is 96 (not default 32)",
+			static_cast<float>(BurstInkImage->GetBrush().ImageSize.X), 96.f);
+		TestEqual("BurstInkImage Brush.ImageSize.Y is 96 (not default 32)",
+			static_cast<float>(BurstInkImage->GetBrush().ImageSize.Y), 96.f);
+		TestEqual("BurstFaceImage Brush.ImageSize.X is 84 (not default 32)",
+			static_cast<float>(BurstFaceImage->GetBrush().ImageSize.X), 84.f);
+		TestEqual("BurstFaceImage Brush.ImageSize.Y is 84 (not default 32)",
+			static_cast<float>(BurstFaceImage->GetBrush().ImageSize.Y), 84.f);
+		TestTrue("BurstFaceImage tint is gold Colors.Good",
+			BurstFaceImage->GetColorAndOpacity().Equals(Diorama.Good, 0.02f));
+	}
+
+	// Verify DamageNumber gallery tiles have rounded corners (no square Image pattern clobbering 12px radii)
+	UMordecaiTinTallyGalleryWidget* Sheet = CreateWidget<UMordecaiTinTallyGalleryWidget>(Env.PC);
+	if (TestNotNull("DamageNumber gallery sheet created", Sheet))
+	{
+		Sheet->SetFixtureSelectionForTest(TEXT("DamageNumber"), TEXT("diorama"));
+		Sheet->TakeWidget();
+	}
+	if (Sheet && Sheet->WidgetTree)
+	{
+		TArray<UWidget*> AllWidgets;
+		Sheet->WidgetTree->GetAllWidgets(AllWidgets);
+		int32 RoundedPatternBorders = 0;
+		int32 SquarePatternBorders = 0;
+		for (UWidget* W : AllWidgets)
+		{
+			if (UBorder* B = Cast<UBorder>(W))
+			{
+				if (Cast<UMaterialInstanceDynamic>(B->Background.GetResourceObject()))
+				{
+					if (B->Background.DrawAs == ESlateBrushDrawType::RoundedBox
+						&& (B->Background.OutlineSettings.CornerRadii.X >= 8.f
+							|| B->Background.OutlineSettings.CornerRadii.Z >= 8.f))
+					{
+						++RoundedPatternBorders;
+					}
+					else if (B->Background.DrawAs == ESlateBrushDrawType::Image)
+					{
+						++SquarePatternBorders;
+					}
+				}
+			}
+		}
+		TestTrue("DamageNumber gallery pattern tiles use RoundedBox with >= 8px corners", RoundedPatternBorders >= 10);
+		TestEqual("DamageNumber gallery has zero square Image pattern borders covering rounded tiles", SquarePatternBorders, 0);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 26. Mordecai.UI.DamageNumber.FadeScalesShadowAlphaSmoothly (Round 4 SHOULD-FIX)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamageNumber_FadeScalesShadowAlphaSmoothly,
+	"Mordecai.UI.DamageNumber.FadeScalesShadowAlphaSmoothly",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_DamageNumber_FadeScalesShadowAlphaSmoothly::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiDamagePopWidget* Pop = Env.MakeWidget<UMordecaiDamagePopWidget>();
+	FMordecaiDamagePopEntry Entry;
+	Entry.DamageAmount = 24;
+	Entry.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+	Pop->ApplyPopEntry(Entry, EMordecaiUITheme::Diorama, Diorama);
+
+	Pop->SetFadeAlpha(0.5f);
+	const float MidShadowA = Pop->GetDigitsText()->GetShadowColorAndOpacity().A;
+	TestTrue("SetFadeAlpha(0.5) scales shadow alpha smoothly (~0.5, not switched off to 0)",
+		FMath::IsNearlyEqual(MidShadowA, 0.5f * Diorama.Ink.A, 0.05f));
+
+	Pop->SetFadeAlpha(0.0f);
+	TestEqual("SetFadeAlpha(0.0) reaches 0 shadow alpha",
+		Pop->GetDigitsText()->GetShadowColorAndOpacity().A, 0.f);
 
 	Env.TeardownWithController();
 	return true;

@@ -48,7 +48,9 @@
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
 #include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
@@ -1518,6 +1520,58 @@ bool FMordecai_Playtest_AgentBridge_State_EnemyIndicatorReportsBoundActor::RunTe
 		{
 			TestEqualSensitive("EnemyIndicator actor field matches bound enemy GetName()",
 				ReportedActor, Enemy->GetName());
+		}
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_DamagePopWidgetReportsSequenceId,
+	"Mordecai.Playtest.AgentBridge.State.DamagePopWidgetReportsSequenceId",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_DamagePopWidgetReportsSequenceId::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with local player", Env.Setup(/*bWithGameState*/ false)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	UMordecaiDamagePopWidget* Pop = Env.MakeUserWidget<UMordecaiDamagePopWidget>();
+	if (TestNotNull("damage pop widget created", Pop))
+	{
+		const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+		FMordecaiDamagePopEntry First;
+		First.DamageAmount = 20;
+		First.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+		First.SequenceId = 42;
+		Pop->ApplyPopEntry(First, EMordecaiUITheme::Diorama, Diorama);
+
+		const FMordecaiAgentBridgeViewportTransform EmptyTransform;
+		const TSharedRef<FJsonObject> FirstEntry = MordecaiAgentBridge::State::MakeWidgetEntry(Pop, EmptyTransform);
+		TestTrue("DamagePop widget entry carries additive sequence_id",
+			FirstEntry->HasTypedField<EJson::Number>(TEXT("sequence_id")));
+		int32 ReportedSeq = 0;
+		if (FirstEntry->TryGetNumberField(TEXT("sequence_id"), ReportedSeq))
+		{
+			TestEqual("sequence_id matches first entry SequenceId", ReportedSeq, 42);
+		}
+
+		// Reusing the same pooled slot for a newer pop updates sequence_id
+		FMordecaiDamagePopEntry Second = First;
+		Second.SequenceId = 99;
+		Pop->ApplyPopEntry(Second, EMordecaiUITheme::Diorama, Diorama);
+		const TSharedRef<FJsonObject> SecondEntry = MordecaiAgentBridge::State::MakeWidgetEntry(Pop, EmptyTransform);
+		int32 SecondSeq = 0;
+		if (TestTrue("reused DamagePop entry still carries sequence_id",
+			SecondEntry->TryGetNumberField(TEXT("sequence_id"), SecondSeq)))
+		{
+			TestEqual("sequence_id updates on slot reuse", SecondSeq, 99);
 		}
 	}
 
