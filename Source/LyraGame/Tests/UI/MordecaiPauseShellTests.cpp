@@ -1430,12 +1430,33 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 	TestEqual("S4: Focus ring restored on reopen ActivateWidget() after mouse click",
 		TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
 
-	// 4c) Must-Fix #9: Stale hover highlight on Settings clears when keyboard navigation moves focus.
-	const FPointerEvent HoverEvent;
-	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), HoverEvent);
+	// 4c-pre) Round 3 Should-Fix: Slate's synthesized zero-delta OnMouseEnter under a parked cursor
+	// on open/reopen must NOT light up or lift Settings until real pointer movement occurs.
+	const FPointerEvent ZeroDeltaHoverEvent;
+	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), ZeroDeltaHoverEvent);
+	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	const FSlateRect SynthesizedHoverSettingsRect = CachedRect(SettingsBtn);
+	TestTrue(FString::Printf(TEXT("Synthesized zero-delta hover on reopen must keep Settings at 50 px idle (got %.1f)"),
+		SynthesizedHoverSettingsRect.Bottom - SynthesizedHoverSettingsRect.Top),
+		FMath::IsNearlyEqual(SynthesizedHoverSettingsRect.Bottom - SynthesizedHoverSettingsRect.Top, 50.f, 1.5f));
+	TestTrue("Synthesized zero-delta hover on reopen keeps Settings fill at PlateRaised",
+		SettingsBtn->GetBackgroundColor().Equals(ThemeSub->GetActiveColors().PlateRaised, 0.01f));
+	SettingsBtn->GetCachedWidget()->OnMouseLeave(ZeroDeltaHoverEvent);
+
+	// 4c) Must-Fix item 9: Real pointer movement enables hover lift on Settings, and keyboard navigation clears stale hover.
+	const FPointerEvent RealMouseMoveEvent(
+		0,
+		FVector2D(1300.f, 250.f),
+		FVector2D(1280.f, 250.f),
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.f,
+		FModifierKeysState());
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), RealMouseMoveEvent);
+	SettingsBtn->GetCachedWidget()->OnMouseEnter(SettingsBtn->GetCachedGeometry(), RealMouseMoveEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	const FSlateRect HoveredSettingsRect = CachedRect(SettingsBtn);
-	TestTrue(FString::Printf(TEXT("Settings lifts to 53 px while hovered (got %.1f)"),
+	TestTrue(FString::Printf(TEXT("Settings lifts to 53 px after real pointer movement + hover (got %.1f)"),
 		HoveredSettingsRect.Bottom - HoveredSettingsRect.Top),
 		FMath::IsNearlyEqual(HoveredSettingsRect.Bottom - HoveredSettingsRect.Top, 53.f, 1.5f));
 	Slate.SetUserFocus(0, InventoryBtn->GetCachedWidget(), EFocusCause::Navigation);
@@ -1446,7 +1467,7 @@ bool FMordecai_UI_PauseShell_FocusVisibleBehavior::RunTest(const FString& Parame
 		FMath::IsNearlyEqual(NavSettingsRect.Bottom - NavSettingsRect.Top, 50.f, 1.5f));
 	TestTrue("Stale hover on Settings returns fill to PlateRaised",
 		SettingsBtn->GetBackgroundColor().Equals(ThemeSub->GetActiveColors().PlateRaised, 0.01f));
-	SettingsBtn->GetCachedWidget()->OnMouseLeave(HoverEvent);
+	SettingsBtn->GetCachedWidget()->OnMouseLeave(RealMouseMoveEvent);
 
 	// 5) Must-Fix #5: Gamepad RB after mouse-clicking Feats moves focus ring to active Inventory
 	// even when CommonUI's HandleInputMethodChanged queued a deferred SetUserFocus(Feats) on LocalPlayer.
@@ -1647,7 +1668,15 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 
 	// Hover inactive Skills tab + give it keyboard focus so we can verify both 53 px height AND ring top = 223 - 5 = 218.
 	Slate.SetUserFocus(0, SkillsBtn->GetCachedWidget(), EFocusCause::Navigation);
-	const FPointerEvent HoverEvent;
+	const FPointerEvent HoverEvent(
+		0,
+		FVector2D(790.f, 250.f),
+		FVector2D(770.f, 250.f),
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.f,
+		FModifierKeysState());
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), HoverEvent);
 	SkillsBtn->GetCachedWidget()->OnMouseEnter(SkillsBtn->GetCachedGeometry(), HoverEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 
@@ -1691,6 +1720,7 @@ bool FMordecai_UI_PauseShell_TabGlyphsAndHoverPressGeometry::RunTest(const FStri
 	// on MouseButtonDown and MUST select the tab on MouseButtonUp.
 	PauseMenu->SetActiveTab(FName(TEXT("character")));
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
+	PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), HoverEvent);
 	SkillsBtn->GetCachedWidget()->OnMouseEnter(SkillsBtn->GetCachedGeometry(), HoverEvent);
 	PaintWindow(PauseMenu, PauseSlate, Window, Viewport1080);
 	auto MakeWidgetPathFromBubble = [&Window](const TArray<FWidgetAndPointer>& Bubble) -> FWidgetPath
