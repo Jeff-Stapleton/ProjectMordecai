@@ -170,29 +170,54 @@ def _measure_focus_ring_on_rgb(rgb, tab_box_px, theme):
     }
 
 
-def _measure_tab_ink_outline_on_rgb(rgb, tab_box_px):
-    """Positive evidence that the Tin Tally tab ink outline and interior are actually drawn."""
+def _pixel_luma(rgb_tuple):
+    return 0.299 * rgb_tuple[0] + 0.587 * rgb_tuple[1] + 0.114 * rgb_tuple[2]
+
+
+def _measure_tab_ink_outline_on_rgb(rgb, tab_box_px, theme="Diorama"):
+    """Positive evidence that the Tin Tally tab ink outline and interior are actually drawn.
+
+    Requires each counted column to match the theme's Ink color within tolerance AND show
+    positive luminance contrast into the tab fill directly below the top ink stroke so
+    veil-darkened scene noise cannot satisfy tab_bar_present.
+    """
     w, h = rgb.size
     sx, sy = w / 1920.0, h / 1080.0
     left, top, bw, bh = [float(v) for v in tab_box_px[:4]]
     right = left + bw
     bottom = top + bh
 
+    if theme == "HighContrast":
+        ink_rgb = (0, 0, 0)
+        ink_tol = 12
+    else:
+        ink_rgb = (15, 20, 24)
+        ink_tol = 18
+
     margin_x = max(2, int(round(3.0 * sx)))
     x_start = max(0, int(math.floor(left)) + margin_x)
     x_end = min(w - 1, int(math.ceil(right)) - margin_x)
     y_top_lo = max(0, int(math.floor(top)) - max(1, int(math.ceil(1.0 * sy))))
     y_top_hi = min(h - 1, int(math.ceil(top)) + max(4, int(math.ceil(5.0 * sy))))
+    below_offset = max(2, int(round(4.0 * sy)))
+    min_edge_contrast = 16.0
 
     total_cols = max(0, x_end - x_start + 1)
     covered_cols = 0
     for x in range(x_start, x_end + 1):
         col_hit = False
         for y in range(y_top_lo, y_top_hi + 1):
-            r, g, b = rgb.getpixel((x, y))
-            if r <= 45 and g <= 45 and b <= 50:
-                col_hit = True
-                break
+            px = rgb.getpixel((x, y))
+            if (
+                abs(px[0] - ink_rgb[0]) <= ink_tol
+                and abs(px[1] - ink_rgb[1]) <= ink_tol
+                and abs(px[2] - ink_rgb[2]) <= ink_tol
+            ):
+                y_in = min(h - 1, y + below_offset)
+                in_px = rgb.getpixel((x, y_in))
+                if (_pixel_luma(in_px) - _pixel_luma(px)) >= min_edge_contrast:
+                    col_hit = True
+                    break
         if col_hit:
             covered_cols += 1
 
@@ -208,11 +233,12 @@ def _measure_tab_ink_outline_on_rgb(rgb, tab_box_px):
 
     min_cols = 14 if h < 1000 else 20
     return {
+        "ink_outline_target_rgb": list(ink_rgb),
         "ink_outline_coverage_pct": round(ink_cov_pct, 2),
         "interior_mean_luma": interior_mean_luma,
         "tab_outline_present": (
             total_cols >= min_cols
-            and ink_cov_pct >= 50.0
+            and ink_cov_pct >= 75.0
             and interior_mean_luma >= 40.0
         ),
     }
@@ -227,7 +253,7 @@ def measure_tab_bar_focus_rings(src_path, tab_boxes_px, theme="Diorama"):
         per_tab = {}
         for tid, box in tab_boxes_px.items():
             entry = _measure_focus_ring_on_rgb(rgb, box, theme)
-            entry.update(_measure_tab_ink_outline_on_rgb(rgb, box))
+            entry.update(_measure_tab_ink_outline_on_rgb(rgb, box, theme=theme))
             per_tab[tid] = entry
         detected_tabs = [tid for tid, m in per_tab.items() if m["focus_ring_detected"]]
         max_cov = max((m["focus_ring_coverage_pct"] for m in per_tab.values()), default=0.0)

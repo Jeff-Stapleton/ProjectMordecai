@@ -506,7 +506,7 @@ def main():
     prebuild_cmds = []
     if args.no_engine_changes:
         prebuild_cmds = [
-            build_target_command("LyraEditor", "Development", no_engine_changes=True, module="LyraGame"),
+            build_target_command("LyraEditor", "Development", no_engine_changes=True),
             build_target_command("LyraGame", args.config, no_engine_changes=True),
         ]
     cmd = build_uat_command(args.config, maps, args.clean, no_build=args.no_engine_changes)
