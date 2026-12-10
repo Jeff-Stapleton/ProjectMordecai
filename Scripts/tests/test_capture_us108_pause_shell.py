@@ -454,6 +454,68 @@ class TestCaptureUs108PauseShell(unittest.TestCase):
             self.assertFalse(part_res["tab_bar_present"], part_res)
             self.assertFalse(part_res["all_hidden"], part_res)
 
+    def test_s5_tab_bar_present_high_contrast_positive_negative_and_unknown_theme(self):
+        import random
+
+        tab_boxes = {
+            "character": [529.0, 226.0, 171.0, 50.0],
+            "skills": [718.0, 226.0, 148.0, 50.0],
+            "feats": [872.0, 220.0, 148.0, 56.0],
+            "inventory": [1037.0, 226.0, 170.0, 50.0],
+            "settings": [1221.0, 226.0, 185.0, 50.0],
+        }
+        # Ink lookup table must cover every theme declared in THEMES.
+        self.assertEqual(set(cap.THEME_INK_SPEC.keys()), set(cap.THEMES))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1) HighContrast positive: 5 tabs outlined in (0, 0, 0) with high-contrast fill -> PASS.
+            hc_good_path = os.path.join(tmp, "hc_good.png")
+            img_hc_good = Image.new("RGB", (1920, 1080), (20, 20, 20))
+            dh = ImageDraw.Draw(img_hc_good)
+            for tid, (bx, by, bw, bh) in tab_boxes.items():
+                fill = (255, 255, 255) if tid == "feats" else (180, 180, 180)
+                dh.rectangle([bx, by, bx + bw, by + bh], fill=fill, outline=(0, 0, 0), width=3)
+            img_hc_good.save(hc_good_path)
+            hc_res = cap.measure_tab_bar_focus_rings(hc_good_path, tab_boxes, "HighContrast")
+            self.assertTrue(hc_res["tab_bar_present"], hc_res)
+            self.assertTrue(hc_res["all_hidden"], hc_res)
+
+            # 2) HighContrast negative: veil-tinted noise without tab bar -> FAIL.
+            rng = random.Random(24205)
+            hc_noise_path = os.path.join(tmp, "hc_noise.png")
+            img_hc_noise = Image.new("RGB", (1920, 1080), (14, 14, 14))
+            dn = ImageDraw.Draw(img_hc_noise)
+            dn.rectangle([32, 32, 488, 184], fill=(220, 220, 220), outline=(0, 0, 0), width=3)
+            px = img_hc_noise.load()
+            for y in range(200, 300):
+                for x in range(500, 1450):
+                    v = max(0, min(255, 20 + rng.randint(-18, 22)))
+                    px[x, y] = (v, v, v)
+            img_hc_noise.save(hc_noise_path)
+            hc_noise_res = cap.measure_tab_bar_focus_rings(hc_noise_path, tab_boxes, "HighContrast")
+            self.assertTrue(hc_noise_res["frame_non_blank"], hc_noise_res)
+            self.assertFalse(hc_noise_res["tab_bar_present"], hc_noise_res)
+            self.assertFalse(hc_noise_res["all_hidden"], hc_noise_res)
+
+            # 3) HighContrast negative: Diorama ink (15, 20, 24) falls outside HC (0, 0, 0)+-12 -> FAIL.
+            hc_wrong_ink_path = os.path.join(tmp, "hc_diorama_ink.png")
+            img_wrong = Image.new("RGB", (1920, 1080), (20, 20, 20))
+            dw = ImageDraw.Draw(img_wrong)
+            for tid, (bx, by, bw, bh) in tab_boxes.items():
+                fill = (255, 255, 255) if tid == "feats" else (180, 180, 180)
+                dw.rectangle([bx, by, bx + bw, by + bh], fill=fill, outline=(15, 20, 24), width=3)
+            img_wrong.save(hc_wrong_ink_path)
+            wrong_res = cap.measure_tab_bar_focus_rings(hc_wrong_ink_path, tab_boxes, "HighContrast")
+            self.assertFalse(wrong_res["tab_bar_present"], wrong_res)
+            self.assertFalse(wrong_res["all_hidden"], wrong_res)
+
+            # 4) Unknown theme must raise ValueError instead of silently falling back to Diorama.
+            with self.assertRaises(ValueError):
+                cap.measure_tab_bar_focus_rings(hc_good_path, tab_boxes, "UnknownTheme")
+            with Image.open(hc_good_path) as im:
+                with self.assertRaises(ValueError):
+                    cap._measure_tab_ink_outline_on_rgb(im.convert("RGB"), tab_boxes["feats"], theme="UnknownTheme")
+
 
 if __name__ == "__main__":
     unittest.main()

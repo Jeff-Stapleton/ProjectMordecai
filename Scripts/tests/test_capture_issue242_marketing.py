@@ -81,8 +81,72 @@ class TestCaptureIssue242Marketing(unittest.TestCase):
         md = mkt._build_manifest_md(summary)
         self.assertNotIn("midfight", md.lower(), "Manifest must not call still 1 'midfight' without a fight")
         self.assertIn("Hit 1", md, "Manifest must mention the 'Hit 1' combo label")
-        self.assertIn("damage numbers stay visible", md.lower(), "Manifest must state #219 keeps damage numbers visible")
+        self.assertIn(
+            "No damage is dealt in this clip, so no damage pops appear; pop visibility in marketing captures is tracked in #219 / US-110.",
+            md,
+            "Manifest must accurately state no damage is dealt and track pop visibility in #219 / US-110",
+        )
+        self.assertNotIn("damage numbers stay visible", md.lower())
         self.assertNotIn("damage and heal popups are hidden", md.lower())
+        self.assertNotIn("fixes #219", md.lower())
+        self.assertNotIn("closes #219", md.lower())
+        self.assertNotIn("pickup-free", md.lower(), "Southern lane has visible pickup props; only labels/prompts are hidden")
+        self.assertIn("pickup props", md.lower())
+
+    def test_hit1_label_requires_exact_match_and_fallback_caption_says_not_found(self):
+        self.assertTrue(mkt._has_hit1_label({"widgets": [{"visible": True, "texts": ["Hit 1"]}]}))
+        self.assertTrue(mkt._has_hit1_label({"widgets": [{"visible": True, "texts": ["  HIT 1  "]}]}))
+        self.assertFalse(mkt._has_hit1_label({"widgets": [{"visible": True, "texts": ["Hit 10"]}]}))
+        self.assertFalse(mkt._has_hit1_label({"widgets": [{"visible": True, "texts": ["Hit 11"]}]}))
+        self.assertFalse(mkt._has_hit1_label({"widgets": [{"visible": True, "texts": ["Hit 2"]}]}))
+        self.assertFalse(mkt._has_hit1_label({"widgets": [{"visible": False, "texts": ["Hit 1"]}]}))
+
+        summary = _make_passing_summary()
+        summary["still_01_has_hit1_label"] = False
+        md = mkt._build_manifest_md(summary)
+        self.assertIn("not found", md.lower(), "Fallback caption must explicitly say Hit 1 pill was not found")
+
+    def test_stage_axis_leg_raises_loudly_when_target_not_reached(self):
+        class _FakeBridge:
+            def __init__(self, locations):
+                self._locations = list(locations)
+                self._idx = 0
+                self.waits = 0
+
+            def state(self, sections):
+                loc = self._locations[min(self._idx, len(self._locations) - 1)]
+                self._idx += 1
+                return {"player": {"location": loc}}
+
+            def wait(self, _s):
+                self.waits += 1
+
+        held = []
+        # Never reaches X <= -600.0 -> must raise RuntimeError loudly.
+        stuck_bridge = _FakeBridge([[-100.0, 0.0, 92.0]] * 5)
+        with self.assertRaises(RuntimeError):
+            mkt._stage_axis_leg(
+                stuck_bridge,
+                held.append,
+                "S",
+                axis_idx=0,
+                target_max=-600.0,
+                max_polls=5,
+                poll_s=0.0,
+            )
+
+        # Reaches Y <= -380.0 on poll 3 -> returns location cleanly.
+        moving_bridge = _FakeBridge([[-620.0, -100.0, 92.0], [-620.0, -250.0, 92.0], [-620.0, -410.0, 92.0]])
+        loc = mkt._stage_axis_leg(
+            moving_bridge,
+            held.append,
+            "A",
+            axis_idx=1,
+            target_max=-380.0,
+            max_polls=5,
+            poll_s=0.0,
+        )
+        self.assertEqual(loc, [-620.0, -410.0, 92.0])
 
     def test_compute_overall_passed_requires_all_gates_honestly(self):
         base = _make_passing_summary()
@@ -97,6 +161,15 @@ class TestCaptureIssue242Marketing(unittest.TestCase):
             ("empty_label_proofs", lambda s: s.__setitem__("label_proofs", [])),
             ("pickup_prompt_visible", lambda s: s["pickup_prompt_checks"][0].__setitem__("prompts", ["Pick up Sword"])),
             ("missing_still", lambda s: s["stills"].pop("still_03_resumed_gameplay.png")),
+            ("metadata_passed_false", lambda s: s["video"].__setitem__("metadata_passed", False)),
+            ("empty_samples", lambda s: s["video"].__setitem__("samples", [])),
+            (
+                "sample_failed",
+                lambda s: s["video"].__setitem__(
+                    "samples",
+                    [{"passed": True, "best_source_psnr_db": 45.0}, {"passed": False, "best_source_psnr_db": 10.0}],
+                ),
+            ),
             ("mpdecimate_non_hold_failed", lambda s: s["mpdecimate_non_hold"].__setitem__("passed", False)),
             ("mpdecimate_non_hold_below_090", lambda s: s["mpdecimate_non_hold"].__setitem__("minimum_unique_frame_ratio", 0.7)),
             ("blackdetect_failed", lambda s: s["blackdetect"].__setitem__("passed", False)),

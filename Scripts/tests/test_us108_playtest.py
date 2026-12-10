@@ -378,14 +378,12 @@ class TestUs108Playtest(unittest.TestCase):
         self.assertEqual(statuses.get("gp_rb_inventory"), "SKIP", statuses)
         self.assertEqual(statuses.get("ring_after_gp_rb"), "SKIP", statuses)
 
-    def test_source_all_step_helper_calls_unpack_tuple(self):
-        """Parse us108_pause_shell.py and fail if any step-helper result is assigned to a single name."""
+    @staticmethod
+    def _find_step_helper_unpack_violations(source, filename="<test>"):
         import ast
 
         helpers = {"expect", "attempt", "shot", "_kb_step", "click_button", "press"}
-        src_path = os.path.abspath(us108.__file__)
-        with open(src_path, encoding="utf-8") as f:
-            tree = ast.parse(f.read(), filename=src_path)
+        tree = ast.parse(source, filename=filename)
 
         def helper_name(node):
             if (
@@ -423,13 +421,33 @@ class TestUs108Playtest(unittest.TestCase):
                     violations.append(
                         f"line {node.lineno}: self.{h}(...) used directly as boolean condition (always truthy tuple)"
                     )
+        return unpacked_count, violations
 
+    def test_source_all_step_helper_calls_unpack_tuple(self):
+        """Parse us108_pause_shell.py and fail if any step-helper result is assigned to a single name."""
+        src_path = os.path.abspath(us108.__file__)
+        with open(src_path, encoding="utf-8") as f:
+            source = f.read()
+
+        unpacked_count, violations = self._find_step_helper_unpack_violations(source, filename=src_path)
         self.assertEqual(violations, [], "Step-helper tuple unpacking violations:\n" + "\n".join(violations))
         self.assertGreaterEqual(
             unpacked_count,
             19,
             f"Expected at least 19 unpacked step-helper calls in us108_pause_shell.py, found {unpacked_count}",
         )
+
+    def test_ast_guard_catches_unary_not_and_boolop_wrapping_helper_calls(self):
+        bad_snippets = [
+            ("if_not", "def f(self):\n    if not self.expect('a'):\n        pass\n"),
+            ("if_boolop_and", "def f(self):\n    if ok and self.shot('a'):\n        pass\n"),
+            ("assign_not", "def f(self):\n    x = not self.attempt('a', fn)\n"),
+            ("assign_boolop_or", "def f(self):\n    x = flag or self.press('Escape')\n"),
+        ]
+        for label, code in bad_snippets:
+            with self.subTest(case=label):
+                _, violations = self._find_step_helper_unpack_violations(code)
+                self.assertTrue(violations, f"AST guard must catch {label!r} wrapping a step-helper tuple")
 
 
 if __name__ == "__main__":
