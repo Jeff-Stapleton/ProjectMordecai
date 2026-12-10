@@ -2434,6 +2434,7 @@ bool FMordecai_UI_EnemyTag_GalleryCritColumnRealWidgetAndCaption::RunTest(const 
 	UMordecaiTinTallyGalleryWidget* Sheet = NewObject<UMordecaiTinTallyGalleryWidget>(Env.PC);
 	if (TestNotNull("EnemyTag gallery sheet created", Sheet))
 	{
+		Sheet->SetPlayerContext(FLocalPlayerContext(Env.PC));
 		Sheet->SetFixtureSelectionForTest(TEXT("EnemyTag"), TEXT("diorama"));
 		Sheet->Initialize();
 	}
