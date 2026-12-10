@@ -21,6 +21,9 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/GameInstance.h"
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Tests/AutomationCommon.h"
 
 namespace MordecaiLoadingScreenTest
@@ -247,6 +250,160 @@ bool FMordecai_UI_LoadingScreen_NoLyraBranding::RunTest(const FString& Parameter
 				Text->GetText().ToString().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
 		}
 	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Mordecai.UI.LoadingScreen.TinTallyBindingsAndCopy (US-112, AC-112.4, AC-112.6)
+// Verifies Background, TitleText, StatusText, TallyThrobber, TipBorder, TipKey,
+// TipText, exact "Tip" label, and ClearTip/SetTip behavior without a local player.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_LoadingScreen_TinTallyBindingsAndCopy,
+	"Mordecai.UI.LoadingScreen.TinTallyBindingsAndCopy",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_LoadingScreen_TinTallyBindingsAndCopy::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiLoadingScreenTest;
+
+	FLoadingScreenTestEnv Env;
+	if (!TestTrue("test world with a game instance", Env.Setup(*this)))
+	{
+		return true;
+	}
+
+	UMordecaiLoadingScreenWidget* Screen = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+	if (!TestNotNull("created UMordecaiLoadingScreenWidget", Screen))
+	{
+		return true;
+	}
+
+	TestEqualSensitive("Tip label copy is Tip", UMordecaiLoadingScreenWidget::GetTipLabelCopy().ToString(), FString(TEXT("Tip")));
+	TestTrue("Default loading tips are non-empty", UMordecaiLoadingScreenWidget::GetDefaultLoadingTips().Num() >= 2);
+
+	TestNotNull("Background binding present", Screen->GetBackgroundWidget());
+	TestNotNull("TitleText binding present", Screen->GetTitleTextWidget());
+	TestNotNull("StatusText binding present", Screen->GetStatusTextWidget());
+	TestNotNull("TallyThrobber binding present", Screen->GetTallyThrobberWidget());
+	TestNotNull("TipBorder binding present", Screen->GetTipBorderWidget());
+	TestNotNull("TipLabel binding present", Screen->GetTipLabelWidget());
+	TestNotNull("TipKey binding present", Screen->GetTipKeyWidget());
+	TestNotNull("TipText binding present", Screen->GetTipTextWidget());
+
+	if (UTextBlock* TitleWidget = Screen->GetTitleTextWidget())
+	{
+		TestEqualSensitive("TitleText holds Project Mordecai", TitleWidget->GetText().ToString(), FString(TEXT("Project Mordecai")));
+		TestEqual("TitleText transforms to uppercase (PROJECT MORDECAI)", TitleWidget->GetTextTransformPolicy(), ETextTransformPolicy::ToUpper);
+	}
+	if (UTextBlock* StatusWidget = Screen->GetStatusTextWidget())
+	{
+		TestEqualSensitive("StatusText holds Loading...", StatusWidget->GetText().ToString(), FString(TEXT("Loading...")));
+	}
+	if (UTextBlock* TipLabel = Screen->GetTipLabelWidget())
+	{
+		TestEqualSensitive("TipLabel holds Tip", TipLabel->GetText().ToString(), FString(TEXT("Tip")));
+	}
+
+	// Default screen starts with a visible tip strip
+	TestTrue("Tip strip visible with default tip", Screen->IsTipStripVisible());
+
+	// ClearTip collapses TipBorder (LoadingScreen/README.md No tip state)
+	Screen->ClearTip();
+	TestFalse("ClearTip collapses TipBorder", Screen->IsTipStripVisible());
+
+	// SetTip shows TipBorder and configures TipText + TipKey
+	Screen->SetTip(FText::FromString(TEXT("Pick up items. You can carry everything you find.")), EKeys::F, EKeys::Gamepad_FaceButton_Left);
+	TestTrue("SetTip restores TipBorder visibility", Screen->IsTipStripVisible());
+	if (UTextBlock* TipTextWidget = Screen->GetTipTextWidget())
+	{
+		TestEqualSensitive("TipText updated", TipTextWidget->GetText().ToString(),
+			FString(TEXT("Pick up items. You can carry everything you find.")));
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Mordecai.UI.LoadingScreen.CookedFoundationAssetsAndTheme (US-112, AC-112.4)
+// Verifies Tin Tally theme tokens (not legacy linear literals), cooked typography,
+// cooked T_UI_TallyAtlas on TallyThrobber, throbber loop progression, and theme switch.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_LoadingScreen_CookedFoundationAssetsAndTheme,
+	"Mordecai.UI.LoadingScreen.CookedFoundationAssetsAndTheme",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_LoadingScreen_CookedFoundationAssetsAndTheme::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiLoadingScreenTest;
+
+	FLoadingScreenTestEnv Env;
+	if (!TestTrue("test world with a game instance", Env.Setup(*this)))
+	{
+		return true;
+	}
+
+	UMordecaiLoadingScreenWidget* Screen = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+	if (!TestNotNull("created UMordecaiLoadingScreenWidget", Screen))
+	{
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	const FMordecaiUIThemeColors HighContrast = FMordecaiUIThemeColors::MakeHighContrast();
+
+	if (UBorder* Bg = Screen->GetBackgroundWidget())
+	{
+		TestTrue("Diorama background uses theme Plate token (not legacy 0.010 linear)",
+			Bg->GetBrushColor().Equals(Diorama.Plate, 0.005f));
+		TestEqual("Background remains 100% opaque", Bg->GetBrushColor().A, 1.f);
+	}
+	else
+	{
+		AddError(TEXT("Background binding is null"));
+	}
+
+	// TitleText uses cooked Tin Tally typography font (not Roboto)
+	if (UTextBlock* TitleWidget = Screen->GetTitleTextWidget())
+	{
+		const UObject* FontObj = TitleWidget->GetFont().FontObject;
+		const FString FontPath = FontObj ? FontObj->GetPathName() : FString();
+		TestTrue("TitleText font comes from /MordecaiCore/UI/TinTally/",
+			FontPath.Contains(TEXT("/MordecaiCore/UI/TinTally/")));
+	}
+
+	// TallyThrobber uses LoadingThrobber usage + cooked T_UI_TallyAtlas + advances through frames 1..5..0
+	if (UMordecaiTallyWidget* Throbber = Screen->GetTallyThrobberWidget())
+	{
+		TestEqual("Throbber usage is LoadingThrobber", Throbber->GetUsage(), EMordecaiTallyUsage::LoadingThrobber);
+		TestEqual("Throbber max is 5 (single bundle)", Throbber->GetMax(), 5);
+		const TArray<FSlateBrush>& Frames = Throbber->GetBundleFrames();
+		const UObject* AtlasObj = Frames.Num() > 1 ? Frames[1].GetResourceObject() : nullptr;
+		const FString AtlasPath = AtlasObj ? AtlasObj->GetPathName() : FString();
+		TestTrue("TallyThrobber uses cooked T_UI_TallyAtlas",
+			AtlasPath.Contains(TEXT("/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas")));
+
+		const int32 Frame0 = Screen->GetThrobberFrameIndex();
+		Screen->AdvanceThrobber(0.165f);
+		const int32 Frame1 = Screen->GetThrobberFrameIndex();
+		TestNotEqual("Throbber advances after 165 ms", Frame1, Frame0);
+		Screen->AdvanceThrobber(0.65f);
+		TestEqual("Throbber reaches slash frame 5", Screen->GetThrobberFrameIndex(), 5);
+		Screen->AdvanceThrobber(0.45f);
+		TestEqual("Throbber wraps cleanly after slash hold", Screen->GetThrobberFrameIndex(), 0);
+	}
+	else
+	{
+		AddError(TEXT("TallyThrobber binding is null"));
+	}
+
+	// High Contrast theme updates Background to black (#000000) and TitleText to white (#FFFFFF)
+	Screen->ApplyExplicitTheme(EMordecaiUITheme::HighContrast, HighContrast);
+	if (UBorder* Bg = Screen->GetBackgroundWidget())
+	{
+		TestTrue("HighContrast background uses HC Plate", Bg->GetBrushColor().Equals(HighContrast.Plate, 0.005f));
+		TestEqual("HighContrast background remains 100% opaque", Bg->GetBrushColor().A, 1.f);
+	}
+
 	return true;
 }
 

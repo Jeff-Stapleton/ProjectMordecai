@@ -1,50 +1,107 @@
-// Project Mordecai — Loading Screen Widget (issue #39)
+// Project Mordecai — Loading Screen Widget (issue #39 / US-112 Tin Tally restyle)
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/DataTable.h"
+#include "InputCoreTypes.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 
 #include "MordecaiLoadingScreenWidget.generated.h"
 
+class UBorder;
+class UMordecaiKeycapWidget;
+class UMordecaiTallyWidget;
+class UMordecaiUIThemeSubsystem;
 class UTextBlock;
+
+/** Row type for optional DT_LoadingTips DataTable (LoadingScreen/README.md). */
+USTRUCT(BlueprintType)
+struct LYRAGAME_API FMordecaiLoadingTipRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|Loading")
+	FKey KBMKey;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|Loading")
+	FKey GamepadKey;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|Loading")
+	FText TipText;
+};
 
 /**
  * UMordecaiLoadingScreenWidget
  *
- * The game's loading screen. Config/DefaultGame.ini sets CommonLoadingScreenSettings.LoadingScreenWidget to this
- * class; it was Lyra's W_LoadingScreen_Host, which showed the LYRA logo on every load (issue #39).
- * ULoadingScreenManager creates it with UUserWidget::CreateWidgetInstance(GameInstance), puts its Slate widget on top
- * of the viewport while a map or experience loads, and drops it afterwards (2 s later outside the editor).
- *
- * - Builds its own tree in Initialize(), not NativeOnInitialized(): the manager gives it a player context only when the
- *   first local player has a player controller, and without one NativeOnInitialized never runs (a blank screen).
- * - Opaque: the manager renders the world again while it holds the screen up for texture streaming.
- * - No content assets (the engine's default font), so there is nothing to cook and no path-string load.
- * - Ignores ULyraLoadingScreenSubsystem's content widget: Lyra's front-end playlists set it to Lyra's logo.
- * - Logs "MordecaiLoadingScreen: shown" each time it goes on screen: playtest_boot.py's loading_screen check reads it.
+ * The game's Tin Tally loading screen. Config/DefaultGame.ini sets CommonLoadingScreenSettings.LoadingScreenWidget
+ * to this class. Builds its own tree in Initialize() so no-local-player boot never renders a blank screen.
+ * Preserves Background, TitleText, StatusText, and adds BindWidgetOptional TallyThrobber, TipBorder, TipKey, TipText.
+ * Logs "MordecaiLoadingScreen: shown" each time it goes on screen (playtest_boot.py checks for it).
  */
-UCLASS()
+UCLASS(BlueprintType, Blueprintable)
 class LYRAGAME_API UMordecaiLoadingScreenWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	/** The large line: the game's name. */
+	/** The large line: the game's name ("Project Mordecai", displayed ToUpper as "PROJECT MORDECAI"). */
 	static FText GetTitleText();
 
-	/** The line under the title. */
+	/** The line under the title ("Loading..."). */
 	static FText GetStatusText();
 
-	/** The class ULoadingScreenManager shows: CommonLoadingScreenSettings.LoadingScreenWidget, loaded. Null if unset or
-	 *  not a widget. The settings class is private to its plugin, so this reads it by reflection. */
+	/** The tip strip label ("Tip"). */
+	static FText GetTipLabelCopy();
+
+	/** Built-in plain-voice curated loading tips from LoadingScreen/README.md. */
+	static TArray<FMordecaiLoadingTipRow> GetDefaultLoadingTips();
+
+	/** The class ULoadingScreenManager shows: CommonLoadingScreenSettings.LoadingScreenWidget, loaded. */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
 	static TSubclassOf<UUserWidget> GetConfiguredLoadingScreenWidgetClass();
 
 	virtual bool Initialize() override;
 
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void SetTip(const FText& InTipText, FKey InKBMKey = FKey(), FKey InGamepadKey = FKey());
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void ClearTip();
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void SelectNextRandomTip();
+
+	/** Deterministic step for the Tin Tally throbber loop (also driven by NativeTick). */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void AdvanceThrobber(float DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|UI")
+	int32 GetThrobberFrameIndex() const { return ThrobberFrameIndex; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|UI")
+	bool IsTipStripVisible() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+
+	UBorder* GetBackgroundWidget() const { return Background; }
+	UTextBlock* GetTitleTextWidget() const { return TitleText; }
+	UTextBlock* GetStatusTextWidget() const { return StatusText; }
+	UMordecaiTallyWidget* GetTallyThrobberWidget() const { return TallyThrobber; }
+	UBorder* GetTipBorderWidget() const { return TipBorder; }
+	UTextBlock* GetTipLabelWidget() const { return TipLabelText; }
+	UMordecaiKeycapWidget* GetTipKeyWidget() const { return TipKey; }
+	UTextBlock* GetTipTextWidget() const { return TipText; }
+
 protected:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> Background;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
@@ -52,7 +109,39 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> StatusText;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiTallyWidget> TallyThrobber;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> TipBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UMordecaiKeycapWidget> TipKey;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TipText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TipLabelText;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Mordecai|UI")
+	TObjectPtr<UDataTable> LoadingTipsTable;
+
 private:
-	/** An opaque full-screen background, the title, the status line and a throbber. */
+	/** An opaque full-screen background, wordmark, status row with throbber, and tip strip. */
 	void BuildDefaultContent();
+	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+	void ConfigureThrobberAtlas();
+	void UpdateThrobberDisplay();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TipDivider;
+
+	float ThrobberElapsedSeconds = 0.f;
+	int32 ThrobberFrameIndex = 0;
+	int32 LastTipIndex = INDEX_NONE;
+	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;
+	FDelegateHandle ThemeChangedHandle;
 };

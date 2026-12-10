@@ -3181,3 +3181,15 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 
 - Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
 - Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
+
+## 2026-12-10 — US-112 / GitHub #111: Native Tin Tally Front-end Screens PM Calls Logged
+
+1. **Title "Options" and "Credits" (PM call, 2026-12-10):** No Mordecai Options or Credits screens exist yet (US-113 and later). Show `"Options"` and `"Credits"` per the TitleScreen card, disabled and non-focusable (`SetIsEnabled(false)`, `SetIsFocusable(false)`), with unavailable styling; they must never route to Lyra's options or credits.
+2. **Play and Start flow (PM call, 2026-12-10):** `"Play"` opens `UMordecaiExpeditionSelectScreen`. `"Start"` on an expedition card fires a real action through an overridable native hook/delegate carrying that card's playlist/experience descriptor; US-118 wires the real front-end experience IDs. Never hard-code Lyra experience IDs; tests use test descriptors.
+3. **Expedition playlist filtering and empty state (PM call, 2026-12-10):** List only Mordecai playlist definitions filtered by the `/MordecaiCore/` asset path. If none is cooked/found, show the card's `.tt-empty` empty state and report it.
+4. **Quit and Back on Title (PM call, 2026-12-10):** Both `"Quit"` and Back (Escape / Gamepad B) on `UMordecaiTitleScreenWidget` open US-109's `UMordecaiConfirmationDialog` with the safe default (Cancel/"No" focused). Reuse the existing US-109 dialog labels (`Yes`/`No` for now; verb labels are #247, out of scope). Confirm invokes the existing quit path.
+5. **Back on ExpeditionSelect (PM call, 2026-12-10):** Back on `UMordecaiExpeditionSelectScreen` returns to `UMordecaiTitleScreenWidget`.
+6. **No Lyra sample routes (PM call, 2026-12-10):** No route anywhere to host, join, replay, add-player, or Lyra sample surfaces (AC-112.3); Tier 1 asserts this by walking every action binding.
+7. **Device-aware keycaps (PM call, 2026-12-10):** Follow the 2026-12-07 device-aware keycaps policy (US-104), using `UMordecaiKeycapWidget` with stock CommonInput art for keyboard/mouse, Xbox, and PlayStation (Jeff's call).
+8. **Version stamp (PM call, 2026-12-10):** Hide the version stamp in all builds until a version scheme exists (at most Development-only and hidden by default; never shown in Shipping).
+9. **Foundation assets only (PM call, 2026-12-10):** Fonts, colours, glyphs, and the loading-screen throbber use only existing cooked Tin Tally foundation assets (`/MordecaiCore/UI/TinTally/...`); no new art.

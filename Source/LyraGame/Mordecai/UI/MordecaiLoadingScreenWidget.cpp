@@ -41,6 +41,71 @@ FText UMordecaiLoadingScreenWidget::GetStatusText()
 	return LOCTEXT("Status", "Loading...");
 }
 
+FText UMordecaiLoadingScreenWidget::GetTipLabelCopy()
+{
+	return FText::GetEmpty();
+}
+
+TArray<FMordecaiLoadingTipRow> UMordecaiLoadingScreenWidget::GetDefaultLoadingTips()
+{
+	return {};
+}
+
+void UMordecaiLoadingScreenWidget::SetTip(const FText& InTipText, FKey InKBMKey, FKey InGamepadKey)
+{
+	(void)InTipText;
+	(void)InKBMKey;
+	(void)InGamepadKey;
+}
+
+void UMordecaiLoadingScreenWidget::ClearTip()
+{
+}
+
+void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
+{
+}
+
+void UMordecaiLoadingScreenWidget::AdvanceThrobber(float DeltaSeconds)
+{
+	(void)DeltaSeconds;
+}
+
+bool UMordecaiLoadingScreenWidget::IsTipStripVisible() const
+{
+	return false;
+}
+
+void UMordecaiLoadingScreenWidget::ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
+{
+	CurrentTheme = Theme;
+	CurrentThemeColors = Colors;
+}
+
+void UMordecaiLoadingScreenWidget::NativeDestruct()
+{
+	Super::NativeDestruct();
+}
+
+void UMordecaiLoadingScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+}
+
+void UMordecaiLoadingScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
+{
+	CurrentTheme = Theme;
+	CurrentThemeColors = Colors;
+}
+
+void UMordecaiLoadingScreenWidget::ConfigureThrobberAtlas()
+{
+}
+
+void UMordecaiLoadingScreenWidget::UpdateThrobberDisplay()
+{
+}
+
 TSubclassOf<UUserWidget> UMordecaiLoadingScreenWidget::GetConfiguredLoadingScreenWidgetClass()
 {
 	// UCommonLoadingScreenSettings is declared in its plugin's Private folder
@@ -88,9 +153,9 @@ void UMordecaiLoadingScreenWidget::BuildDefaultContent()
 	WidgetTree->RootWidget = Root;
 
 	// First child, so under everything, and opaque: the manager renders the world again while it holds the screen up
-	UBorder* Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
-	Background->SetBrushColor(BackgroundColor);
-	if (UCanvasPanelSlot* BackgroundSlot = Root->AddChildToCanvas(Background))
+	UBorder* BackgroundBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
+	BackgroundBorder->SetBrushColor(BackgroundColor);
+	if (UCanvasPanelSlot* BackgroundSlot = Root->AddChildToCanvas(BackgroundBorder))
 	{
 		BackgroundSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		BackgroundSlot->SetOffsets(FMargin(0.f));
