@@ -1877,12 +1877,17 @@ namespace
 			AddBox(Tree, TargetCanvas, Colors.WorldShade, CenterX - ShadowW * 0.5f, ShadowY, ShadowW, ShadowH, ShadowH * 0.5f);
 			AddBox(Tree, TargetCanvas, BodyColor, CenterX - BodyW * 0.5f, BodyTopY, BodyW, BodyH, FMath::Min(BodyW, BodyH) * 0.45f);
 
-			UMordecaiEnemyIndicatorWidget* Tag = CreateWidget<UMordecaiEnemyIndicatorWidget>(
-				Owner, UMordecaiEnemyIndicatorWidget::StaticClass(), FName(Name));
+			UMordecaiEnemyIndicatorWidget* Tag = Tree->ConstructWidget<UMordecaiEnemyIndicatorWidget>(
+				UMordecaiEnemyIndicatorWidget::StaticClass(), FName(Name));
 			if (!Tag)
 			{
 				return;
 			}
+			if (Owner && Owner->GetPlayerContext().IsValid())
+			{
+				Tag->SetPlayerContext(Owner->GetPlayerContext());
+			}
+			Tag->Initialize();
 			const float TagGapY = bFar ? 10.f : 14.f;
 			const float HalfBoundsW = FMath::Max(BodyW * 0.5f, ShadowW * 0.45f);
 			Tag->SetPreviewEnemyBounds(FBox2D(
