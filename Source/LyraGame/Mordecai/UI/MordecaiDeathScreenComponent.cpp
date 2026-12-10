@@ -124,9 +124,12 @@ void UMordecaiDeathScreenComponent::ShowDeathScreen()
 
 	// CommonUI pools the layer's widgets: a later death gets this instance back without NativeOnInitialized, so it
 	// is set up on every push
+	TSubclassOf<UMordecaiDeathScreenWidget> ScreenClass = DeathScreenClass
+		? DeathScreenClass
+		: TSubclassOf<UMordecaiDeathScreenWidget>(UMordecaiDeathScreenWidget::StaticClass());
 	DeathScreen = Layout->PushWidgetToLayerStack<UMordecaiDeathScreenWidget>(
 		TAG_Mordecai_UI_Layer_Game,
-		UMordecaiDeathScreenWidget::StaticClass(),
+		ScreenClass,
 		[RespawnDelay, KillCount](UMordecaiDeathScreenWidget& Screen)
 		{
 			Screen.InitializeDeathScreen(RespawnDelay, KillCount);

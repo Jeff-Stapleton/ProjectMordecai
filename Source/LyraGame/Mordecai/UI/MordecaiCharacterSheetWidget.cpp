@@ -12,9 +12,15 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
+#include "GameplayEffect.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeScaling.h"
 #include "Mordecai/AbilitySystem/MordecaiAttributeSet.h"
+#include "Mordecai/StatusEffects/MordecaiStatusEffectTypes.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
+#include "Mordecai/UI/MordecaiStatusTooltipWidget.h"
+#include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
@@ -182,6 +188,48 @@ void UMordecaiCharacterSheetWidget::BuildDefaultContent()
 				Index + 1 < Data.CoreResources.Num() ? ColumnGap * 0.5f : 0.f,
 				0.f));
 		}
+	}
+
+	// Active status strip + StatusTooltip (AC-109.5; collapsed when no active statuses)
+	ActiveStatusSection = WidgetTree->ConstructWidget<UVerticalBox>(
+		UVerticalBox::StaticClass(), TEXT("ActiveStatusSection"));
+	ActiveStatusSection->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* StatusSectionSlot = Root->AddChildToVerticalBox(ActiveStatusSection))
+	{
+		StatusSectionSlot->SetHorizontalAlignment(HAlign_Fill);
+		StatusSectionSlot->SetPadding(FMargin(0.f, 0.f, 0.f, SectionGap));
+	}
+
+	UTextBlock* StatusHeading = MakeText(
+		TEXT("ActiveStatusHeading"),
+		LOCTEXT("ActiveStatusHeading", "Active Statuses"),
+		TEXT("ui_label"),
+		true);
+	if (UVerticalBoxSlot* StatusHeadSlot = ActiveStatusSection->AddChildToVerticalBox(StatusHeading))
+	{
+		StatusHeadSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+	}
+
+	UHorizontalBox* StatusRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("ActiveStatusRow"));
+	ActiveStatusSection->AddChildToVerticalBox(StatusRow);
+
+	ActiveStatusChipBox = WidgetTree->ConstructWidget<UWrapBox>(
+		UWrapBox::StaticClass(), TEXT("ActiveStatusChipBox"));
+	ActiveStatusChipBox->SetInnerSlotPadding(FVector2D(8.f, 6.f));
+	if (UHorizontalBoxSlot* ChipSlot = StatusRow->AddChildToHorizontalBox(ActiveStatusChipBox))
+	{
+		ChipSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		ChipSlot->SetVerticalAlignment(VAlign_Top);
+		ChipSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+	}
+
+	ActiveStatusTooltip = WidgetTree->ConstructWidget<UMordecaiStatusTooltipWidget>(
+		UMordecaiStatusTooltipWidget::StaticClass(), TEXT("ActiveStatusTooltip"));
+	ActiveStatusTooltip->SetVisibility(ESlateVisibility::Collapsed);
+	if (UHorizontalBoxSlot* TipSlot = StatusRow->AddChildToHorizontalBox(ActiveStatusTooltip))
+	{
+		TipSlot->SetVerticalAlignment(VAlign_Top);
 	}
 
 	UHorizontalBox* Groups = WidgetTree->ConstructWidget<UHorizontalBox>(
@@ -513,8 +561,22 @@ void UMordecaiCharacterSheetWidget::BindToASC(UAbilitySystemComponent* ASC)
 	}
 
 	Data.bIsBound = true;
+
+	// Subscribe to active status tags for the character sheet status tooltip strip (AC-109.5)
+	ActiveStatusTags.Reset();
+	for (const FMordecaiStatusDisplayData& Row : GetAllStatusEffectDisplayData())
+	{
+		ASC->RegisterGameplayTagEvent(Row.Tag, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::OnStatusTagChanged);
+		if (ASC->HasMatchingGameplayTag(Row.Tag))
+		{
+			ActiveStatusTags.AddUnique(Row.Tag);
+		}
+	}
+
 	RefreshAllFromASC();
 	RefreshAllText();
+	RefreshActiveStatuses();
 }
 
 void UMordecaiCharacterSheetWidget::UnbindFromASC()
@@ -525,8 +587,14 @@ void UMordecaiCharacterSheetWidget::UnbindFromASC()
 		{
 			ASC->GetGameplayAttributeValueChangeDelegate(Pair.Key).Remove(Pair.Value);
 		}
+		for (const FMordecaiStatusDisplayData& Row : GetAllStatusEffectDisplayData())
+		{
+			ASC->RegisterGameplayTagEvent(Row.Tag, EGameplayTagEventType::NewOrRemoved).RemoveAll(this);
+		}
 	}
 	DelegateHandles.Reset();
+	ActiveStatusTags.Reset();
+	SelectedStatusTag = FGameplayTag();
 	BoundASC.Reset();
 	Data.bIsBound = false;
 
@@ -536,6 +604,137 @@ void UMordecaiCharacterSheetWidget::UnbindFromASC()
 	for (FMordecaiDerivedStatDisplay&      Row : Data.SecondaryDerivedStats) { Row.bHasValue = false; }
 	for (FMordecaiResourceDisplay&         Row : Data.CoreResources) { Row.bHasValue = false; }
 	RefreshAllText();
+	RefreshActiveStatuses();
+}
+
+void UMordecaiCharacterSheetWidget::OnStatusTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		ActiveStatusTags.AddUnique(Tag);
+	}
+	else
+	{
+		ActiveStatusTags.Remove(Tag);
+		if (SelectedStatusTag == Tag)
+		{
+			SelectedStatusTag = FGameplayTag();
+		}
+	}
+	RefreshActiveStatuses();
+}
+
+void UMordecaiCharacterSheetWidget::HandleStatusChipClicked(FName StatusTagName)
+{
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(StatusTagName, false);
+	if (Tag.IsValid())
+	{
+		SelectStatusForTooltip(Tag);
+	}
+}
+
+void UMordecaiCharacterSheetWidget::SelectStatusForTooltip(FGameplayTag StatusTag)
+{
+	SelectedStatusTag = StatusTag;
+	if (!ActiveStatusTooltip)
+	{
+		return;
+	}
+	if (!StatusTag.IsValid() || !FindStatusEffectDisplayData(StatusTag))
+	{
+		ActiveStatusTooltip->ClearStatus();
+		ActiveStatusTooltip->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	float Remaining = 0.f;
+	int32 Stacks = 0;
+	if (UAbilitySystemComponent* ASC = BoundASC.Get())
+	{
+		FGameplayEffectQuery Query;
+		Query.OwningTagQuery = FGameplayTagQuery::MakeQuery_MatchAnyTags(FGameplayTagContainer(StatusTag));
+		for (const TPair<float, float>& Time : ASC->GetActiveEffectsTimeRemainingAndDuration(Query))
+		{
+			Remaining = FMath::Max(Remaining, Time.Key);
+		}
+		Stacks = ASC->GetAggregatedStackCount(Query);
+	}
+	ActiveStatusTooltip->SetStatus(StatusTag, Remaining, Stacks);
+	ActiveStatusTooltip->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void UMordecaiCharacterSheetWidget::RefreshActiveStatuses()
+{
+	if (!ActiveStatusSection || !ActiveStatusChipBox)
+	{
+		return;
+	}
+
+	ActiveStatusChipBox->ClearChildren();
+	if (ActiveStatusTags.IsEmpty())
+	{
+		ActiveStatusSection->SetVisibility(ESlateVisibility::Collapsed);
+		if (ActiveStatusTooltip)
+		{
+			ActiveStatusTooltip->ClearStatus();
+			ActiveStatusTooltip->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		return;
+	}
+
+	ActiveStatusSection->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+	EMordecaiUITheme Theme = EMordecaiUITheme::Diorama;
+	FMordecaiUIThemeColors Colors = FMordecaiUIThemeColors::MakeDiorama();
+	if (UMordecaiUIThemeSubsystem* ThemeSubsystem = UMordecaiUIThemeSubsystem::ResolveForWidget(this))
+	{
+		Theme = ThemeSubsystem->GetActiveTheme();
+		Colors = ThemeSubsystem->GetActiveColors();
+	}
+
+	for (const FGameplayTag& Tag : ActiveStatusTags)
+	{
+		const FMordecaiStatusDisplayData* Row = FindStatusEffectDisplayData(Tag);
+		if (!Row)
+		{
+			continue;
+		}
+		const bool bBuff = Row->DisplayPolarity == EMordecaiStatusDisplayPolarity::Buff;
+		UMordecaiTabButton* ChipBtn = WidgetTree->ConstructWidget<UMordecaiTabButton>(UMordecaiTabButton::StaticClass());
+		ChipBtn->InitButton(Tag.GetTagName());
+		ChipBtn->OnClickedWithId.AddUniqueDynamic(this, &ThisClass::HandleStatusChipClicked);
+
+		FButtonStyle Style;
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(FLinearColor::White);
+		Brush.OutlineSettings = FSlateBrushOutlineSettings(
+			FVector4(8.f),
+			FSlateColor(bBuff ? Colors.Buff : Colors.Debuff),
+			Theme == EMordecaiUITheme::HighContrast ? 3.f : 2.f);
+		Style.Normal = Brush;
+		Style.Hovered = Brush;
+		Style.Hovered.OutlineSettings.Color = FSlateColor(Colors.Focus);
+		Style.Pressed = Brush;
+		Style.NormalPadding = FMargin(10.f, 4.f, 10.f, 4.f);
+		Style.PressedPadding = FMargin(10.f, 5.f, 10.f, 3.f);
+		ChipBtn->SetStyle(Style);
+		ChipBtn->SetBackgroundColor(bBuff ? Colors.Enamel : Colors.PlateRaised);
+
+		UTextBlock* ChipText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		ChipText->SetText(Row->DisplayName);
+		MordecaiUITypography::Apply(ChipText, TEXT("ui_label"));
+		ChipText->SetColorAndOpacity(FSlateColor(bBuff ? Colors.Ink : Colors.Text));
+		ChipBtn->AddChild(ChipText);
+
+		ActiveStatusChipBox->AddChildToWrapBox(ChipBtn);
+	}
+
+	if (!SelectedStatusTag.IsValid() || !ActiveStatusTags.Contains(SelectedStatusTag))
+	{
+		SelectedStatusTag = ActiveStatusTags[0];
+	}
+	SelectStatusForTooltip(SelectedStatusTag);
 }
 
 // ---------------------------------------------------------------------------

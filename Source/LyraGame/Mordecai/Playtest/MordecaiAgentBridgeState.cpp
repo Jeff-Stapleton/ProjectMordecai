@@ -10,8 +10,13 @@
 #include "Camera/PlayerCameraManager.h"
 #include "CommonActionWidget.h"
 #include "CommonActivatableWidget.h"
+#include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
+#include "Components/RichTextBlock.h"
+#include "Mordecai/UI/MordecaiConfirmationDialog.h"
+#include "Mordecai/UI/MordecaiDialogButton.h"
+#include "Mordecai/UI/MordecaiItemCardWidget.h"
 #include "CoreGlobals.h"
 #include "Components/ArrowComponent.h"
 #include "Components/Button.h"
@@ -43,6 +48,8 @@
 #include "Input/CommonUIActionRouterBase.h"
 #include "InputMappingContext.h"
 #include "LoadingScreenManager.h"
+#include "PrimaryGameLayout.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
@@ -766,11 +773,32 @@ namespace MordecaiAgentBridge::State
 								Texts.Add(StringValue(String));
 							}
 						}
+						else if (const URichTextBlock* RichText = Cast<URichTextBlock>(Child))
+						{
+							const FString String = RichText->GetText().ToString();
+							if (!String.IsEmpty() && IsWidgetOnScreen(RichText))
+							{
+								Texts.Add(StringValue(String));
+							}
+						}
 						else if (const UButton* Button = Cast<UButton>(Child))
 						{
 							if (IsWidgetOnScreen(Button))
 							{
 								Buttons.Add(MakeShared<FJsonValueObject>(MakeButtonEntry(Button, Transform)));
+							}
+						}
+						else if (const UMordecaiDialogButton* DialogBtn = Cast<UMordecaiDialogButton>(Child))
+						{
+							if (IsWidgetOnScreen(DialogBtn))
+							{
+								const TSharedRef<FJsonObject> BtnEntry = MakeShared<FJsonObject>();
+								BtnEntry->SetStringField(TEXT("id"), DialogBtn->GetName());
+								BtnEntry->SetStringField(TEXT("label"), DialogBtn->GetButtonText().ToString());
+								BtnEntry->SetField(TEXT("center"), WidgetCenter(DialogBtn, Transform));
+								BtnEntry->SetBoolField(TEXT("enabled"), DialogBtn->GetIsEnabled());
+								BtnEntry->SetBoolField(TEXT("primary"), DialogBtn->IsPrimaryStyle());
+								Buttons.Add(MakeShared<FJsonValueObject>(BtnEntry));
 							}
 						}
 						else if (const UMordecaiKeycapWidget* ChildCap = Cast<UMordecaiKeycapWidget>(Child))
@@ -835,6 +863,132 @@ namespace MordecaiAgentBridge::State
 					KeycapJson->SetStringField(TEXT("glyph_asset"), KeycapWidget->GetGlyphAssetPath());
 					KeycapJson->SetBoolField(TEXT("has_glyph"), KeycapWidget->HasStockGlyphBrush());
 					Entry->SetObjectField(TEXT("keycap"), KeycapJson);
+				}
+				if (const UMordecaiConfirmationDialog* DialogWidget =
+					Cast<UMordecaiConfirmationDialog>(Widget))
+				{
+					const TSharedRef<FJsonObject> DialogJson = MakeShared<FJsonObject>();
+					DialogJson->SetBoolField(TEXT("is_error"), DialogWidget->IsErrorDialog());
+					DialogJson->SetStringField(TEXT("title"), DialogWidget->GetDisplayedTitle().ToString());
+					DialogJson->SetStringField(TEXT("body"), DialogWidget->GetDisplayedBody().ToString());
+					const TArray<UMordecaiDialogButton*> Ordered = DialogWidget->GetOrderedButtons();
+					const int32 SafeIdx = Ordered.IndexOfByKey(DialogWidget->GetSafeDefaultButton());
+					DialogJson->SetNumberField(TEXT("safe_button_index"), SafeIdx);
+					const TSharedPtr<SWidget> FocusedSlate =
+						FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetUserFocusedWidget(0) : nullptr;
+					int32 FocusedIdx = INDEX_NONE;
+					TArray<TSharedPtr<FJsonValue>> DialogButtons;
+					for (int32 Idx = 0; Idx < Ordered.Num(); ++Idx)
+					{
+						const UMordecaiDialogButton* Btn = Ordered[Idx];
+						if (!Btn)
+						{
+							continue;
+						}
+						const bool bFocused = FocusedSlate.IsValid()
+							&& (Btn->GetCachedWidget() == FocusedSlate || Btn->HasKeyboardFocus() || Btn->HasFocusedDescendants());
+						if (bFocused)
+						{
+							FocusedIdx = Idx;
+						}
+						const TSharedRef<FJsonObject> BJson = MakeShared<FJsonObject>();
+						BJson->SetNumberField(TEXT("index"), Idx);
+						BJson->SetStringField(TEXT("label"), Btn->GetButtonText().ToString());
+						BJson->SetBoolField(TEXT("primary"), Btn->IsPrimaryStyle());
+						BJson->SetBoolField(TEXT("focused"), bFocused);
+						BJson->SetField(TEXT("center"), WidgetCenter(Btn, Transform));
+						BJson->SetField(TEXT("rect"), WidgetRect(Btn, Transform));
+						DialogButtons.Add(MakeShared<FJsonValueObject>(BJson));
+					}
+					DialogJson->SetArrayField(TEXT("buttons"), DialogButtons);
+					DialogJson->SetField(TEXT("focused_index"), FocusedIdx != INDEX_NONE ? MakeNumber(FocusedIdx) : NullValue());
+					FString DialogLayerName;
+					if (UPrimaryGameLayout* Layout = UPrimaryGameLayout::GetPrimaryGameLayout(DialogWidget->GetOwningPlayer()))
+					{
+						static const TCHAR* const LayerTagNames[] = {
+							TEXT("UI.Layer.Modal"),
+							TEXT("UI.Layer.Menu"),
+							TEXT("UI.Layer.GameMenu"),
+							TEXT("UI.Layer.Game")
+						};
+						for (const TCHAR* TagName : LayerTagNames)
+						{
+							const FGameplayTag LayerTag = FGameplayTag::RequestGameplayTag(FName(TagName), false);
+							if (UCommonActivatableWidgetContainerBase* LayerStack = LayerTag.IsValid() ? Layout->GetLayerWidget(LayerTag) : nullptr)
+							{
+								if (LayerStack->GetWidgetList().Contains(DialogWidget))
+								{
+									DialogLayerName = TagName;
+									break;
+								}
+							}
+						}
+					}
+					DialogJson->SetField(TEXT("layer"), DialogLayerName.IsEmpty() ? NullValue() : StringValue(DialogLayerName));
+					const UWidget* PlateWidget = DialogWidget->GetDialogPlateWidget();
+					const UWidget* HintBarWidget = DialogWidget->GetHintBarWidget();
+					DialogJson->SetField(TEXT("plate_rect"),
+						PlateWidget && IsWidgetOnScreen(PlateWidget) ? WidgetRect(PlateWidget, Transform) : NullValue());
+					DialogJson->SetField(TEXT("hint_bar_rect"),
+						HintBarWidget && IsWidgetOnScreen(HintBarWidget) ? WidgetRect(HintBarWidget, Transform) : NullValue());
+					Entry->SetObjectField(TEXT("dialog"), DialogJson);
+				}
+				if (const UMordecaiItemCardWidget* ItemCardWidget =
+					Cast<UMordecaiItemCardWidget>(Widget))
+				{
+					const UWidget* CardContainer = ItemCardWidget->GetCardContainerWidget();
+					const TSharedRef<FJsonObject> CardJson = MakeShared<FJsonObject>();
+					CardJson->SetField(TEXT("card_rect"),
+						CardContainer && IsWidgetOnScreen(CardContainer) ? WidgetRect(CardContainer, Transform) : NullValue());
+					const UTextBlock* BottomMostText = nullptr;
+					float MaxBottom = -FLT_MAX;
+					bool bAllInside = true;
+					const FGeometry CardGeom = CardContainer ? CardContainer->GetCachedGeometry() : FGeometry();
+					const FVector2D CardPos(CardGeom.GetAbsolutePosition());
+					const FVector2D CardSize(CardGeom.GetAbsoluteSize());
+					const bool bCardValid = CardContainer && IsWidgetOnScreen(CardContainer)
+						&& CardSize.X > 0.f && CardSize.Y > 0.f;
+					if (ItemCardWidget->WidgetTree)
+					{
+						ItemCardWidget->WidgetTree->ForEachWidget([&](UWidget* Child)
+						{
+							if (const UTextBlock* Text = Cast<UTextBlock>(Child))
+							{
+								if (!Text->GetText().IsEmpty() && IsWidgetOnScreen(Text))
+								{
+									const FGeometry& TG = Text->GetCachedGeometry();
+									const FVector2D TPos(TG.GetAbsolutePosition());
+									const FVector2D TSize(TG.GetAbsoluteSize());
+									if (TSize.X > 0.f && TSize.Y > 0.f)
+									{
+										const float TBottom = TPos.Y + TSize.Y;
+										if (TBottom >= MaxBottom)
+										{
+											MaxBottom = TBottom;
+											BottomMostText = Text;
+										}
+										if (bCardValid)
+										{
+											const float Tol = 1.5f;
+											if (TPos.X < CardPos.X - Tol
+												|| TPos.Y < CardPos.Y - Tol
+												|| TPos.X + TSize.X > CardPos.X + CardSize.X + Tol
+												|| TPos.Y + TSize.Y > CardPos.Y + CardSize.Y + Tol)
+											{
+												bAllInside = false;
+											}
+										}
+									}
+								}
+							}
+						});
+					}
+					CardJson->SetField(TEXT("last_text"),
+						BottomMostText ? StringValue(BottomMostText->GetText().ToString()) : NullValue());
+					CardJson->SetField(TEXT("last_text_rect"),
+						BottomMostText ? WidgetRect(BottomMostText, Transform) : NullValue());
+					CardJson->SetBoolField(TEXT("all_texts_inside_card"), bCardValid && bAllInside);
+					Entry->SetObjectField(TEXT("item_card"), CardJson);
 				}
 				if (const UMordecaiCharacterSheetWidget* CharacterSheet =
 					Cast<UMordecaiCharacterSheetWidget>(Widget))
@@ -1628,6 +1782,27 @@ namespace MordecaiAgentBridge::State
 			? StringValue(ListPlaceholder->GetText().ToString()) : NullValue());
 		Tab->SetField(TEXT("ledger_placeholder"), LedgerPlaceholder && IsWidgetOnScreen(LedgerPlaceholder)
 			? StringValue(LedgerPlaceholder->GetText().ToString()) : NullValue());
+
+		const UWidget* ListAreaOverlay = Inventory->WidgetTree->FindWidget(TEXT("ListAreaOverlay"));
+		const UWidget* ListEmptyTag = Inventory->WidgetTree->FindWidget(TEXT("ListEmptyTag"));
+		Tab->SetField(TEXT("list_area_rect"), ListAreaOverlay && IsWidgetOnScreen(ListAreaOverlay)
+			? WidgetRect(ListAreaOverlay, Transform) : NullValue());
+		Tab->SetField(TEXT("list_empty_tag_rect"), ListEmptyTag && IsWidgetOnScreen(ListEmptyTag)
+			? WidgetRect(ListEmptyTag, Transform) : NullValue());
+
+		TArray<TSharedPtr<FJsonValue>> FilterRects;
+		if (const UPanelWidget* FilterBar = Inventory->WidgetTree->FindWidget<UPanelWidget>(TEXT("FilterBar")))
+		{
+			for (int32 ChildIdx = 0; ChildIdx < FilterBar->GetChildrenCount(); ++ChildIdx)
+			{
+				const UWidget* Child = FilterBar->GetChildAt(ChildIdx);
+				if (Child && IsWidgetOnScreen(Child))
+				{
+					FilterRects.Add(WidgetRect(Child, Transform));
+				}
+			}
+		}
+		Tab->SetArrayField(TEXT("filter_rects"), FilterRects);
 		return MakeShared<FJsonValueObject>(Tab);
 	}
 
