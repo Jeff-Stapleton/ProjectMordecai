@@ -26,7 +26,7 @@ Native fallback widgets consume the foundation and existing gameplay data.
 - [x] AC-109.3: ItemCard renders decided inventory fields, rarity word+badge+color, comparison redundancy (gallery-only; no live item-to-weapon mapping exists) and empty/unidentified states (including `bShowPartialInfoBeforeIdentify` off) without enabling nonexistent actions.
 - [x] AC-109.4: SpellCard renders available spell fields and visibly omits undecided description/icon/role/live-state fields rather than fabricating copy.
 - [x] AC-109.5: StatusTooltip uses the same display-name/icon source as StatusChip and exposes tagline/counterplay only when approved data exists.
-- [ ] AC-109.6: all five components pass packaged preview comparison in both themes (pending coordinator visual review).
+- [x] AC-109.6: all five components pass packaged preview comparison in both themes (coordinator visual review 2026-12-10 of package 063f439e, diorama + high-contrast; `Yes`/`No` dialog labels accepted for this merge, verb labels tracked as a follow-up).
 
 ## Technical Notes
 - Preserve `DeathText`, `CountdownText`, `KillCountText`.
@@ -105,6 +105,7 @@ Native fallback widgets consume the foundation and existing gameplay data.
 6. **Issue `#242` folds (Round 1):** Inventory filter button padding updated to `8/8` per the Inventory card, and empty-state `"Inventory is empty."` tag centered rather than bottom-pinned (partially addresses `#242`; `#242` stays open).
 7. **ItemCard rarity band text (Round 2 PM call):** Follow `ItemCard/README.md` exactly — the rarity band displays the colour word upper-cased (`COMMON`, `GREEN`, `BLUE`, `PURPLE`, `RED`, `GOLD`, e.g., `"PURPLE · Amulet"`), matching `"Unidentified Purple Amulet"`.
 8. **Controller-reconnect dismissal clarification (Round 3 PM call, 2026-12-09):** `UMordecaiControllerDisconnectSubsystem` dismisses `UMordecaiControllerDisconnectedScreen` on any `Connected` device event for this player's `PlatformUserId` without requiring a `UInputDeviceSubsystem` hardware identifier or a specific prior `ActiveGamepadDeviceId` (aligned in both `stories/PLANNER_LOG.md` and `Specs/design_decisions_log.md`).
+9. **Dialog hint bar inside the plate (Round 3 PM call, 2026-12-10):** Overrides `Design/TinTally/ds/project/components/Dialog/README.md` (lines 19, 62), which says the hint bar sits centred 24 px under the plate: `UMordecaiConfirmationDialog` / `UMordecaiErrorDialog` draw the footer hint bar inside the plate, so it can never float over gameplay or other UI under the modal. The Dialog card should be updated to match.
 
 ### Playable Status (`STORY_FORMAT.md` §4)
 - Playable status: death_screen — PLAYABLE (input) (Tier 4 Saved/Playtests/20261210-113032-us091death/report.md + Tier 3 Saved/Playtests/20261210-112432-boot/report.md @ 063f439e1f)

@@ -3176,3 +3176,8 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 ## 2026-12-09 — US-109 / GitHub #108 (Round 3): Controller-Reconnect Dismissal Clarification
 
 - Clarifies item 3 of the 2026-12-08 US-109 entry (aligning `stories/PLANNER_LOG.md` with `Specs/design_decisions_log.md`): `UMordecaiControllerDisconnectSubsystem` dismisses `UMordecaiControllerDisconnectedScreen` on **any** `EInputDeviceConnectionState::Connected` event for this player's `PlatformUserId` while the screen is up/pending — without requiring matching a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which may be missing on fresh reconnect). Keyboard/mouse input also dismisses it.
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-109 dialog hint bar inside the plate (issue #108, PR #243)
+
+- Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
+- Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.

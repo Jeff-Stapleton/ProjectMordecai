@@ -773,3 +773,8 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 
 - Clarifies item 3 above (`UMordecaiControllerDisconnectSubsystem` reconnect wording, aligned with `stories/PLANNER_LOG.md`): when `UMordecaiControllerDisconnectedScreen` is up (or pending), **any** `EInputDeviceConnectionState::Connected` event for that player's `PlatformUserId` hides the screen immediately without requiring a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which can be absent for a freshly reconnected pad). Switching to keyboard/mouse also dismisses it.
 - Source: Round 3 review call (2026-12-09, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-109 dialog hint bar inside the plate (issue #108, PR #243)
+
+- Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
+- Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
