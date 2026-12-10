@@ -111,9 +111,66 @@ def _compute_tab_holds(tab_spans, fps=FPS):
     return holds
 
 
+def _read_packaged_build_info():
+    info_path = Path(SCRIPT_DIR).parent / "PackagedBuilds" / "Playtest" / "build_info.json"
+    if not info_path.is_file():
+        return {}
+    try:
+        return json.loads(info_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _mpdecimate_non_hold(video_path, hold_start_idx, hold_end_idx, total_frames, minimum_unique_ratio=0.9):
+    """Measure mpdecimate kept-frame ratio on non-hold gameplay segments (Beat 1 + Beat 3).
+
+    Beat 2 intentionally holds each of the 5 static pause tabs on screen for >= 1.5 s (~260+
+    frames), so full-clip mpdecimate drops duplicate frames across those static holds even when
+    gameplay segments have continuous motion. Scoping to Beat 1 + Beat 3 checks gameplay cadence
+    while full-clip video.mpdecimate remains recorded alongside it.
+    """
+    h0 = max(0, min(int(hold_start_idx), int(total_frames)))
+    h1 = max(h0, min(int(hold_end_idx), int(total_frames)))
+    non_hold_frames = h0 + max(0, int(total_frames) - h1)
+    if non_hold_frames <= 0:
+        return {
+            "method": "ffmpeg select(non-hold Beat 1 + Beat 3) -> mpdecimate -> framehash",
+            "excluded_hold_frame_range": [h0, h1],
+            "input_frames": 0,
+            "kept_frames": 0,
+            "unique_frame_ratio": 0.0,
+            "minimum_unique_frame_ratio": minimum_unique_ratio,
+            "passed": False,
+        }
+    vf = f"select='lt(n,{h0})+gte(n,{h1})',setpts=N/FRAME_RATE/TB,mpdecimate"
+    output = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", video_path,
+            "-vf", vf, "-an", "-f", "framehash", "-",
+        ],
+        text=True,
+        stderr=subprocess.STDOUT,
+    )
+    kept = sum(
+        1 for line in output.splitlines()
+        if line and not line.startswith("#") and line.lstrip().startswith("0,")
+    )
+    ratio = kept / float(non_hold_frames)
+    return {
+        "method": "ffmpeg select(non-hold Beat 1 + Beat 3) -> mpdecimate -> framehash",
+        "excluded_hold_frame_range": [h0, h1],
+        "input_frames": non_hold_frames,
+        "kept_frames": kept,
+        "unique_frame_ratio": round(ratio, 6),
+        "minimum_unique_frame_ratio": minimum_unique_ratio,
+        "passed": ratio >= minimum_unique_ratio,
+    }
+
+
 def _build_manifest_md(summary):
     meta = summary["video"]["metadata"]
     mpdec = summary["video"]["mpdecimate"]
+    mpdec_nh = summary["mpdecimate_non_hold"]
     cont = summary["video"]["temporal_continuity"]
     motion = summary["video"]["motion"]
     black = summary["blackdetect"]
@@ -142,35 +199,37 @@ def _build_manifest_md(summary):
     return f"""# Issue #242 Marketing Capture — Polished Pause Menu (Single-Device Keyboard/Mouse)
 
 ## Look For
-- **Beat 1 (`still_01_midfight.png`):** Mid-fight melee and spell combat on the diorama arena floor with the combat HUD (health, stamina, posture, spell points, weapon loadout, and spell bar) visible.
-- **Beat 2 (`still_02_pause_inventory.png`):** Opening the pause menu mid-fight via Escape dims the live arena behind the translucent veil while keeping the combat HUD visible underneath; stepping through all 5 tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) with keyboard navigation (`Right` + `Enter`) holds every tab on screen >= 1.5 s (`{hold_lines}`) with consistent keyboard footer prompts (`input_types_observed={input_types}` — zero gamepad/keyboard flicker), leading tab icon glyphs, and the open-bottom `:focus-visible` ring on the active tab.
-- **Beat 3 (`still_03_resumed_gameplay.png`):** Pressing `Escape` closes the pause shell cleanly back to active arena movement, melee swings, and Restoration casting.
+- **Beat 1 (`still_01_midfight.png`):** Live arena gameplay in the pickup-free south-west quadrant of `DevTestMap` with the combat HUD (health, stamina, posture, spell points, weapon loadout, and spell bar) active. AI is frozen (`-MordecaiMarketingFreezeAI`) for deterministic capture, so no enemy is framed in this still.
+- **Beat 2 (`still_02_pause_inventory.png`):** Opening the pause menu via `Escape` dims the live arena behind the translucent veil while keeping the combat HUD visible underneath; stepping through all 5 tabs (`Character`, `Skills`, `Feats`, `Inventory`, `Settings`) with keyboard navigation (`Right` + `Enter`) holds every tab on screen >= 1.5 s (`{hold_lines}`), with `focus.input_type` observed as `{input_types}` across all sampled beats (single-device keyboard/mouse input; no gamepad input sent), leading tab icon glyphs, and the open-bottom `:focus-visible` ring on the active tab.
+- **Beat 3 (`still_03_resumed_gameplay.png`):** Pressing `Escape` closes the pause shell cleanly back to live arena gameplay with the combat HUD restored (still captured on resume before subsequent movement/actions in the clip).
 
 ## Assets
 - **Clip:** `issue242_pause_shell.mp4`
   - One continuous {meta['duration_seconds']:.2f} s take ({meta['frame_count']} frames, `{meta['width']}x{meta['height']}`, `{meta['frame_rate']}` fps, `{meta['pixel_format']}`, {meta['size_bytes']} bytes).
-  - Caption: Mid-fight arena combat interrupted by opening the pause shell with Escape, touring Character, Skills, Feats, Inventory, and Settings with keyboard navigation (holding each tab >= 1.5 s with consistent keyboard prompts, tab glyphs, and the `:focus-visible` focus ring), then closing back into combat.
+  - Caption: Continuous take on `DevTestMap` showing live south-west arena gameplay with the combat HUD active, opening the pause shell via `Escape` and touring `Character`, `Skills`, `Feats`, `Inventory`, and `Settings` with keyboard navigation (holding each tab >= 1.5 s with `MouseAndKeyboard` input only, tab glyphs, and the `:focus-visible` focus ring), then closing back to live arena gameplay.
 - **Still 1:** `still_01_midfight.png` (`1920x1080`)
-  - Caption: Mid-fight arena combat on DevTestMap with the combat HUD active.
+  - Caption: Live arena gameplay on `DevTestMap` in the pickup-free south-west quadrant with the combat HUD active (AI frozen for capture; no enemy in frame).
 - **Still 2:** `still_02_pause_inventory.png` (`1920x1080`)
-  - Caption: Pause menu open over the dimmed arena on the Inventory tab in keyboard mode, showing tab icon glyphs, the `:focus-visible` focus ring on Inventory, the 8 filter chips, empty-state copy, and keyboard footer prompts.
+  - Caption: Pause menu open over the dimmed arena on the `Inventory` tab in keyboard mode, showing tab icon glyphs, the `:focus-visible` focus ring on `Inventory`, the 8 filter chips, empty-state copy, and keyboard footer prompts.
 - **Still 3:** `still_03_resumed_gameplay.png` (`1920x1080`)
-  - Caption: Live arena gameplay immediately after closing the pause shell via Escape.
+  - Caption: Live arena gameplay on `DevTestMap` immediately after closing the pause shell via `Escape`, with the combat HUD restored.
 
 ## Capture Environment & Notes
-- **Map:** `{summary['map']}` — packaged Development build via `-MordecaiMarketingCapture`, `-MordecaiMarketingFreezeAI`, `ShowFlag.TextRender 0`, and `-MarketingFrameCapture` (`-BENCHMARK -FPS={FPS}`).
-- **Input device:** Single device (`MouseAndKeyboard` only; observed `{input_types}`). No gamepad input is sent during the clip.
+- **Package provenance:** `packaged_commit={summary.get('packaged_commit')}`, `packaged_dirty={summary.get('packaged_dirty')}`, `allow_stale={summary.get('allow_stale')}`.
+- **Map:** `{summary['map']}` — packaged Development build via `-MordecaiMarketingCapture`, `-MordecaiMarketingFreezeAI`, `ShowFlag.TextRender 0`, `-WINDOWED` + `r.SetRes 1920x1080w`, and `-MarketingFrameCapture` (`-BENCHMARK -FPS={FPS}`).
+- **Input device:** Single device (`MouseAndKeyboard` only; `focus.input_type` observed `{input_types}` at every sampled beat). No gamepad input is sent during the clip.
 - **Pickup prompts:** {pickup_note} Note: while paused within pickup range in normal gameplay, `UMordecaiPickupPromptWidget` (HUD, outside #242's file fence) remains visible under the translucent pause veil; this capture stays in the pickup-free south-west quadrant.
 - **Marketing presentation notes:** Combat HUD is on; debug overlays, melee hit-shape draws, on-screen engine messages, and world name labels are off (verified by script). Damage and heal popups are hidden in marketing captures (#219).
 
 ## Numeric Verification (`verification.json`)
 - **ffprobe:** `{meta['width']}x{meta['height']}`, `{meta['pixel_format']}`, `{meta['frame_rate']}` fps, `{meta['frame_count']}` frames, `{meta['duration_seconds']:.3f} s`, `{meta['size_bytes']}` bytes (`metadata_passed: {summary['video']['metadata_passed']}`).
-- **mpdecimate:** `{mpdec['kept_frames']} / {mpdec['input_frames']}` kept frames (`unique_frame_ratio: {mpdec['unique_frame_ratio']}`, `passed: {mpdec['passed']}`).
+- **mpdecimate (non-hold Beat 1 + Beat 3 gameplay segments):** `{mpdec_nh['kept_frames']} / {mpdec_nh['input_frames']}` kept frames (`unique_frame_ratio: {mpdec_nh['unique_frame_ratio']}`, `passed: {mpdec_nh['passed']}`, excluding intentional static pause-menu holds in clip frames `{mpdec_nh['excluded_hold_frame_range']}`).
+- **mpdecimate (full clip, diagnostic):** `{mpdec['kept_frames']} / {mpdec['input_frames']}` kept frames (`unique_frame_ratio: {mpdec['unique_frame_ratio']}`, `passed: {mpdec['passed']}`). Full-clip `mpdecimate` drops duplicate frames during Beat 2 because each of the 5 static pause tabs is intentionally held on screen for >= 1.5 s (`{hold_lines}`); non-hold gameplay cadence is verified by `mpdecimate_non_hold` above.
 - **blackdetect:** `{black['black_count']}` black intervals (`passed: {black['passed']}`).
 - **Source-frame PSNR match:** {len(summary['video']['samples'])}/{len(summary['video']['samples'])} sampled timestamps against all {summary['video']['source_frame_count']} manifested frames, minimum PSNR `{min_psnr_text}`.
 - **Temporal continuity:** `{cont['moving_pairs']} / {cont['pair_count']}` moving pairs (`{cont['moving_pair_ratio']}`, `passed: {cont['passed']}`); consecutive motion `{motion['moving_pairs']} / 8` (`passed: {motion['passed']}`).
 - **Stills (3/3):** all `1920x1080`, `passed: {all(s['passed'] for s in summary['stills'].values())}`.
-- **Overall passed:** `{summary['overall_passed']}`.
+- **Overall passed (with non-hold mpdecimate):** `{summary['overall_passed']}` (`video_full_clip_mpdecimate_passed: {summary['video_full_clip_mpdecimate_passed']}`).
 """
 
 
@@ -205,7 +264,7 @@ def main(argv=None):
 
     capture_exec = ab.pb.quote_value(
         "Mordecai.Debug.DrawMeleeHitShapes 0,"
-        "ShowFlag.TextRender 0,t.MaxFPS 30,r.SetRes 1920x1080f"
+        "ShowFlag.TextRender 0,t.MaxFPS 30,r.SetRes 1920x1080w"
     )
 
     bridge = None
@@ -433,6 +492,14 @@ def main(argv=None):
 
     v_report = verify_video(str(clip_path), str(manifest_path))
     b_report = _blackdetect(str(clip_path))
+    hold_start_clip_idx = max(0, beat_frame_indices.get("pause_open_before", start_idx) - start_idx)
+    hold_end_clip_idx = max(hold_start_clip_idx, beat_frame_indices.get("pause_closed", end_idx) - start_idx)
+    mpdec_non_hold = _mpdecimate_non_hold(
+        str(clip_path),
+        hold_start_clip_idx,
+        hold_end_clip_idx,
+        len(clip_frames),
+    )
     tab_holds = _compute_tab_holds(tab_spans, fps=FPS)
     single_device_ok = (
         bool(input_types_observed)
@@ -442,9 +509,22 @@ def main(argv=None):
         len(tab_holds) == len(TAB_SEQUENCE)
         and all(tab_holds[t]["passed"] for t in TAB_SEQUENCE)
     )
+    build_info = _read_packaged_build_info()
+    video_non_hold_passed = (
+        v_report["metadata_passed"]
+        and bool(v_report["samples"])
+        and all(item["passed"] for item in v_report["samples"])
+        and v_report["motion"]["passed"]
+        and v_report["temporal_continuity"]["passed"]
+        and mpdec_non_hold["passed"]
+    )
 
     summary = {
         "map": kit.DEFAULT_MAP,
+        "allow_stale": bool(args.allow_stale),
+        "packaged_commit": build_info.get("commit"),
+        "packaged_branch": build_info.get("branch"),
+        "packaged_dirty": build_info.get("dirty"),
         "beat_frame_indices": beat_frame_indices,
         "total_captured_frames": len(all_frames),
         "clip_frame_count": len(clip_frames),
@@ -456,6 +536,9 @@ def main(argv=None):
         "pickup_prompt_checks": pickup_checks,
         "stills": still_reports,
         "video": v_report,
+        "mpdecimate_non_hold": mpdec_non_hold,
+        "video_full_clip_mpdecimate_passed": v_report["mpdecimate"]["passed"],
+        "video_non_hold_passed": video_non_hold_passed,
         "blackdetect": b_report,
         "overall_passed": (
             single_device_ok
@@ -463,7 +546,7 @@ def main(argv=None):
             and all(p.get("passed") for p in label_proofs)
             and all(not c["prompts"] for c in pickup_checks)
             and all(s["passed"] for s in still_reports.values())
-            and v_report["passed"]
+            and video_non_hold_passed
             and b_report["passed"]
         ),
     }
@@ -479,6 +562,7 @@ def main(argv=None):
     print("TAB_HOLDS:", {k: (v["seconds"], v["frames"], v["passed"]) for k, v in tab_holds.items()})
     print("METADATA:", v_report["metadata"])
     print("MPDECIMATE:", v_report["mpdecimate"])
+    print("MPDECIMATE_NON_HOLD:", mpdec_non_hold)
     print("CONTINUITY:", v_report["temporal_continuity"])
     print("MOTION:", v_report["motion"])
     print("BLACKDETECT:", b_report)
