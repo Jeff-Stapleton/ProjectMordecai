@@ -2503,8 +2503,8 @@ bool FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry::RunTest(const FString& P
 		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
 
 	FMordecaiAgentBridgeViewportTransform Transform;
-	Transform.ViewportSize = FVector2D(1280.f, 720.f);
-	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridgeState::MakeWidgetEntry(Tag, Transform);
+	Transform.ViewportSize = FIntPoint(1280, 720);
+	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, Transform);
 
 	TestTrue("Bridge entry emits critical_brackets_rect field", Entry->HasField(TEXT("critical_brackets_rect")));
 	TestTrue("Bridge entry emits riposte_rect field", Entry->HasField(TEXT("riposte_rect")));
