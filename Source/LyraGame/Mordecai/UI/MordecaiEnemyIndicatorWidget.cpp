@@ -237,10 +237,10 @@ namespace MordecaiEnemyTagPrivate
 
 	static uint32 GetTypeHash(const FCriticalBracketsCacheKey& Key)
 	{
-		uint32 H = HashCombine(GetTypeHash(Key.GoodColor), GetTypeHash(Key.InkColor));
-		H = HashCombine(H, GetTypeHash(Key.InkWidthTenths));
-		H = HashCombine(H, GetTypeHash(Key.WidthPx));
-		return HashCombine(H, GetTypeHash(Key.HeightPx));
+		uint32 H = HashCombine(::GetTypeHash(Key.GoodColor), ::GetTypeHash(Key.InkColor));
+		H = HashCombine(H, ::GetTypeHash(Key.InkWidthTenths));
+		H = HashCombine(H, ::GetTypeHash(Key.WidthPx));
+		return HashCombine(H, ::GetTypeHash(Key.HeightPx));
 	}
 
 	/**
