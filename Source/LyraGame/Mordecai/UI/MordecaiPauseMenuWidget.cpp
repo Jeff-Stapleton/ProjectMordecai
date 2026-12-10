@@ -542,7 +542,10 @@ void UMordecaiPauseMenuWidget::HandleTabButtonClicked(FName TabId)
 
 void UMordecaiPauseMenuWidget::HandleTabButtonHovered()
 {
-	bPointerHoverEnabled = true;
+	if (!bPointerHoverEnabled)
+	{
+		return;
+	}
 	RefreshTabBarStyles();
 }
 
