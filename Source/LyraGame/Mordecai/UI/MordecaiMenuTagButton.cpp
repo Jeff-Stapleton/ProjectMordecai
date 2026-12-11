@@ -209,6 +209,7 @@ void UMordecaiMenuTagButton::NativeOnAddedToFocusPath(const FFocusEvent& InFocus
 	{
 		bHasVisualFocus = true;
 		RefreshVisualState();
+		OnFocusReceivedNative.Broadcast(this);
 	}
 }
 

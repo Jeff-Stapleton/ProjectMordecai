@@ -14,6 +14,7 @@ class UBorder;
 class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
+class UMordecaiBoundActionBar;
 class UMordecaiConfirmationDialog;
 class UMordecaiExpeditionSelectScreen;
 class UMordecaiKeycapWidget;
@@ -84,9 +85,10 @@ public:
 	UImage* GetCordKnotImageWidget() const { return CordKnotImage; }
 	UCommonTextBlock* GetVersionTextWidget() const { return VersionText; }
 	UWidget* GetActionBarWidget() const { return ActionBar; }
-	UMordecaiKeycapWidget* GetHintMoveUpKeyWidget() const { return HintMoveUpKey; }
-	UMordecaiKeycapWidget* GetHintMoveDownKeyWidget() const { return HintMoveDownKey; }
-	UMordecaiKeycapWidget* GetHintSelectKeyWidget() const { return HintSelectKey; }
+	UMordecaiBoundActionBar* GetBoundActionBarWidget() const { return BoundActionBar; }
+	UMordecaiKeycapWidget* GetHintMoveUpKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintMoveDownKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintSelectKeyWidget() const;
 	UWidget* GetWordmarkPlateWidget() const;
 	UWidget* GetVersionStampWidget() const;
 
@@ -131,6 +133,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnActivated() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	virtual bool NativeOnHandleBackAction() override;
@@ -188,6 +191,10 @@ protected:
 private:
 	void BuildDefaultLayout();
 	void WireButtons();
+	void RegisterFrontEndUIActions();
+	void ActivateFocusedButton();
+	void HandleMenuTagFocusReceived(UMordecaiMenuTagButton* Button);
+	void SetFocusedButton(UMordecaiMenuTagButton* Target, bool bSetKeyboardFocus);
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 	UPrimaryGameLayout* ResolvePrimaryLayout() const;
 	void HandleQuitDialogResult(ECommonMessagingResult Result);
@@ -227,26 +234,16 @@ private:
 	TObjectPtr<UBorder> HintBarPlate;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveUpKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveDownKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintMoveLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintSelectKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintSelectLabel;
+	TObjectPtr<UMordecaiBoundActionBar> BoundActionBar;
 
 	TWeakObjectPtr<UPrimaryGameLayout> TestPrimaryLayout;
 	TWeakObjectPtr<UMordecaiExpeditionSelectScreen> ActiveExpeditionScreen;
 	TWeakObjectPtr<UMordecaiConfirmationDialog> ActiveQuitDialog;
 	TWeakObjectPtr<UMordecaiMenuTagButton> FocusedButton;
+	TWeakObjectPtr<UMordecaiMenuTagButton> PreDialogFocusedButton;
 
 	bool bButtonsWired = false;
+	bool bUIActionsRegistered = false;
 	bool bSuppressProcessQuit = false;
 	bool bQuitExecuted = false;
 	int32 QuitDialogOpenCount = 0;

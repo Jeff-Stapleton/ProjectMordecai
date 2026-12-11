@@ -16,6 +16,7 @@ class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
 class ULyraUserFacingExperienceDefinition;
+class UMordecaiBoundActionBar;
 class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
@@ -147,10 +148,11 @@ public:
 	UPanelWidget* GetCardRowWidget() const { return CardRow; }
 	UPanelWidget* GetDevColumnWidget() const { return DevColumn; }
 	UWidget* GetActionBarWidget() const { return ActionBar; }
-	UMordecaiKeycapWidget* GetHintMoveLeftKeyWidget() const { return HintMoveLeftKey; }
-	UMordecaiKeycapWidget* GetHintMoveRightKeyWidget() const { return HintMoveRightKey; }
-	UMordecaiKeycapWidget* GetHintStartKeyWidget() const { return HintStartKey; }
-	UMordecaiKeycapWidget* GetHintBackKeyWidget() const { return HintBackKey; }
+	UMordecaiBoundActionBar* GetBoundActionBarWidget() const { return BoundActionBar; }
+	UMordecaiKeycapWidget* GetHintMoveLeftKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintMoveRightKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintStartKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintBackKeyWidget() const;
 	UWidget* GetHeaderTagWidget() const;
 	UWidget* GetRailWidget() const;
 	UWidget* GetLockedSlotWidget() const;
@@ -167,6 +169,7 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeOnActivated() override;
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
@@ -193,6 +196,8 @@ protected:
 
 private:
 	void BuildDefaultLayout();
+	void RegisterFrontEndUIActions();
+	void ActivateFocusedCard();
 	void RebuildCards();
 	void RebuildFrontCords();
 	void SetFocusedCard(UMordecaiExpeditionCard* Target);
@@ -299,25 +304,7 @@ private:
 	TObjectPtr<UBorder> HintBarPlate;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveLeftKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveRightKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintMoveLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintStartKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintStartLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintBackKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintBackLabel;
+	TObjectPtr<UMordecaiBoundActionBar> BoundActionBar;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMordecaiExpeditionCard>> PrimaryCards;
@@ -336,6 +323,7 @@ private:
 	bool bSuppressDefaultSessionStart = false;
 	bool bDefaultSessionStartAttempted = false;
 	bool bHasExplicitExpeditions = false;
+	bool bUIActionsRegistered = false;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;

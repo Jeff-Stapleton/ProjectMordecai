@@ -150,15 +150,31 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeWithoutAPlayer::RunTest(const FStri
 		WithTipTexts.StartsWith(ExpectedPrefix));
 	const FString RenderedTip = WithTipTexts.RightChop(ExpectedPrefix.Len());
 	bool bMatchesCuratedTip = false;
-	for (const FMordecaiLoadingTipRow& Row : UMordecaiLoadingScreenWidget::GetDefaultLoadingTips())
+	if (const UDataTable* CookedTips = LoadObject<UDataTable>(nullptr, TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips.DT_LoadingTips")))
 	{
-		if (Row.TipText.ToString() == RenderedTip)
+		TArray<FMordecaiLoadingTipRow*> CookedRows;
+		CookedTips->GetAllRows<FMordecaiLoadingTipRow>(TEXT("LoadingScreenTest"), CookedRows);
+		for (const FMordecaiLoadingTipRow* Row : CookedRows)
 		{
-			bMatchesCuratedTip = true;
-			break;
+			if (Row && Row->TipText.ToString() == RenderedTip)
+			{
+				bMatchesCuratedTip = true;
+				break;
+			}
 		}
 	}
-	TestTrue("rendered tip matches a curated default tip", bMatchesCuratedTip);
+	if (!bMatchesCuratedTip)
+	{
+		for (const FMordecaiLoadingTipRow& Row : UMordecaiLoadingScreenWidget::GetDefaultLoadingTips())
+		{
+			if (Row.TipText.ToString() == RenderedTip)
+			{
+				bMatchesCuratedTip = true;
+				break;
+			}
+		}
+	}
+	TestTrue("rendered tip matches a curated default or DT_LoadingTips row", bMatchesCuratedTip);
 
 	if (TestNotNull("LoadingScreen cast", LoadingScreen))
 	{

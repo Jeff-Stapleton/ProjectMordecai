@@ -153,6 +153,13 @@ namespace MordecaiFrontEndTest
 					OutTexts.Add(Str);
 				}
 			}
+			else if (const UDynamicEntryBoxBase* EntryBox = Cast<UDynamicEntryBoxBase>(Child))
+			{
+				for (const UUserWidget* Entry : EntryBox->GetAllEntries())
+				{
+					CollectAllTextsRecursive(Entry, OutTexts);
+				}
+			}
 			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
 			{
 				CollectAllTextsRecursive(Nested, OutTexts);

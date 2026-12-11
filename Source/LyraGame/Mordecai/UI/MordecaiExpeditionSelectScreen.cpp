@@ -25,7 +25,9 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameModes/LyraUserFacingExperienceDefinition.h"
+#include "Input/CommonUIInputTypes.h"
 #include "InputCoreTypes.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
 #include "Mordecai/UI/MordecaiFrontEndPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -127,7 +129,8 @@ namespace
 UMordecaiExpeditionSelectScreen::UMordecaiExpeditionSelectScreen(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	bIsBackHandler = true;
+	// FrontEnd_Back UI action handles Escape / Gamepad B and displays in the bound action bar (P6)
+	bIsBackHandler = false;
 	bIsBackActionDisplayedInActionBar = false;
 	ExpeditionCardClass = UMordecaiExpeditionCard::StaticClass();
 }
@@ -221,10 +224,7 @@ bool UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(
 	const ULyraUserFacingExperienceDefinition* Definition,
 	const FAssetData* AssetData)
 {
-	// TODO(DECISION): ULyraUserFacingExperienceDefinition currently has no native bool bIsDevOnly UPROPERTY
-	// (ExpeditionSelect/README.md:44; PM call D4 2026-12-10). Until US-118 either adds a Mordecai subclass with
-	// a dedicated bIsDevOnly field or standardizes an asset tag, read real asset metadata from ExtraArgs
-	// ("DevOnly" / "bIsDevOnly") and Asset Registry tags ("bIsDevOnly" / "DevOnly").
+	// P4: dev-only playlists declare ExtraArgs["bIsDevOnly"] = "true" (or "DevOnly") on ULyraUserFacingExperienceDefinition.
 	if (Definition)
 	{
 		for (const TCHAR* Key : { TEXT("DevOnly"), TEXT("bIsDevOnly") })
@@ -279,6 +279,26 @@ UWidget* UMordecaiExpeditionSelectScreen::GetRailWidget() const { return RailIma
 UWidget* UMordecaiExpeditionSelectScreen::GetLockedSlotWidget() const { return LockedSlotBorder; }
 UWidget* UMordecaiExpeditionSelectScreen::GetEmptyStateWidget() const { return EmptyStateTag; }
 
+UMordecaiKeycapWidget* UMordecaiExpeditionSelectScreen::GetHintMoveLeftKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_MoveHorizontal"), false) : nullptr;
+}
+
+UMordecaiKeycapWidget* UMordecaiExpeditionSelectScreen::GetHintMoveRightKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_MoveHorizontal"), true) : nullptr;
+}
+
+UMordecaiKeycapWidget* UMordecaiExpeditionSelectScreen::GetHintStartKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_Start"), false) : nullptr;
+}
+
+UMordecaiKeycapWidget* UMordecaiExpeditionSelectScreen::GetHintBackKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_Back"), false) : nullptr;
+}
+
 bool UMordecaiExpeditionSelectScreen::Initialize()
 {
 	const bool bInitializedNow = Super::Initialize();
@@ -299,6 +319,7 @@ void UMordecaiExpeditionSelectScreen::NativeOnInitialized()
 	{
 		BuildDefaultLayout();
 	}
+	RegisterFrontEndUIActions();
 	ApplyTheme(CurrentTheme, CurrentThemeColors);
 	RebuildCards();
 }
@@ -311,6 +332,7 @@ void UMordecaiExpeditionSelectScreen::NativeConstruct()
 	{
 		BuildDefaultLayout();
 	}
+	RegisterFrontEndUIActions();
 
 	MordecaiUIThemeBinding::Bind(
 		this,
@@ -326,6 +348,20 @@ void UMordecaiExpeditionSelectScreen::NativeConstruct()
 	else
 	{
 		RebuildCards();
+	}
+}
+
+void UMordecaiExpeditionSelectScreen::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	UMordecaiExpeditionCard* Target = FocusedCard.Get();
+	if (!Target)
+	{
+		Target = Cast<UMordecaiExpeditionCard>(NativeGetDesiredFocusTarget());
+	}
+	if (Target)
+	{
+		SetFocusedCard(Target);
 	}
 }
 
@@ -424,6 +460,29 @@ void UMordecaiExpeditionSelectScreen::RefreshPlaylistsFromAssetManager()
 			}
 		}
 	}
+
+	// Deterministic order: default experience first, then non-dev alphabetical, then dev cards (Movement before Combat).
+	Found.Sort([](const FMordecaiExpeditionDescriptor& A, const FMordecaiExpeditionDescriptor& B)
+	{
+		if (A.bIsDevOnly != B.bIsDevOnly)
+		{
+			return !A.bIsDevOnly;
+		}
+		if (A.bIsDefaultExperience != B.bIsDefaultExperience)
+		{
+			return A.bIsDefaultExperience;
+		}
+		if (A.bIsDevOnly && B.bIsDevOnly)
+		{
+			const bool bAMove = A.TileTitle.ToString().Contains(TEXT("Movement"), ESearchCase::IgnoreCase);
+			const bool bBMove = B.TileTitle.ToString().Contains(TEXT("Movement"), ESearchCase::IgnoreCase);
+			if (bAMove != bBMove)
+			{
+				return bAMove;
+			}
+		}
+		return A.TileTitle.ToString() < B.TileTitle.ToString();
+	});
 
 	bHasExplicitExpeditions = true;
 	SetExpeditions(Found);
@@ -901,8 +960,7 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		DevSlot->SetAutoSize(true);
 	}
 
-	// Bottom-right Hint bar (-32, -32), height 52 with text arrow keycaps + centered labels (D6/D7)
-	// TODO(DECISION) / TODO(US-118): UBorder-based hint bar accepted for US-112 (D10); replace with UCommonBoundActionBar in US-118.
+	// Bottom-right Hint bar (-32, -32), height 52: UCommonBoundActionBar (P6 / AC-118.7)
 	HintBarPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ActionBar"));
 	ActionBar = HintBarPlate;
 	HintBarPlate->SetPadding(FMargin(18.f, 10.f));
@@ -915,63 +973,63 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		HintSlot->SetZOrder(10);
 	}
 
-	UHorizontalBox* HintRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintRow"));
-	HintBarPlate->AddChild(HintRow);
+	BoundActionBar = WidgetTree->ConstructWidget<UMordecaiBoundActionBar>(
+		UMordecaiBoundActionBar::StaticClass(), TEXT("ExpeditionBoundActionBar"));
+	BoundActionBar->SetFallbackHints({
+		{ TEXT("FrontEnd_MoveHorizontal"), GetMoveCopy(), EKeys::Left, EKeys::Gamepad_DPad_Left, EKeys::Right, EKeys::Gamepad_DPad_Right },
+		{ TEXT("FrontEnd_Start"), GetStartCopy(), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, FKey(), FKey() },
+		{ TEXT("FrontEnd_Back"), GetBackCopy(), EKeys::Escape, EKeys::Gamepad_FaceButton_Right, FKey(), FKey() },
+	});
+	HintBarPlate->AddChild(BoundActionBar);
+}
 
-	auto AddSizedHintKey = [this, HintRow](
-		TObjectPtr<UMordecaiKeycapWidget>& OutKey,
-		FName KeyName,
-		FName BoxName,
-		FKey KBM,
-		FKey Pad,
-		float RightPad)
+void UMordecaiExpeditionSelectScreen::RegisterFrontEndUIActions()
+{
+	if (bUIActionsRegistered)
 	{
-		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
-		OutKey->SetUseCenteredFrontEndPadding(true);
-		OutKey->SetKeyBindings(KBM, Pad);
-		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
-		KeyBox->SetMinDesiredWidth(32.f);
-		KeyBox->SetHeightOverride(32.f);
-		KeyBox->AddChild(OutKey);
-		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
-		{
-			S->SetVerticalAlignment(VAlign_Center);
-			S->SetPadding(FMargin(0.f, 0.f, RightPad, 0.f));
-		}
+		return;
+	}
+	UDataTable* ActionTable = UMordecaiBoundActionBar::GetFrontEndActionsDataTable();
+	if (!ActionTable)
+	{
+		return;
+	}
+	bUIActionsRegistered = true;
+
+	auto RegisterRow = [this, ActionTable](FName RowName, bool bDisplayInBar, const FText& Label, FSimpleDelegate Callback)
+	{
+		FDataTableRowHandle Handle;
+		Handle.DataTable = ActionTable;
+		Handle.RowName = RowName;
+		FBindUIActionArgs Args(Handle, bDisplayInBar, Callback);
+		Args.OverrideDisplayName = Label;
+		RegisterUIActionBinding(Args);
 	};
 
-	// D6: text keycaps Left/Right per Jeff's stock-CommonInput-only keycap decision; auto-sized with >= 6px inter-cap gap (K1)
-	AddSizedHintKey(HintMoveLeftKey, TEXT("HintMoveLeftKey"), TEXT("HintMoveLeftBox"), EKeys::Left, EKeys::Gamepad_DPad_Left, 8.f);
-	AddSizedHintKey(HintMoveRightKey, TEXT("HintMoveRightKey"), TEXT("HintMoveRightBox"), EKeys::Right, EKeys::Gamepad_DPad_Right, 10.f);
+	RegisterRow(TEXT("FrontEnd_MoveHorizontal"), true, GetMoveCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusHorizontal(-1); }));
+	RegisterRow(TEXT("FrontEnd_MoveRight"), false, GetMoveCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusHorizontal(+1); }));
+	RegisterRow(TEXT("FrontEnd_MoveVertical"), false, GetMoveCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusVerticalInDevColumn(-1); }));
+	RegisterRow(TEXT("FrontEnd_MoveDown"), false, GetMoveCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusVerticalInDevColumn(+1); }));
+	RegisterRow(TEXT("FrontEnd_Start"), true, GetStartCopy(),
+		FSimpleDelegate::CreateUObject(this, &ThisClass::ActivateFocusedCard));
+	RegisterRow(TEXT("FrontEnd_Back"), true, GetBackCopy(),
+		FSimpleDelegate::CreateUObject(this, &ThisClass::TriggerBackToTitle));
+}
 
-	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
-	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
-	HintMoveLabel->SetText(GetMoveCopy());
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintMoveLabel))
+void UMordecaiExpeditionSelectScreen::ActivateFocusedCard()
+{
+	UMordecaiExpeditionCard* Target = FocusedCard.Get();
+	if (!Target)
 	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
+		Target = Cast<UMordecaiExpeditionCard>(NativeGetDesiredFocusTarget());
 	}
-
-	AddSizedHintKey(HintStartKey, TEXT("HintStartKey"), TEXT("HintStartBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 10.f);
-
-	HintStartLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintStartLabel"));
-	MordecaiUITypography::Apply(HintStartLabel, TEXT("ui_label"));
-	HintStartLabel->SetText(GetStartCopy());
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintStartLabel))
+	if (Target && Target->GetIsEnabled())
 	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
-	}
-
-	AddSizedHintKey(HintBackKey, TEXT("HintBackKey"), TEXT("HintBackBox"), EKeys::Escape, EKeys::Gamepad_FaceButton_Right, 10.f);
-
-	HintBackLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintBackLabel"));
-	MordecaiUITypography::Apply(HintBackLabel, TEXT("ui_label"));
-	HintBackLabel->SetText(GetBackCopy());
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintBackLabel))
-	{
-		S->SetVerticalAlignment(VAlign_Center);
+		TriggerStartForDescriptor(Target->GetExpeditionDescriptor());
 	}
 }
 
@@ -1298,24 +1356,9 @@ void UMordecaiExpeditionSelectScreen::ApplyTheme(EMordecaiUITheme Theme, const F
 	{
 		HintBarPlate->SetBrush(MakeExpRoundedBrush(Colors.Plate, 10.f, Colors.Ink, OutlineWidth));
 	}
-	if (HintMoveLabel)
+	if (BoundActionBar)
 	{
-		HintMoveLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
-	}
-	if (HintStartLabel)
-	{
-		HintStartLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
-	}
-	if (HintBackLabel)
-	{
-		HintBackLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
-	}
-	for (UMordecaiKeycapWidget* Cap : { HintMoveLeftKey.Get(), HintMoveRightKey.Get(), HintStartKey.Get(), HintBackKey.Get() })
-	{
-		if (Cap)
-		{
-			Cap->ApplyExplicitTheme(Theme, Colors);
-		}
+		BoundActionBar->ApplyExplicitTheme(Theme, Colors);
 	}
 	for (UMordecaiExpeditionCard* Card : PrimaryCards)
 	{
