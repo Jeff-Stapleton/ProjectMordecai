@@ -1484,7 +1484,7 @@ class FakeWorld:
                 "rect": [0, 0, VIEWPORT_W, VIEWPORT_H],
                 "texts": [f"{self.spell_points:g} / {self.max_spell_points:g}",
                           f"Kills: {self.kills}"], "buttons": []}]
-        if self.has_pawn:
+        if self.has_pawn and self.experience != "B_LyraFrontEnd_Experience":
             focused = self.focused_pickup()
             fam = self._device_family()
             hint_text = "Inventory" if (fam == "kbm" or self.pad_hint_stays_inventory) else "Menu"
@@ -1740,13 +1740,13 @@ class FakeWorld:
                 "class": "MordecaiConfirmationDialog",
                 "name": "MordecaiConfirmationDialog_0",
                 "rect": [360, 220, 560, 280],
-                "texts": ["Exit Game", "Are you sure you want to quit the game?", "Yes", "No"],
+                "texts": ["Quit to desktop?", "Unsaved progress will be lost.", "Yes", "No"],
                 "buttons": [{"id": f"DialogBtn_{b['index']}", "label": b["label"], "center": b["center"], "enabled": True}
                             for b in dlg_buttons],
                 "dialog": {
                     "is_error": False,
-                    "title": "Exit Game",
-                    "body": "Are you sure you want to quit the game?",
+                    "title": "Quit to desktop?",
+                    "body": "Unsaved progress will be lost.",
                     "layer": "UI.Layer.Modal",
                     "safe_button_index": 1,
                     "focused_index": self.frontend_dialog_focus,

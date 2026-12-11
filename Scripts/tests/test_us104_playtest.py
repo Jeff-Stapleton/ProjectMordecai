@@ -119,5 +119,17 @@ class TestUs104Playtests(unittest.TestCase):
         self.assertEqual(status, "FAIL")
 
 
+    def test_frontend_device_keycaps_passes_on_mordecai_title_screen(self):
+        world = fb.FakeWorld(map="/Game/System/FrontEnd/Maps/L_LyraFrontEnd",
+                             experience=kit.FRONTEND_EXPERIENCE)
+        world.device_switching = True
+        world.simulate_mordecai_frontend = True
+        world.frontend_action_widgets_override = []
+        code, report = self._run_script(us104_fe.Us104FrontendKeycapsRun, world)
+        self.assertEqual(code, kit.EXIT_PASS)
+        self.assertEqual(self._check_status(report, "frontend_gamepad_switch")[0], "PASS")
+        self.assertEqual(self._check_status(report, "frontend_kbm_restore")[0], "PASS")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """US-104 front-end device-aware keycaps playtest (Tier 4, real input, L_LyraFrontEnd).
 
-Boots the real front end (--frontend -> B_LyraFrontEnd_Experience) and verifies CommonInput
-device-family switching between MouseAndKeyboard and Gamepad (XSX) via real Slate input events,
-inspecting focus.input_type, focus.gamepad_name, and visible CommonActionWidget icons.
+Boots the real front end (--frontend -> B_LyraFrontEnd_Experience -> UMordecaiTitleScreenWidget)
+and verifies CommonInput device-family switching between MouseAndKeyboard and Gamepad (XSX/PS)
+via real Slate input events, inspecting focus.input_type, focus.gamepad_name, and visible
+front-end UMordecaiKeycapWidget (bound action bar + menu tag) / CommonActionWidget brushes.
 """
 
 import os
@@ -34,12 +35,12 @@ PLAN = (
          "front end boots on MouseAndKeyboard with CommonInputPlatformSettings active",
          proves=("AC-104.2",)),
     Step("frontend_gamepad_switch",
-         "tap Gamepad_DPad_Down -> focus.input_type=='Gamepad' and visible focus.action_widgets "
-         "resolve to stock gamepad brushes",
+         "tap Gamepad_DPad_Down -> focus.input_type=='Gamepad' and visible front-end keycaps "
+         "(UMordecaiKeycapWidget / CommonActionWidget) resolve to stock gamepad brushes",
          proves=("AC-104.2", "AC-104.5")),
     Step("frontend_kbm_restore",
          "tap keyboard Tab -> focus.input_type returns to MouseAndKeyboard with no gamepad "
-         "action_widget brushes remaining",
+         "keycap brushes remaining",
          proves=("AC-104.2", "AC-104.5")),
 )
 
@@ -52,6 +53,46 @@ def _expected_gamepad_brush_prefix(gamepad_name):
     if any(tok in upper for tok in ("PS5", "PS4", "PLAYSTATION", "DUALSENSE", "DUALSHOCK")):
         return PS_STOCK_BRUSH_PREFIX
     return XBOX_STOCK_BRUSH_PREFIX
+
+
+def _expected_gamepad_family(gamepad_name):
+    upper = str(gamepad_name or "").upper()
+    if any(tok in upper for tok in ("PS5", "PS4", "PLAYSTATION", "DUALSENSE", "DUALSHOCK")):
+        return "playstation"
+    return "xbox"
+
+
+def _collect_visible_frontend_keycaps(state):
+    """Return normalized list of visible front-end keycap entries from widgets[] or focus.action_widgets."""
+    keycaps = []
+    for w in state.get("widgets") or []:
+        if not isinstance(w, dict):
+            continue
+        kc = w.get("keycap")
+        if isinstance(kc, dict) and kc.get("valid") and kc.get("visible", True):
+            keycaps.append({
+                "source": "mordecai_keycap",
+                "name": w.get("name") or "",
+                "device_family": kc.get("device_family") or "",
+                "has_icon": bool(kc.get("has_glyph")),
+                "icon_asset": str(kc.get("glyph_asset") or ""),
+                "label": str(kc.get("label") or ""),
+            })
+    if keycaps:
+        return keycaps
+
+    focus = kit.section(state, "focus")
+    for w in focus.get("action_widgets") or []:
+        if isinstance(w, dict):
+            keycaps.append({
+                "source": "common_action_widget",
+                "name": w.get("name") or "",
+                "device_family": "",
+                "has_icon": bool(w.get("has_icon")),
+                "icon_asset": str(w.get("icon_asset") or ""),
+                "label": str(w.get("display_text") or ""),
+            })
+    return keycaps
 
 
 class Us104FrontendKeycapsRun(kit.PlaytestRun):
@@ -77,11 +118,13 @@ class Us104FrontendKeycapsRun(kit.PlaytestRun):
     def step_kbm_ready(self):
         def check(b):
             b.wait_until('focus.input_type=="MouseAndKeyboard"', timeout_s=TIMEOUT_S)
-            focus = kit.section(b.state(["focus"]), "focus")
+            st = b.state(["focus", "widgets"])
+            focus = kit.section(st, "focus")
             self.focus_snapshots["kbm_start"] = focus
+            caps = _collect_visible_frontend_keycaps(st)
             return ("PASS",
                     f"front end on MouseAndKeyboard (gamepad_name={focus.get('gamepad_name')!r}, "
-                    f"action_widgets={len(focus.get('action_widgets') or [])})",
+                    f"visible_keycaps={len(caps)})",
                     None)
 
         self.measure("frontend_kbm_ready", check)
@@ -91,30 +134,34 @@ class Us104FrontendKeycapsRun(kit.PlaytestRun):
         def check(b):
             b.tap("Gamepad_DPad_Down", hold_s=TAP_S)
             b.wait_until('focus.input_type=="Gamepad"', timeout_s=TIMEOUT_S)
-            focus = kit.section(b.state(["focus"]), "focus")
+            st = b.state(["focus", "widgets"])
+            focus = kit.section(st, "focus")
             self.focus_snapshots["gamepad"] = focus
             pad_name = str(focus.get("gamepad_name") or "")
             if not pad_name:
                 return "FAIL", f"focus.gamepad_name empty after gamepad input: {focus}", None
-            widgets = [w for w in (focus.get("action_widgets") or []) if isinstance(w, dict)]
-            if not widgets:
+            caps = _collect_visible_frontend_keycaps(st)
+            if not caps:
                 return ("FAIL",
-                        f"expected visible front-end action_widgets on Gamepad ({pad_name}), got none: {focus}",
+                        f"expected visible front-end keycaps on Gamepad ({pad_name}), got none: {focus}",
                         None)
             expected_prefix = _expected_gamepad_brush_prefix(pad_name)
-            bad = [
-                w for w in widgets
-                if not w.get("has_icon") or not str(w.get("icon_asset") or "").startswith(expected_prefix)
-            ]
+            expected_family = _expected_gamepad_family(pad_name)
+            bad = []
+            for c in caps:
+                if c["source"] == "mordecai_keycap" and c["device_family"] != expected_family:
+                    bad.append(c)
+                elif not c["has_icon"] or not c["icon_asset"].startswith(expected_prefix):
+                    bad.append(c)
             if bad:
                 return ("FAIL",
-                        f"front-end action_widgets did not resolve to stock gamepad brushes "
-                        f"({expected_prefix}*): {bad}",
+                        f"front-end keycaps did not resolve to stock gamepad brushes "
+                        f"({expected_prefix}* / family={expected_family}): {bad}",
                         None)
-            icons = [w.get("icon_asset") for w in widgets]
+            icons = [c["icon_asset"] for c in caps]
             return ("PASS",
                     f"front end switched to Gamepad (gamepad_name={pad_name!r}, "
-                    f"action_widgets={len(widgets)}, stock icons={icons})",
+                    f"keycaps={len(caps)}, stock icons={icons})",
                     None)
 
         self.measure("frontend_gamepad_switch", check)
@@ -124,20 +171,22 @@ class Us104FrontendKeycapsRun(kit.PlaytestRun):
         def check(b):
             b.tap("Tab", hold_s=TAP_S)
             b.wait_until('focus.input_type=="MouseAndKeyboard"', timeout_s=TIMEOUT_S)
-            focus = kit.section(b.state(["focus"]), "focus")
+            st = b.state(["focus", "widgets"])
+            focus = kit.section(st, "focus")
             self.focus_snapshots["kbm_restored"] = focus
-            widgets = [w for w in (focus.get("action_widgets") or []) if isinstance(w, dict)]
+            caps = _collect_visible_frontend_keycaps(st)
             stale_pad = [
-                w for w in widgets
-                if str(w.get("icon_asset") or "").startswith((XBOX_STOCK_BRUSH_PREFIX, PS_STOCK_BRUSH_PREFIX))
+                c for c in caps
+                if c["icon_asset"].startswith((XBOX_STOCK_BRUSH_PREFIX, PS_STOCK_BRUSH_PREFIX))
+                or (c["source"] == "mordecai_keycap" and c["device_family"] not in ("kbm", ""))
             ]
             if stale_pad:
                 return ("FAIL",
-                        f"front-end action_widgets retained gamepad brushes after KBM restore: {stale_pad}",
+                        f"front-end keycaps retained gamepad brushes/family after KBM restore: {stale_pad}",
                         None)
             return ("PASS",
                     f"front end restored MouseAndKeyboard "
-                    f"(action_widgets={len(widgets)}, no gamepad brushes)",
+                    f"(keycaps={len(caps)}, no gamepad brushes)",
                     None)
 
         self.measure("frontend_kbm_restore", check)

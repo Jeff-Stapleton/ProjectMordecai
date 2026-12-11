@@ -1,8 +1,8 @@
-# PIE Smoke Test: US-112 Native Tin Tally Front-End Screens
+# PIE Smoke Test: US-112 / US-118 Tin Tally Front-End Screens & Saved Content
 # Run during PIE via ue_remote_exec.py (or run_pie_verify.py).
 #
 # Direct UI construction and action calls are tagged [LOGIC] and are diagnostic only;
-# player-facing playability awaits US-118 front-end wiring.
+# player-facing playability is proven by Tier 4 (Scripts/playtests/us118_front_end.py).
 
 import unreal
 
@@ -27,7 +27,7 @@ def _run():
         check(f"[LOGIC] {name}", condition, detail)
 
     print("=" * 60)
-    print("PIE SMOKE TEST: TIN TALLY FRONT-END SCREENS (US-112)")
+    print("PIE SMOKE TEST: TIN TALLY FRONT-END SCREENS (US-112 / US-118)")
     print("=" * 60)
 
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
@@ -36,31 +36,81 @@ def _run():
         print(f"\nRESULT: {pass_count} passed, {fail_count} failed")
         raise RuntimeError(f"PIE front-end smoke test failed: {fail_count} failure(s)")
 
-    # 1. All US-112 native classes registered
+    # 1. All US-112 / US-118 native classes registered
     for cls_name in (
         "MordecaiMenuTagButton",
         "MordecaiTitleScreenWidget",
         "MordecaiExpeditionCard",
         "MordecaiExpeditionSelectScreen",
         "MordecaiLoadingScreenWidget",
+        "MordecaiBoundActionBar",
+        "MordecaiBoundActionButton",
+        "MordecaiFrontEndBackdropCamera",
     ):
         check(f"Class registered: {cls_name}", hasattr(unreal, cls_name), f"{cls_name} missing from unreal module")
 
-    # 2. Loading screen configured in CommonLoadingScreenSettings & cooked foundation assets load
+    # 2. Loading screen & saved US-118 front-end assets load cleanly
     cfg_cls = unreal.MordecaiLoadingScreenWidget.get_configured_loading_screen_widget_class()
     check(
         "CommonLoadingScreenSettings targets MordecaiLoadingScreenWidget",
         cfg_cls is not None and cfg_cls.get_name() == "MordecaiLoadingScreenWidget",
         f"Got {cfg_cls}",
     )
+
+    fe_state_cls = unreal.load_class(None, "/Game/UI/B_LyraFrontendStateComponent.B_LyraFrontendStateComponent_C")
+    if fe_state_cls is not None:
+        fe_cdo = unreal.get_default_object(fe_state_cls)
+        main_cls = fe_cdo.get_editor_property("main_screen_class")
+        press_cls = fe_cdo.get_editor_property("press_start_screen_class")
+        check(
+            "B_LyraFrontendStateComponent.MainScreenClass == MordecaiTitleScreenWidget",
+            main_cls is not None and "MordecaiTitleScreenWidget" in str(main_cls),
+            f"Got {main_cls}",
+        )
+        check(
+            "B_LyraFrontendStateComponent.PressStartScreenClass drops W_LyraStartup",
+            press_cls is None or "W_LyraStartup" not in str(press_cls),
+            f"Got {press_cls}",
+        )
+    else:
+        check("B_LyraFrontendStateComponent loads", False, "Blueprint class returned None")
+
+    exp_bp_cls = unreal.load_class(None, "/Game/System/FrontEnd/B_LyraFrontEnd_Experience.B_LyraFrontEnd_Experience_C")
+    if exp_bp_cls is not None:
+        exp_cdo = unreal.get_default_object(exp_bp_cls)
+        actions = list(exp_cdo.get_editor_property("actions") or [])
+        has_split = any(a and a.get_class().get_name() == "GameFeatureAction_SplitscreenConfig" for a in actions)
+        check("B_LyraFrontEnd_Experience has no SplitscreenConfig action (#61)", not has_split)
+    else:
+        check("B_LyraFrontEnd_Experience loads", False, "Blueprint class returned None")
+
     for asset_path in (
         "/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas",
         "/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_seal",
         "/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_lock",
         "/MordecaiCore/UI/TinTally/Fonts/F_Tally_Display",
         "/MordecaiCore/UI/TinTally/Fonts/F_Tally_UI",
+        "/MordecaiCore/System/Playlists/DA_Mordecai_Arena",
+        "/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest",
+        "/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest",
+        "/MordecaiCore/UI/TinTally/DT_MordecaiFrontEndActions",
+        "/MordecaiCore/UI/TinTally/DT_LoadingTips",
     ):
-        check(f"Cooked foundation asset loads: {asset_path}", unreal.load_asset(asset_path) is not None)
+        check(f"Cooked front-end asset loads: {asset_path}", unreal.load_asset(asset_path) is not None)
+
+    tips_dt = unreal.load_asset("/MordecaiCore/UI/TinTally/DT_LoadingTips")
+    if tips_dt is not None:
+        tip_names = list(unreal.DataTableFunctionLibrary.get_data_table_row_names(tips_dt))
+        check("DT_LoadingTips has >= 5 rows", len(tip_names) >= 5, f"Got {len(tip_names)}")
+
+    # If PIE is running on L_LyraFrontEnd, check backdrop camera & absence of B_LoadRandomLobbyBackground
+    map_name = world.get_name()
+    if "L_LyraFrontEnd" in map_name:
+        cams = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.MordecaiFrontEndBackdropCamera)
+        check("L_LyraFrontEnd has AMordecaiFrontEndBackdropCamera", len(cams) >= 1, f"Got {len(cams)}")
+        all_actors = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor)
+        lobby_bg = [a for a in all_actors if "LoadRandomLobbyBackground" in a.get_class().get_name()]
+        check("L_LyraFrontEnd has no B_LoadRandomLobbyBackground", len(lobby_bg) == 0, f"Found {len(lobby_bg)}")
 
     pc = unreal.GameplayStatics.get_player_controller(world, 0)
     check("PlayerController 0 exists", pc is not None)

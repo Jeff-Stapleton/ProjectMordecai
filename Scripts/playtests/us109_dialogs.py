@@ -37,7 +37,7 @@ EXPERIENCE = kit.FRONTEND_EXPERIENCE
 TIMEOUT_S = 5.0
 TAP_S = 0.1
 
-EXPECTED_TITLE = "Exit Game"
+EXPECTED_TITLE = "Quit to desktop?"
 EXPECTED_BUTTON_LABELS = ["Yes", "No"]
 EXPECTED_LAYER = "UI.Layer.Modal"
 
@@ -58,8 +58,8 @@ PLAN = (
     ),
     Step(
         "dialog_open_safe_default",
-        "navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> "
-        "MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Exit Game', buttons ['Yes', 'No'] "
+        "navigate Tin Tally TitleScreen to Quit (Gamepad_DPad_Down x2 + Gamepad_FaceButton_Bottom) -> "
+        "MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Quit to desktop?', buttons ['Yes', 'No'] "
         "(risky LEFT plain, safe RIGHT primary), and safe default focus",
         proves=("AC-109.2",),
     ),
@@ -76,7 +76,7 @@ PLAN = (
     ),
     Step(
         "dialog_open_gamepad",
-        "reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> "
+        "reopen Quit dialog via Gamepad_DPad_Down x2 + Gamepad_FaceButton_Bottom -> "
         "input_type == Gamepad, layer == UI.Layer.Modal, exact title/buttons, safe default focus",
         proves=("AC-109.2",),
     ),
@@ -206,7 +206,8 @@ class Us109DialogsRun(kit.PlaytestRun):
 
     def _trigger_quit_dialog(self):
         b = self.bridge
-        for _ in range(4):
+        # Tin Tally TitleScreen has Play (0) and Quit (1), clamped (no wrap): 2x Down lands on Quit from any start focus.
+        for _ in range(2):
             b.tap("Gamepad_DPad_Down", hold_s=TAP_S)
         b.tap("Gamepad_FaceButton_Bottom", hold_s=TAP_S)
 
