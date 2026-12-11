@@ -2694,7 +2694,7 @@ bool FMordecai_UI_PickupLabel_CompactSocketSquareNoGhostInflation::RunTest(const
 			const TArray<FSlateBrush>& Frames = Socket->GetBundleFrames();
 			if (TestTrue("Socket has 6 frames", Frames.Num() >= 6))
 			{
-				TestEqual("Far tally badge height is 16px per PickupLabel card", Frames[2].ImageSize.Y, 16.f, 0.5f);
+				TestEqual("Far tally badge height is 16px per PickupLabel card", static_cast<double>(Frames[2].ImageSize.Y), 16.0, 0.5);
 				TestTrue("Far Blue 2-stroke badge width is thick and compact (9..14px)",
 					Frames[2].ImageSize.X >= 9.f && Frames[2].ImageSize.X <= 14.f);
 			}
@@ -2729,7 +2729,7 @@ bool FMordecai_UI_PickupLabel_CompactSocketSquareNoGhostInflation::RunTest(const
 			const TArray<FSlateBrush>& Frames = Socket->GetBundleFrames();
 			if (Frames.Num() >= 6)
 			{
-				TestEqual("Near tally badge height is 18px per PickupLabel card", Frames[2].ImageSize.Y, 18.f, 0.5f);
+				TestEqual("Near tally badge height is 18px per PickupLabel card", static_cast<double>(Frames[2].ImageSize.Y), 18.0, 0.5);
 			}
 		}
 		if (TagHeightBox)
@@ -2923,10 +2923,10 @@ bool FMordecai_UI_EnemyTag_CritPaddingExactAndMarketingCritWindowOnly::RunTest(c
 		{
 			const FVector2D Pos = Slot->GetPosition();
 			const FVector2D Size = Slot->GetSize();
-			TestEqual("Design-space bracket left = Bounds.Min.X - 12", Pos.X, Bounds.Min.X - 12.f, 0.01f);
-			TestEqual("Design-space bracket top = Bounds.Min.Y - 12", Pos.Y, Bounds.Min.Y - 12.f, 0.01f);
-			TestEqual("Design-space bracket width = Bounds.W + 24", Size.X, Bounds.GetSize().X + 24.f, 0.01f);
-			TestEqual("Design-space bracket height = Bounds.H + 24", Size.Y, Bounds.GetSize().Y + 24.f, 0.01f);
+			TestEqual("Design-space bracket left = Bounds.Min.X - 12", Pos.X, Bounds.Min.X - 12.0, 0.01);
+			TestEqual("Design-space bracket top = Bounds.Min.Y - 12", Pos.Y, Bounds.Min.Y - 12.0, 0.01);
+			TestEqual("Design-space bracket width = Bounds.W + 24", Size.X, Bounds.GetSize().X + 24.0, 0.01);
+			TestEqual("Design-space bracket height = Bounds.H + 24", Size.Y, Bounds.GetSize().Y + 24.0, 0.01);
 		}
 	}
 
