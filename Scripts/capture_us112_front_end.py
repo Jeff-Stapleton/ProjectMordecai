@@ -229,35 +229,38 @@ def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, label_rect_1080):
             r, g, b = px[x + ix, y + iy]
             return 0.299 * r + 0.587 * g + 0.114 * b
 
-        # 1. Seed bright interior face near the cap center so rotated caps over bright enamel
-        #    cannot leak exterior enamel into the face mask.
-        cx0, cy0 = w // 2, h // 2
-        seed = None
-        max_rad = max(w, h) // 2
-        for rad in range(max_rad + 1):
-            for dy in range(-rad, rad + 1):
-                for dx in range(-rad, rad + 1):
-                    if abs(dx) != rad and abs(dy) != rad:
-                        continue
-                    sx, sy = cx0 + dx, cy0 + dy
-                    if 2 <= sx < w - 2 and 2 <= sy < h - 2 and luma(sx, sy) >= 180.0:
-                        seed = (sx, sy)
-                        break
-                if seed is not None:
-                    break
-            if seed is not None:
-                break
+        # 1. Find the keycap's bright interior face: the largest 4-connected component of bright
+        #    pixels (luma >= 180) that does NOT touch the outer AABB edges. This is immune to both
+        #    landing inside a letter counter (e.g. 'o'/'p'/'e'/'g') and bright enamel slivers
+        #    outside rotated keycaps (TitlePlayConfirm, ExpeditionCardStart).
+        visited = [[False] * w for _ in range(h)]
+        best_comp = []
+        best_any = []
+        for sy in range(h):
+            for sx in range(w):
+                if visited[sy][sx] or luma(sx, sy) < 180.0:
+                    continue
+                comp = []
+                touches_edge = False
+                fq = deque([(sx, sy)])
+                visited[sy][sx] = True
+                while fq:
+                    cx, cy = fq.popleft()
+                    comp.append((cx, cy))
+                    if cx == 0 or cx == w - 1 or cy == 0 or cy == h - 1:
+                        touches_edge = True
+                    for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                        if 0 <= nx < w and 0 <= ny < h and not visited[ny][nx] and luma(nx, ny) >= 180.0:
+                            visited[ny][nx] = True
+                            fq.append((nx, ny))
+                if not touches_edge and len(comp) > len(best_comp):
+                    best_comp = comp
+                if len(comp) > len(best_any):
+                    best_any = comp
 
         face = [[False] * w for _ in range(h)]
-        if seed is not None:
-            fq = deque([seed])
-            face[seed[1]][seed[0]] = True
-            while fq:
-                cx, cy = fq.popleft()
-                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-                    if 0 <= nx < w and 0 <= ny < h and not face[ny][nx] and luma(nx, ny) >= 180.0:
-                        face[ny][nx] = True
-                        fq.append((nx, ny))
+        for fx, fy in (best_comp if best_comp else best_any):
+            face[fy][fx] = True
 
         # 2. Flood-fill non-face pixels from the AABB perimeter to isolate exterior + dark outline.
         border = [[False] * w for _ in range(h)]
@@ -586,18 +589,20 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             ok, detail = check_box(norm, exp, tol=24.0)
             check(f"TitleScreen/{theme}: {key} matches card box", ok, detail)
 
-        # F1 / S4: PIXEL check that the focus ring is visibly drawn around PlayButton (~half measured) + unfocused negative control
+        # F1 / S4 / S8: PIXEL check that the focus ring is visibly drawn around PlayButton (~half measured) + unfocused negative control.
+        # band_in=18 accounts for the -2.5 deg rotated button's vertical slant inside its AABB so outer_box minus inner_box
+        # covers the entire rotated ring band while leaving the button interior unmasked for S8 debug_colors.
         play_rect = normalized.get("play_button_rect")
-        focus_sample = measure_focus_ring_pixels(stats["path"], play_rect, theme, band_out=22, band_bottom_extra=22, band_in=4)
+        focus_sample = measure_focus_ring_pixels(stats["path"], play_rect, theme, band_out=22, band_bottom_extra=22, band_in=18)
         normalized["play_focus_ring_pixels"] = focus_sample
-        play_min = 600 if theme == "high-contrast" else 350
+        play_min = 1200 if theme == "high-contrast" else 350
         check(
             f"TitleScreen/{theme}: focus ring pixels visible around PlayButton (F1/S4)",
             focus_sample["count"] >= play_min,
             f"count={focus_sample['count']} min={play_min} outer={focus_sample['outer_box']} theme={theme}",
         )
         quit_rect = normalized.get("quit_button_rect")
-        quit_neg = measure_focus_ring_pixels(stats["path"], quit_rect, theme, band_out=22, band_bottom_extra=22, band_in=4)
+        quit_neg = measure_focus_ring_pixels(stats["path"], quit_rect, theme, band_out=22, band_bottom_extra=22, band_in=18)
         normalized["quit_unfocused_ring_pixels"] = quit_neg
         check(
             f"TitleScreen/{theme}: unfocused QuitButton has ~0 focus ring pixels (S4 negative control)",
@@ -685,10 +690,12 @@ def verify_component_geometry_and_text(component, theme, stats, check):
         ok, detail = check_box(prim0, (160, 252, 600, 604), tol=24.0)
         check(f"ExpeditionSelect/{theme}: primary_card_0 matches card box", ok, detail)
 
-        # F1 / S4: PIXEL check that the focus ring is visibly drawn around focused Expedition card (~half measured) + unfocused negative control
-        card_focus_sample = measure_focus_ring_pixels(stats["path"], prim0, theme, band_out=22, band_bottom_extra=12, band_in=4)
+        # F1 / S4 / S8: PIXEL check that the focus ring is visibly drawn around focused Expedition card (~half measured) + unfocused negative control.
+        # band_in=14 accounts for the -1.5 deg rotated card's slant inside its AABB so outer_box minus inner_box
+        # covers the entire rotated ring band while leaving the card interior unmasked for S8 debug_colors.
+        card_focus_sample = measure_focus_ring_pixels(stats["path"], prim0, theme, band_out=22, band_bottom_extra=12, band_in=14)
         normalized["primary_card_0_focus_ring_pixels"] = card_focus_sample
-        card_min = 3200 if theme == "high-contrast" else 2000
+        card_min = 3500 if theme == "high-contrast" else 2000
         check(
             f"ExpeditionSelect/{theme}: focus ring pixels visible around primary_card_0 (F1/S4)",
             card_focus_sample["count"] >= card_min,
@@ -705,7 +712,7 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             ok1, det1 = check_box(d1, (1200, 584, 560, 272), tol=24.0)
             check(f"ExpeditionSelect/{theme}: dev_card_0 matches card box", ok0, det0)
             check(f"ExpeditionSelect/{theme}: dev_card_1 matches card box", ok1, det1)
-            dev0_neg = measure_focus_ring_pixels(stats["path"], d0, theme, band_out=22, band_bottom_extra=12, band_in=4)
+            dev0_neg = measure_focus_ring_pixels(stats["path"], d0, theme, band_out=22, band_bottom_extra=12, band_in=14)
             normalized["dev_card_0_unfocused_ring_pixels"] = dev0_neg
             check(
                 f"ExpeditionSelect/{theme}: unfocused dev_card_0 has ~0 focus ring pixels (S4 negative control)",
