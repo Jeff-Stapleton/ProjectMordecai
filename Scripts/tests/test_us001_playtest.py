@@ -1055,6 +1055,29 @@ class TestPlayerHygieneRegression(unittest.TestCase):
         self.assertIn("Genuine renderer warning interleaved mid-PSO", result["log_violations"][0])
         self.assertEqual(result.get("pso_warning_count"), 4, result)
 
+    def test_interleaved_concurrent_pso_blocks_drain_without_false_violations(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 32CF28BC815B9962, error 80070057.\n"
+            "[2026.12.11-22.05.48:684][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 3141C350BE2B1356, error 80070057.\n"
+            "[2026.12.11-22.05.48:688][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 6061A9105A03352A, error 80070057.\n"
+            "[2026.12.11-22.05.48:689][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x32CF28BC815B9962:\n"
+            "[2026.12.11-22.05.48:689][  3]LogRHI: Error: Failed to create compute pipeline with hash D8CE900E172E4017DBE1E8D348AECB575DB06935.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:691][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x3141C350BE2B1356:\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Failed to create compute pipeline with hash 71EB4FE016B1EC095C2B8CC3BD2EA93C7DB40254.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:691][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x6061A9105A03352A:\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Failed to create compute pipeline with hash 64F6116157B732869B4D821ED67ED1D81330E6F4.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result.get("status"), "WARN", result)
+        self.assertEqual(result["log_violations"], [], result)
+        self.assertEqual(result.get("pso_warning_count"), 12, result)
+
     def test_red_text_in_collector_region_fails(self):
         self.write_frame(
             (40 + index, 100, (255, 0, 0))

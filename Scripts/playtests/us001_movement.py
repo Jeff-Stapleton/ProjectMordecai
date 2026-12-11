@@ -1408,15 +1408,16 @@ def analyze_player_hygiene(image_paths, log_path=None):
                 raw_lines = [(number, line.strip()) for number, line in enumerate(stream, 1)]
             has_engine_init = any(ENGINE_INIT_RE.search(text) for _, text in raw_lines)
             collector_active = not has_engine_init
-            # Each active PSO block tracks its START combined hash and remaining continuation slots.
+            # Track every active PSO block (UE compiles compute PSOs across worker threads, so
+            # multiple START combined-hash lines can appear before their continuations drain).
             # Plain Log/Display/blank lines never end an active block; an interleaved non-allowlisted
-            # Warning/Error records a violation on that line only while allowing the started block's
+            # Warning/Error records a violation on that line only while allowing started blocks'
             # remaining hash-matched continuations to drain without cascading false-positive violations.
-            pso_pending = None
+            pso_pending_blocks = []
             for number, text in raw_lines:
                 if ENGINE_INIT_RE.search(text):
                     collector_active = True
-                    pso_pending = None
+                    pso_pending_blocks = []
                     continue
                 if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
                     violations.append(f"line {number}: {text}")
@@ -1425,30 +1426,42 @@ def analyze_player_hygiene(image_paths, log_path=None):
                     continue
                 start_match = PSO_BLOCK_START_RE.search(text)
                 if start_match:
-                    pso_pending = {
+                    pso_pending_blocks.append({
                         "hash": start_match.group(1).upper(),
                         "compute_pso": True,
                         "pipeline": True,
                         "shader": True,
-                    }
+                    })
                     pso_warnings.append(f"line {number}: {text}")
                     continue
-                if pso_pending is not None:
+                if pso_pending_blocks:
                     consumed = False
                     m_pso = PSO_CONT_COMPUTE_PSO_RE.search(text)
-                    if m_pso and pso_pending["compute_pso"] and m_pso.group(1).upper() == pso_pending["hash"]:
-                        pso_pending["compute_pso"] = False
-                        consumed = True
-                    elif pso_pending["pipeline"] and PSO_CONT_PIPELINE_RE.search(text):
-                        pso_pending["pipeline"] = False
-                        consumed = True
-                    elif pso_pending["shader"] and PSO_CONT_SHADER_RE.search(text):
-                        pso_pending["shader"] = False
-                        consumed = True
+                    if m_pso:
+                        h = m_pso.group(1).upper()
+                        for blk in pso_pending_blocks:
+                            if blk["compute_pso"] and blk["hash"] == h:
+                                blk["compute_pso"] = False
+                                consumed = True
+                                break
+                    elif PSO_CONT_PIPELINE_RE.search(text):
+                        for blk in pso_pending_blocks:
+                            if blk["pipeline"]:
+                                blk["pipeline"] = False
+                                consumed = True
+                                break
+                    elif PSO_CONT_SHADER_RE.search(text):
+                        for blk in pso_pending_blocks:
+                            if blk["shader"]:
+                                blk["shader"] = False
+                                consumed = True
+                                break
                     if consumed:
                         pso_warnings.append(f"line {number}: {text}")
-                        if not (pso_pending["compute_pso"] or pso_pending["pipeline"] or pso_pending["shader"]):
-                            pso_pending = None
+                        pso_pending_blocks = [
+                            blk for blk in pso_pending_blocks
+                            if blk["compute_pso"] or blk["pipeline"] or blk["shader"]
+                        ]
                         continue
                 if OVERLAY_LOG_RE.search(text):
                     violations.append(f"line {number}: {text}")
