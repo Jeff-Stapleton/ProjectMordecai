@@ -13,6 +13,8 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonInputSubsystem.h"
+#include "CommonInputTypeEnum.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -20,12 +22,16 @@
 #include "Components/TextBlock.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "HAL/PlatformMisc.h"
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Tests/AutomationCommon.h"
+#include "Widgets/SWidget.h"
 
 namespace MordecaiLoadingScreenTest
 {
@@ -607,6 +613,108 @@ bool FMordecai_UI_LoadingScreen_RandomTipsAndGamepadExclusion::RunTest(const FSt
 		const FString Cur = TableScreen->GetTipTextWidget()->GetText().ToString();
 		TestFalse("Gamepad mode excludes KBM-only 'Press I again' tip", Cur.Contains(TEXT("Press I again")));
 	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 9. Mordecai.UI.LoadingScreen.ManagerCreatedGamepadExcludesInventoryTip (US-112, F2)
+// Proves D5 on the real ULoadingScreenManager creation path (CreateWidgetInstance on
+// GameInstance with no owning player / null PlayerController) when CommonInput on
+// GameInstance->GetFirstGamePlayer() is set to Gamepad.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_LoadingScreen_ManagerCreatedGamepadExcludesInventoryTip,
+	"Mordecai.UI.LoadingScreen.ManagerCreatedGamepadExcludesInventoryTip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_LoadingScreen_ManagerCreatedGamepadExcludesInventoryTip::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiLoadingScreenTest;
+
+	FLoadingScreenTestEnv Env;
+	if (!TestTrue("test world with a game instance", Env.Setup(*this)))
+	{
+		return true;
+	}
+
+	// Attach a LocalPlayer to the GameInstance WITHOUT a PlayerController so
+	// CreateWidgetInstance(*GameInstance, ...) leaves GetOwningLocalPlayer() == nullptr,
+	// matching ULoadingScreenManager::ShowLoadingScreen during map travel / boot.
+	ULocalPlayer* LP = NewObject<ULocalPlayer>(GEngine, ULocalPlayer::StaticClass());
+	Env.GameInstance->AddLocalPlayer(LP, FPlatformMisc::GetPlatformUserForUserIndex(0));
+	if (!TestEqual("GameInstance exposes FirstGamePlayer", Env.GameInstance->GetFirstGamePlayer(), LP))
+	{
+		return true;
+	}
+
+	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LP);
+	if (!TestNotNull("CommonInputSubsystem exists on FirstGamePlayer", CommonInput))
+	{
+		return true;
+	}
+	CommonInput->SetCurrentInputType(ECommonInputType::Gamepad);
+	TestEqual("CommonInput active input type is Gamepad", CommonInput->GetCurrentInputType(), ECommonInputType::Gamepad);
+
+	UMordecaiLoadingScreenWidget::ResetLastTipForTest();
+	for (int32 LoadIdx = 0; LoadIdx < 20; ++LoadIdx)
+	{
+		UMordecaiLoadingScreenWidget* Instance = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+		if (!TestNotNull("manager-created loading screen instance", Instance))
+		{
+			return true;
+		}
+		TestNull("manager creation path has no owning player", Instance->GetOwningLocalPlayer());
+		const FString CurTip = Instance->GetTipTextWidget() ? Instance->GetTipTextWidget()->GetText().ToString() : FString();
+		TestFalse(*FString::Printf(TEXT("manager-created load %d excludes 'Press I again' on Gamepad"), LoadIdx),
+			CurTip.Contains(TEXT("Press I again")));
+	}
+
+	Env.GameInstance->RemoveLocalPlayer(LP);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 10. Mordecai.UI.LoadingScreen.UnpausedNativeTickAdvancesThrobber (US-112, F4)
+// Proves unpaused NativeTick (driven through Slate SWidget::Tick) advances the
+// throbber frame, and pausing for preview freezes it.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_LoadingScreen_UnpausedNativeTickAdvancesThrobber,
+	"Mordecai.UI.LoadingScreen.UnpausedNativeTickAdvancesThrobber",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_LoadingScreen_UnpausedNativeTickAdvancesThrobber::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiLoadingScreenTest;
+
+	FLoadingScreenTestEnv Env;
+	if (!TestTrue("test world with a game instance", Env.Setup(*this)))
+	{
+		return true;
+	}
+
+	UMordecaiLoadingScreenWidget* Screen = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+	if (!TestNotNull("created loading screen", Screen))
+	{
+		return true;
+	}
+
+	TSharedRef<SWidget> SlateWidget = Screen->TakeWidget();
+	const int32 InitialFrame = Screen->GetThrobberFrameIndex();
+	TestEqual("initial throbber frame is 1", InitialFrame, 1);
+
+	// Unpaused NativeTick must advance the throbber after a 200ms step (> 160ms stroke step)
+	SlateWidget->Tick(FGeometry(), 0.0, 0.20f);
+	const int32 AfterFirstTick = Screen->GetThrobberFrameIndex();
+	TestEqual("unpaused NativeTick advances throbber from frame 1 to frame 2", AfterFirstTick, 2);
+
+	// Another 200ms advances to frame 3
+	SlateWidget->Tick(FGeometry(), 0.20, 0.20f);
+	TestEqual("second unpaused NativeTick advances throbber to frame 3", Screen->GetThrobberFrameIndex(), 3);
+
+	// Pausing for preview freezes NativeTick advancement
+	Screen->SetThrobberPausedForPreview(true);
+	SlateWidget->Tick(FGeometry(), 0.40, 0.20f);
+	TestEqual("paused NativeTick holds throbber at frame 3", Screen->GetThrobberFrameIndex(), 3);
 
 	return true;
 }

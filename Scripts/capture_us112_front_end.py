@@ -92,12 +92,14 @@ def image_diff(path_a, path_b):
 
 
 def region_diff(path_a, path_b, box):
-    """Compare two PNGs restricted to (left, top, right, bottom) to verify theme-invariant backdrop/art (V6)."""
+    """Compare two PNGs restricted to (left, top, right, bottom) to verify theme-invariant backdrop/art (V6/D8)."""
     with Image.open(path_a) as ia, Image.open(path_b) as ib:
         a = ia.convert("RGB").crop(box)
         b = ib.convert("RGB").crop(box)
         diff = ImageChops.difference(a, b)
         stat = ImageStat.Stat(diff)
+        mean_a = ImageStat.Stat(a).mean
+        mean_b = ImageStat.Stat(b).mean
         gray = diff.convert("L")
         hist = gray.histogram()
         total = float(sum(hist)) or 1.0
@@ -105,9 +107,75 @@ def region_diff(path_a, path_b, box):
         return {
             "box": list(box),
             "rms_rgb": [round(v, 3) for v in stat.rms],
+            "mean_a": [round(v, 2) for v in mean_a],
+            "mean_b": [round(v, 2) for v in mean_b],
             "changed_pixel_pct": round(100.0 * changed / total, 3),
             "invariant": changed == 0,
         }
+
+
+def measure_focus_ring_pixels(png_path, rect_1080, theme, band_out=22, band_bottom_extra=8, band_in=4):
+    """Sample pixels in a hollow perimeter ring around rect_1080 and count Tin Tally Focus color pixels (F1).
+
+    Diorama Colors.Focus is pure white #FFFFFF (distinct from cream enamel #EFE6D1 and dark backdrop).
+    High Contrast Colors.Focus is pure yellow #FFFF00 (distinct from black/white high-contrast chrome).
+    """
+    if not rect_1080 or len(rect_1080) != 4:
+        return {"count": 0, "outer_box": None, "inner_box": None, "error": "missing rect"}
+    x, y, w, h = [int(round(v)) for v in rect_1080]
+    with Image.open(png_path) as img:
+        rgb = img.convert("RGB")
+        iw, ih = rgb.size
+        ox0 = max(0, x - band_out)
+        oy0 = max(0, y - band_out)
+        ox1 = min(iw, x + w + band_out)
+        oy1 = min(ih, y + h + band_out + band_bottom_extra)
+        ix0 = max(ox0, x + band_in)
+        iy0 = max(oy0, y + band_in)
+        ix1 = min(ox1, x + w - band_in)
+        iy1 = min(oy1, y + h - band_in)
+
+        px = rgb.load()
+        count = 0
+        is_hc = (theme == "high-contrast")
+        for py in range(oy0, oy1):
+            in_y = (iy0 <= py < iy1)
+            for pxx in range(ox0, ox1):
+                if in_y and (ix0 <= pxx < ix1):
+                    continue
+                r, g, b = px[pxx, py]
+                if is_hc:
+                    if r >= 230 and g >= 230 and b <= 35:
+                        count += 1
+                else:
+                    if r >= 245 and g >= 245 and b >= 245:
+                        count += 1
+        return {
+            "count": count,
+            "outer_box": [ox0, oy0, ox1, oy1],
+            "inner_box": [ix0, iy0, ix1, iy1],
+            "theme": theme,
+        }
+
+
+def count_yellow_outside_box(png_path, excluded_box):
+    """Count pure-yellow debug-palette pixels outside an intentional High Contrast focus-ring bounding box."""
+    with Image.open(png_path) as img:
+        rgb = img.convert("RGB")
+        iw, ih = rgb.size
+        r_ch, g_ch, b_ch = rgb.split()
+        mask = ImageChops.multiply(
+            r_ch.point(lambda v: 255 if v >= 230 else 0),
+            g_ch.point(lambda v: 255 if v >= 230 else 0),
+        )
+        mask = ImageChops.multiply(mask, b_ch.point(lambda v: 255 if v <= 30 else 0))
+        if excluded_box and len(excluded_box) == 4:
+            ex0, ey0, ex1, ey1 = [max(0, int(v)) for v in excluded_box]
+            ex1 = min(iw, ex1)
+            ey1 = min(ih, ey1)
+            if ex1 > ex0 and ey1 > ey0:
+                mask.paste(0, (ex0, ey0, ex1, ey1))
+        return int(mask.histogram()[255])
 
 
 def normalize_rect(rect, root_rect):
@@ -231,10 +299,10 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             "Dev" not in texts,
             f"texts={texts}",
         )
-        # V3: Arrow keycaps must render glyph textures, not text 'Up'/'Down'
+        # D6: Stock CommonInput KBM has no arrow glyphs; keyboard arrow keycaps render as text Up/Down
         check(
-            f"TitleScreen/{theme}: arrow keycaps use glyphs not text Up/Down (V3)",
-            "Up" not in texts and "Down" not in texts,
+            f"TitleScreen/{theme}: arrow keycaps use text fallback Up/Down per Jeff's keycap decision (D6)",
+            "Up" in texts and "Down" in texts,
             f"texts={texts}",
         )
         check(
@@ -242,7 +310,7 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             geom.get("version_stamp_visible") is False,
             f"version_stamp_visible={geom.get('version_stamp_visible')}",
         )
-        # Documented 1920x1080 boxes from TitleScreen/README.md (plate height 368 keeps 48px clear of rail y=536)
+        # Documented 1920x1080 boxes from TitleScreen/README.md (760x368 plate accepted per D9)
         boxes = {
             "wordmark_plate_rect": (160, 120, 760, 368),
             "rail_rect": (136, 536, 408, 20),
@@ -256,6 +324,16 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             normalized[key] = norm
             ok, detail = check_box(norm, exp, tol=24.0)
             check(f"TitleScreen/{theme}: {key} matches card box", ok, detail)
+
+        # F1: PIXEL check that the focus ring is visibly drawn around PlayButton in both themes
+        play_rect = normalized.get("play_button_rect")
+        focus_sample = measure_focus_ring_pixels(stats["path"], play_rect, theme, band_out=22, band_bottom_extra=22, band_in=4)
+        normalized["play_focus_ring_pixels"] = focus_sample
+        check(
+            f"TitleScreen/{theme}: focus ring pixels visible around PlayButton (F1)",
+            focus_sample["count"] >= 200,
+            f"count={focus_sample['count']} outer={focus_sample['outer_box']} theme={theme}",
+        )
 
         # V1: Title & tagline must sit fully inside wordmark plate with padding on all four sides
         plate = normalized.get("wordmark_plate_rect")
@@ -297,10 +375,10 @@ def verify_component_geometry_and_text(component, theme, stats, check):
         ]
         missing = [t for t in expected_texts if t not in texts]
         check(f"ExpeditionSelect/{theme}: required copy present (visible only)", len(missing) == 0, f"missing={missing} texts={texts}")
-        # V3: Arrow keycaps use glyph textures, not text 'Left'/'Right'
+        # D6: Stock CommonInput KBM has no arrow glyphs; keyboard arrow keycaps render as text Left/Right
         check(
-            f"ExpeditionSelect/{theme}: arrow keycaps use glyphs not text Left/Right (V3)",
-            "Left" not in texts and "Right" not in texts,
+            f"ExpeditionSelect/{theme}: arrow keycaps use text fallback Left/Right per Jeff's keycap decision (D6)",
+            "Left" in texts and "Right" in texts,
             f"texts={texts}",
         )
         # V5: Primary playlist card has default focus on open with visible Start hint
@@ -336,6 +414,15 @@ def verify_component_geometry_and_text(component, theme, stats, check):
         normalized["primary_card_0"] = prim0
         ok, detail = check_box(prim0, (160, 252, 600, 604), tol=24.0)
         check(f"ExpeditionSelect/{theme}: primary_card_0 matches card box", ok, detail)
+
+        # F1: PIXEL check that the focus ring is visibly drawn around focused Expedition card in both themes
+        card_focus_sample = measure_focus_ring_pixels(stats["path"], prim0, theme, band_out=22, band_bottom_extra=12, band_in=4)
+        normalized["primary_card_0_focus_ring_pixels"] = card_focus_sample
+        check(
+            f"ExpeditionSelect/{theme}: focus ring pixels visible around primary_card_0 (F1)",
+            card_focus_sample["count"] >= 200,
+            f"count={card_focus_sample['count']} outer={card_focus_sample['outer_box']} theme={theme}",
+        )
 
         devs = geom.get("dev_card_rects") or []
         if len(devs) >= 2:
@@ -395,19 +482,21 @@ def write_marketing_bundle(report, marketing_dir):
     os.makedirs(marketing_dir, exist_ok=True)
     stills = [
         ("TitleScreen", "us112_title_screen_diorama_1080p.png",
-         "Tin Tally title screen over a diorama stand-in island backdrop: riveted enamel wordmark plate containing "
-         "'Project Mordecai' and 'Everything counts. Nothing lasts.' with inset padding, teal rail with four "
-         "perforated enamel tags (Play focused with Enter keycap, Options and Credits disabled with lock glyphs, "
-         "Quit below), and a bottom-right Move/Select hint bar with arrow glyphs."),
+         "Tin Tally title screen over a placeholder diorama island backdrop: riveted enamel wordmark plate "
+         "containing 'Project Mordecai' and 'Everything counts. Nothing lasts.' with inset padding, teal rail "
+         "with four perforated menu tags on a threaded cord (Play focused with visible focus ring and Enter "
+         "keycap, Options and Credits as dark translucent locked tags with lock glyphs and the cord occluded "
+         "behind them, Quit below), and a bottom-right Move/Select hint bar with Up/Down and Enter keycaps."),
         ("ExpeditionSelect", "us112_expedition_select_diorama_1080p.png",
-         "Tin Tally expedition select screen over a veiled diorama backdrop: 'Choose an Expedition' hanging header "
-         "tag with grommet eyelet and front cord, wide teal rail, default-focused 'Mordecai Arena' card with front "
-         "cord and Start Enter hint, dashed locked 'SAVE' slot showing 'Continue', 'New Game', and an enamel 'Coming "
-         "Soon' tag, right-hand dev test cards ('MovementTestMap' and 'CombatTestMap'), and a Move/Start/Back hint bar."),
+         "Tin Tally expedition select screen over a veiled placeholder backdrop: 'Choose an Expedition' hanging "
+         "header tag with grommet eyelet and front cord, wide teal rail, default-focused 'Mordecai Arena' card "
+         "with visible focus ring, front cord, placeholder thumbnail, and Start Enter hint, dashed locked 'SAVE' "
+         "slot showing 'Continue', 'New Game', and an enamel 'Coming Soon' tag, right-hand dev test cards "
+         "('MovementTestMap' and 'CombatTestMap'), and a bottom-right Move/Start/Back hint bar."),
         ("LoadingScreen", "us112_loading_screen_diorama_1080p.png",
-         "Opaque Tin Tally loading screen on dark slate ground: 'Project Mordecai' wordmark centered above the "
-         "tally-mark throbber (three lit strokes over dotted ghost strokes) beside 'Loading...', and a bottom 'Tip' "
-         "strip showing the F keycap and 'Pick up items. You can carry everything you find.'."),
+         "Opaque Tin Tally loading screen on dark teal ground: 'Project Mordecai' wordmark centered above the "
+         "tally-mark throbber (three lit strokes over dotted ghost strokes) beside 'Loading...', and a bottom "
+         "'Tip' strip showing the centered F keycap and 'Pick up items. You can carry everything you find.'."),
     ]
     copied = []
     for comp, fname, look_for in stills:
@@ -419,13 +508,13 @@ def write_marketing_bundle(report, marketing_dir):
             copied.append({"component": comp, "file": fname, "path": os.path.abspath(dst), "look_for": look_for, "stats": st})
 
     video_note = (
-        "NOT CAPTURED (two blockers): (1) Title -> ExpeditionSelect -> Back is not yet player-reachable in the "
-        "packaged front end until US-118 wires L_LyraFrontEnd / B_LyraFrontEnd_Experience; (2) the Agent Bridge "
-        "(FMordecaiAgentBridgeServer::HandleScreenshot) captures one synchronous FScreenshotRequest PNG per RPC "
-        "and cannot record a real 30 fps video sequence."
+        "Not captured in this pass: front-end level and playlist experience wiring lands in US-118, so a live "
+        "playable front-end transition clip will be captured after that pass."
     )
     lines = [
         "# US-112 Marketing Media Manifest",
+        "",
+        "NOT ON CAMERA: Placeholder stand-in backdrop on TitleScreen and ExpeditionSelect; dark translucent locked Options and Credits tags (screens not yet implemented); no live front-end gameplay transition clip (deferred until US-118 wires the front-end level and playlists).",
         "",
         "## Stills (1920x1080, Diorama Theme)",
         "",
@@ -434,10 +523,10 @@ def write_marketing_bundle(report, marketing_dir):
         st = item["stats"]
         lines.append(f"### `{item['file']}`")
         lines.append(f"- Dimensions: {st['width']}x{st['height']} (max_stddev={st['max_stddev']}, debug_colors_passed={st['debug_colors']['passed']})")
-        lines.append(f"- Caption: {item['look_for']}")
+        lines.append(f"- Look for: {item['look_for']}")
         lines.append("")
     lines += [
-        "## Video Clip",
+        "## Motion Clip",
         "",
         video_note,
         "",
@@ -488,14 +577,31 @@ def main():
                 ok,
                 str(st.get("error") or f"{st.get('width')}x{st.get('height')} stddev={st.get('max_stddev')}"),
             )
-            dbg = st.get("debug_colors") if isinstance(st.get("debug_colors"), dict) else {}
-            check(
-                f"gallery/{comp}/{theme}: no debug green/yellow pixels",
-                bool(dbg.get("passed")),
-                str(dbg),
-            )
             if "error" not in st:
-                report["geometry_and_text"][comp][theme] = verify_component_geometry_and_text(comp, theme, st, check)
+                geom_res = verify_component_geometry_and_text(comp, theme, st, check)
+                report["geometry_and_text"][comp][theme] = geom_res
+            else:
+                geom_res = {}
+
+            dbg = st.get("debug_colors") if isinstance(st.get("debug_colors"), dict) else {}
+            if theme == "high-contrast" and comp in ("TitleScreen", "ExpeditionSelect") and "error" not in st:
+                # High Contrast Colors.Focus is intentional #FFFF00 around the focused control; check stray yellow outside it.
+                norm_boxes = (geom_res.get("normalized_boxes_1080p") or {})
+                focus_key = "play_focus_ring_pixels" if comp == "TitleScreen" else "primary_card_0_focus_ring_pixels"
+                excl_box = (norm_boxes.get(focus_key) or {}).get("outer_box")
+                stray_yellow = count_yellow_outside_box(st["path"], excl_box)
+                dbg_green = int(dbg.get("world_debug_green_pixels", 999999))
+                check(
+                    f"gallery/{comp}/{theme}: no debug green/stray yellow pixels outside focus ring",
+                    dbg_green <= 100 and stray_yellow <= 100,
+                    f"world_debug_green={dbg_green} stray_yellow_outside_focus={stray_yellow} excluded_focus_box={excl_box}",
+                )
+            else:
+                check(
+                    f"gallery/{comp}/{theme}: no debug green/yellow pixels",
+                    bool(dbg.get("passed")),
+                    str(dbg),
+                )
 
         sa = report["gallery"][comp].get("diorama") or {}
         sb = report["gallery"][comp].get("high-contrast") or {}
@@ -507,36 +613,37 @@ def main():
                 diff["distinct"],
                 f"changed={diff['changed_pixel_pct']}% psnr={diff['psnr_db']}dB",
             )
-            # V6: Backdrop & stand-in level art must NOT change colour in high contrast
+            # D8 / V6: Theme invariance applies to thumbnails and level-art stand-ins ONLY (not the veil)
             if comp == "TitleScreen":
                 standin = region_diff(sa["path"], sb["path"], (1060, 260, 1740, 820))
                 backdrop = region_diff(sa["path"], sb["path"], (1800, 80, 1900, 180))
                 diff["v6_standin"] = standin
                 diff["v6_backdrop"] = backdrop
                 check(
-                    "gallery_diff/TitleScreen: stand-in level art unchanged in high-contrast (V6)",
+                    "gallery_diff/TitleScreen: stand-in level art unchanged in high-contrast (D8/V6)",
                     standin["invariant"],
                     f"changed={standin['changed_pixel_pct']}% rms={standin['rms_rgb']}",
                 )
                 check(
-                    "gallery_diff/TitleScreen: backdrop unchanged in high-contrast (V6)",
+                    "gallery_diff/TitleScreen: backdrop unchanged in high-contrast (D8/V6)",
                     backdrop["invariant"],
                     f"changed={backdrop['changed_pixel_pct']}% rms={backdrop['rms_rgb']}",
                 )
             elif comp == "ExpeditionSelect":
-                backdrop = region_diff(sa["path"], sb["path"], (20, 920, 140, 1060))
-                standin = region_diff(sa["path"], sb["path"], (1800, 300, 1900, 700))
-                diff["v6_backdrop"] = backdrop
-                diff["v6_standin"] = standin
+                thumb = region_diff(sa["path"], sb["path"], (220, 360, 700, 580))
+                veil = region_diff(sa["path"], sb["path"], (20, 920, 140, 1060))
+                diff["d8_thumbnail"] = thumb
+                diff["d8_veil"] = veil
                 check(
-                    "gallery_diff/ExpeditionSelect: veiled backdrop unchanged in high-contrast (V6)",
-                    backdrop["invariant"],
-                    f"changed={backdrop['changed_pixel_pct']}% rms={backdrop['rms_rgb']}",
+                    "gallery_diff/ExpeditionSelect: card thumbnail unchanged in high-contrast (D8)",
+                    thumb["invariant"],
+                    f"changed={thumb['changed_pixel_pct']}% rms={thumb['rms_rgb']}",
                 )
+                hc_darker = sum(veil["mean_b"]) < sum(veil["mean_a"])
                 check(
-                    "gallery_diff/ExpeditionSelect: veiled stand-in unchanged in high-contrast (V6)",
-                    standin["invariant"],
-                    f"changed={standin['changed_pixel_pct']}% rms={standin['rms_rgb']}",
+                    "gallery_diff/ExpeditionSelect: High Contrast veil follows Colors.Veil black 0.85 token (D8)",
+                    (not veil["invariant"]) and hc_darker,
+                    f"changed={veil['changed_pixel_pct']}% mean_diorama={veil['mean_a']} mean_hc={veil['mean_b']}",
                 )
 
     if args.marketing_dir:

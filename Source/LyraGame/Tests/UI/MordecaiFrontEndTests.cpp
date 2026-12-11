@@ -11,6 +11,7 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
@@ -277,7 +278,7 @@ bool FMordecai_UI_FrontEnd_TitleFallbackTreeAndCopy::RunTest(const FString& Para
 	TestTrue("hint bar contains Move", AllTexts.Contains(TEXT("Move")));
 	TestTrue("hint bar contains Select", AllTexts.Contains(TEXT("Select")));
 
-	// V3: arrow keycaps resolve cooked Tin Tally arrow glyphs on KBM (not text "Up"/"Down"/"Left"/"Right")
+	// D6 (card override per Jeff's 2026-12-07 keycap decision): stock CommonInput art only; no custom Mordecai arrow glyph art
 	for (const FKey& ArrowKey : { EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right })
 	{
 		UMordecaiKeycapWidget* ArrowCap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
@@ -285,10 +286,28 @@ bool FMordecai_UI_FrontEnd_TitleFallbackTreeAndCopy::RunTest(const FString& Para
 		ArrowCap->Initialize();
 		ArrowCap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
 		ArrowCap->SetKeyBindings(ArrowKey, FKey());
-		TestTrue(*FString::Printf(TEXT("KBM %s keycap resolves arrow glyph brush"), *ArrowKey.ToString()),
-			ArrowCap->HasStockGlyphBrush());
-		TestTrue(*FString::Printf(TEXT("KBM %s keycap uses T_UI_Glyph_arrow_*"), *ArrowKey.ToString()),
+		TestFalse(*FString::Printf(TEXT("KBM %s keycap does NOT use custom Mordecai T_UI_Glyph_arrow_* art (D6)"), *ArrowKey.ToString()),
 			ArrowCap->GetGlyphAssetPath().Contains(TEXT("T_UI_Glyph_arrow_")));
+		TestFalse(*FString::Printf(TEXT("KBM %s keycap displays non-empty text fallback when stock CommonInput has no arrow glyph (D6)"), *ArrowKey.ToString()),
+			ArrowCap->GetDisplayText().IsEmpty());
+	}
+
+	// D7: default UMordecaiKeycapWidget label padding stays at origin/main (4, 1, 4, 5) so non-front-end surfaces are unchanged
+	{
+		UMordecaiKeycapWidget* DefaultCap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
+		DefaultCap->SetPlayerContext(FLocalPlayerContext(Env.LocalPlayer, Env.WorldWrapper.GetTestWorld()));
+		DefaultCap->Initialize();
+		DefaultCap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		DefaultCap->SetKeyBindings(EKeys::F, EKeys::Gamepad_FaceButton_Left);
+		UTextBlock* CapLabel = DefaultCap->WidgetTree ? DefaultCap->WidgetTree->FindWidget<UTextBlock>(TEXT("KeycapLabel")) : nullptr;
+		if (TestNotNull("default keycap has KeycapLabel", CapLabel))
+		{
+			if (const UOverlaySlot* LabelSlot = Cast<UOverlaySlot>(CapLabel->Slot))
+			{
+				TestEqual("default keycap normal label padding unchanged from origin/main (D7)",
+					LabelSlot->GetPadding(), FMargin(4.f, 1.f, 4.f, 5.f));
+			}
+		}
 	}
 
 	return true;
@@ -467,8 +486,10 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 	TestEqual("Options/Credits click pushes nothing to MenuStack", Env.MenuStack->GetWidgetList().Num(), 0);
 	TestEqual("Options/Credits click pushes nothing to ModalStack", Env.ModalStack->GetWidgetList().Num(), 0);
 
-	// 3. Clicking Play pushes actual UMordecaiExpeditionSelectScreen onto UI.Layer.Menu
+	// 3. Clicking Play pushes actual UMordecaiExpeditionSelectScreen onto UI.Layer.Menu and NOTHING onto UI.Layer.Modal (F3)
+	const int32 ModalBeforePlay = Env.ModalStack->GetWidgetList().Num();
 	PlayBtn->OnClicked().Broadcast();
+	TestEqual("Play click pushes nothing onto UI.Layer.Modal (F3)", Env.ModalStack->GetWidgetList().Num(), ModalBeforePlay);
 	const TArray<UCommonActivatableWidget*>& MenuList = Env.MenuStack->GetWidgetList();
 	if (TestEqual("Play click pushed 1 widget to UI.Layer.Menu", MenuList.Num(), 1))
 	{
@@ -515,7 +536,7 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 		}
 	}
 
-	// 5. ExpeditionCard Start invokes Start hook whose default builds an Offline (no-lobby) session request
+	// 5. F3: Drive Start through the real path: card click -> HandleExpeditionStartRequested -> Start hook/request capture
 	ULyraUserFacingExperienceDefinition* TestDef = NewObject<ULyraUserFacingExperienceDefinition>(Env.WorldWrapper.GetTestWorld());
 	TestDef->MapID = FPrimaryAssetId(FPrimaryAssetType(TEXT("Map")), FName(TEXT("/MordecaiCore/Game/Maps/DevTestMap")));
 	TestDef->ExperienceID = FPrimaryAssetId(FPrimaryAssetType(TEXT("LyraExperienceDefinition")), FName(TEXT("B_MordecaiArenaExperience")));
@@ -532,13 +553,22 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 	const TArray<UMordecaiExpeditionCard*> Cards = Expedition->GetExpeditionCards();
 	if (TestEqual("1 expedition card created", Cards.Num(), 1))
 	{
+		TestTrue("ExpeditionCard OnClicked delegate is bound", Cards[0]->OnClicked().IsBound());
 		TestTrue("ExpeditionCard OnExpeditionCardClicked is bound", Cards[0]->OnExpeditionCardClicked.IsBound());
-		UCommonSession_HostSessionRequest* OfflineRequest = Expedition->CreateOfflineSessionRequest(TestDesc);
-		if (TestNotNull("default Start hook builds a UCommonSession_HostSessionRequest", OfflineRequest))
+
+		int32 StartHookCount = 0;
+		FMordecaiExpeditionDescriptor HookDesc;
+		Expedition->OnExpeditionStartRequestedNative.AddLambda([&](const FMordecaiExpeditionDescriptor& D)
 		{
-			TestEqual("default Start session request is Offline", OfflineRequest->OnlineMode, ECommonSessionOnlineMode::Offline);
-			TestFalse("default Start session request disables lobbies", OfflineRequest->bUseLobbies);
-		}
+			++StartHookCount;
+			HookDesc = D;
+		});
+
+		// Drive Start via real card OnClicked broadcast (NOT a direct CreateOfflineSessionRequest call)
+		Cards[0]->OnClicked().Broadcast();
+		TestEqual("real card click fires Start path once (F3)", StartHookCount, 1);
+		TestTrue("real card click marks expedition started (F3)", Expedition->HasStartedExpedition());
+		TestEqualSensitive("Start hook received clicked card asset path (F3)", HookDesc.AssetPath, TestDesc.AssetPath);
 	}
 
 	// 6. Walk all rendered text across all three screens for forbidden Lyra/multiplayer labels
