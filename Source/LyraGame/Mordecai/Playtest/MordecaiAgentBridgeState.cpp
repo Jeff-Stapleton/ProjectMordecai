@@ -1298,7 +1298,7 @@ namespace MordecaiAgentBridge::State
 			{
 				return false;
 			}
-			if (Slate->GetType() == FName(TEXT("SWindow")))
+			if (Slate->GetType() == FName(TEXT("SWindow")) || Slate->GetType() == FName(TEXT("SVirtualWindow")))
 			{
 				return StaticCastSharedPtr<SWindow>(Slate)->IsVisible();
 			}
