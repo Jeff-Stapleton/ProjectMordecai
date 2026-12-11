@@ -792,3 +792,19 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 
 - Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
 - Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
+
+---
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-112 Native Tin Tally Front-end Screens PM calls (issue #111, PR #254)
+
+- **Round 1 PM calls (2026-12-10, also logged in `stories/PLANNER_LOG.md`):**
+  1. Show `"Options"` and `"Credits"` on `UMordecaiTitleScreenWidget` disabled and non-focusable (`SetIsEnabled(false)`, `SetIsFocusable(false)`, lock glyph / unavailable styling); never route to Lyra options or credits.
+  2. `"Play"` opens `UMordecaiExpeditionSelectScreen`; `"Start"` on an expedition card fires an overridable native hook/delegate carrying that card's descriptor (default hosts an offline session; US-118 wires the real front-end experience IDs).
+  3. Filter playlists strictly to `/MordecaiCore/` paths; hide the version stamp in all builds until a version scheme exists; Quit/Back on Title open US-109's `UMordecaiConfirmationDialog` with the safe default; Back on ExpeditionSelect returns to Title; zero Lyra host/join/replay/add-player routes; device-aware keycaps via US-104 stock CommonInput art; cooked Tin Tally foundation assets only.
+- **Round 2 PM calls (2026-12-10, D1–D5):**
+  - **D1 (AC-112.5 deferral & mechanism):** AC-112.5 (keyboard/gamepad navigation) is DEFERRED to Tier 4 acceptance in US-118. Keep AC-112.5 unchecked in US-112, annotated `"code done, Tier 1 covered, Tier 4 acceptance in US-118"`, and describe the real mechanism (hand-written `NativeOnKeyDown` navigation; do not claim CommonUI directional navigation or left-stick support). `playtest_story.py US-112 --lint` remaining exit 2 without a Tier 4 script is expected and accepted until US-118.
+  - **D2 (PR #254 issue link):** Because AC-112.5 is deferred to US-118, PR #254 uses `Part of #111` (not `Closes #111`), keeping `Refs #57, #60, #61, #62` with no close/fix keywords elsewhere.
+  - **D3 (ExpeditionSelect empty-state copy):** The empty-state copy is the card's `"Coming Soon"` (`.tt-empty`, `Design/TinTally/ds/project/components/ExpeditionSelect/README.md:18`), replacing `"No expeditions available."`.
+  - **D4 (ExpeditionSelect Save slot & dev-card flag — resolves `ExpeditionSelect/README.md:44-45` `TODO(DECISION)`):** The Continue/New Game slot stays locked with `"Coming Soon"`. Dev cards are separated using a `bIsDevOnly` flag. `RefreshPlaylistsFromAssetManager()` derives `bIsDevOnly` from real asset metadata (`ExtraArgs` keys `"DevOnly"`/`"bIsDevOnly"` or Asset Registry tags `"bIsDevOnly"`/`"DevOnly"`, with a `TODO(DECISION)` noting that `ULyraUserFacingExperienceDefinition` itself has no native `bool bIsDevOnly` UPROPERTY until US-118 adds a Mordecai subclass or authors the `ExtraArgs` tag).
+  - **D5 (LoadingScreen random tips & Inventory keycap rule):** Wire random tip selection per load (persisted across loads so consecutive loads never repeat the previous tip) reading from `LoadingTipsTable` / `DT_LoadingTips` with built-in curated fallback. The `"Open your Inventory. Press I again to close it."` tip binds only `EKeys::I` on keyboard/mouse (no gamepad keycap) and is excluded from the random tip pool when the active input mode is Gamepad.
+- Source: PM calls (2026-12-10, Round 1 and Round 2, decided by the coordinator for Jeff for US-112 / issue #111 / PR #254).

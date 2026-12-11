@@ -81,6 +81,7 @@ public:
 	TArray<int32> GetRenderedBundleFrames() const;
 
 	const TArray<FSlateBrush>& GetBundleFrames() const { return BundleFrames; }
+	const TArray<FSlateBrush>& GetGhostBundleFrames() const { return GhostBundleFrames; }
 
 	static bool IsAllowedUsage(EMordecaiTallyUsage Candidate);
 

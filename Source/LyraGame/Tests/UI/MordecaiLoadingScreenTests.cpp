@@ -19,6 +19,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
@@ -28,7 +29,7 @@
 
 namespace MordecaiLoadingScreenTest
 {
-	/** The widget's non-empty TextBlock texts in tree order, as one string: "Project Mordecai | Loading...". */
+	/** The widget's non-empty visible TextBlock texts in tree order, as one string: "Project Mordecai | Loading...". */
 	FString DrawnTexts(const UUserWidget* Widget)
 	{
 		TArray<FString> Texts;
@@ -38,6 +39,17 @@ namespace MordecaiLoadingScreenTest
 			{
 				if (const UTextBlock* Text = Cast<UTextBlock>(Child))
 				{
+					// Skip collapsed/hidden subtrees (e.g. after ClearTip())
+					const UWidget* Cur = Text;
+					while (Cur)
+					{
+						if (Cur->GetVisibility() == ESlateVisibility::Collapsed
+							|| Cur->GetVisibility() == ESlateVisibility::Hidden)
+						{
+							return;
+						}
+						Cur = Cur->GetParent();
+					}
 					const FString String = Text->GetText().ToString();
 					if (!String.IsEmpty())
 					{
@@ -123,26 +135,30 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeWithoutAPlayer::RunTest(const FStri
 		return true;
 	}
 	TestTrue("the widget has a tree with a root", Screen->WidgetTree && Screen->WidgetTree->RootWidget);
-	if (Screen->WidgetTree)
+
+	// M5: restore exact DrawnTexts check (with default tip visible, and exact "Project Mordecai | Loading..." when tip is cleared)
+	UMordecaiLoadingScreenWidget* LoadingScreen = Cast<UMordecaiLoadingScreenWidget>(Screen);
+	const FString WithTipTexts = DrawnTexts(Screen);
+	const FString ExpectedPrefix = TEXT("Project Mordecai | Loading... | Tip | ");
+	TestTrue("drawn texts start with Project Mordecai | Loading... | Tip | <curated tip>",
+		WithTipTexts.StartsWith(ExpectedPrefix));
+	const FString RenderedTip = WithTipTexts.RightChop(ExpectedPrefix.Len());
+	bool bMatchesCuratedTip = false;
+	for (const FMordecaiLoadingTipRow& Row : UMordecaiLoadingScreenWidget::GetDefaultLoadingTips())
 	{
-		UTextBlock* Title = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("TitleText"));
-		UTextBlock* Status = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("StatusText"));
-		UTextBlock* TipLabel = Screen->WidgetTree->FindWidget<UTextBlock>(TEXT("TipLabelText"));
-		TestNotNull("TitleText", Title);
-		TestNotNull("StatusText", Status);
-		TestNotNull("TipLabelText", TipLabel);
-		if (Title)
+		if (Row.TipText.ToString() == RenderedTip)
 		{
-			TestEqualSensitive("TitleText shows Project Mordecai", Title->GetText().ToString(), FString(TEXT("Project Mordecai")));
+			bMatchesCuratedTip = true;
+			break;
 		}
-		if (Status)
-		{
-			TestEqualSensitive("StatusText shows Loading...", Status->GetText().ToString(), FString(TEXT("Loading...")));
-		}
-		if (TipLabel)
-		{
-			TestEqualSensitive("TipLabelText shows Tip", TipLabel->GetText().ToString(), FString(TEXT("Tip")));
-		}
+	}
+	TestTrue("rendered tip matches a curated default tip", bMatchesCuratedTip);
+
+	if (TestNotNull("LoadingScreen cast", LoadingScreen))
+	{
+		LoadingScreen->ClearTip();
+		TestEqualSensitive("drawn texts without tip are exact Project Mordecai | Loading...",
+			DrawnTexts(Screen), FString(TEXT("Project Mordecai | Loading...")));
 	}
 	TestEqualSensitive("the title comes from GetTitleText", UMordecaiLoadingScreenWidget::GetTitleText().ToString(),
 		FString(TEXT("Project Mordecai")));
@@ -181,9 +197,12 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeOnce::RunTest(const FString& Parame
 	// A rebuild reuses the widgets' names, so it replaces each one in place (same address, same count): only the
 	// state shows it. A second build would reset this text to the title.
 	Title->SetText(FText::FromString(TEXT("built once")));
+	const FString ExpectedBefore = DrawnTexts(Screen);
 
 	TestFalse("a second Initialize reports nothing new to initialize", Screen->Initialize());
-	TestEqualSensitive("the tree was not built again", Title->GetText().ToString(), FString(TEXT("built once")));
+	TestEqualSensitive("the tree was not built again (exact DrawnTexts unchanged)", DrawnTexts(Screen), ExpectedBefore);
+	TestTrue("exact DrawnTexts preserves built once | Loading...",
+		DrawnTexts(Screen).StartsWith(TEXT("built once | Loading...")));
 	return true;
 }
 
@@ -251,35 +270,66 @@ bool FMordecai_UI_LoadingScreen_NoLyraBranding::RunTest(const FString& Parameter
 	{
 		return true;
 	}
-	TArray<UWidget*> Widgets;
-	Screen->WidgetTree->GetAllWidgets(Widgets);
-	TestTrue("the screen has content", Widgets.Num() > 0);
-	for (const UWidget* Widget : Widgets)
+	// M5: Recursively walk the entire widget tree INCLUDING nested UUserWidget subtrees
+	// (UMordecaiTallyWidget, UMordecaiKeycapWidget), verifying no nested image, border brush,
+	// class name, or text anywhere references Lyra content.
+	int32 TotalInspected = 0;
+	TFunction<void(const UUserWidget*, int32)> AuditTreeRecursive = [&](const UUserWidget* Scope, int32 Depth)
 	{
-		const FString Name = Widget->GetName();
-		const FString ClassName = Widget->GetClass()->GetName();
-		TestFalse(*FString::Printf(TEXT("%s class (%s) is not Lyra"), *Name, *ClassName),
-			ClassName.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
-		if (Widget->IsA<UUserWidget>())
+		if (!Scope || !Scope->WidgetTree)
 		{
-			TestTrue(*FString::Printf(TEXT("nested user widget %s (%s) is a Mordecai Tin Tally widget"), *Name, *ClassName),
-				Widget->IsA<UMordecaiTallyWidget>() || Widget->IsA<UMordecaiKeycapWidget>());
+			return;
 		}
-		if (const UImage* Img = Cast<UImage>(Widget))
+		TArray<UWidget*> Widgets;
+		Scope->WidgetTree->GetAllWidgets(Widgets);
+		for (const UWidget* Widget : Widgets)
 		{
-			if (const UObject* Resource = Img->GetBrush().GetResourceObject())
+			++TotalInspected;
+			const FString Name = Widget->GetName();
+			const FString ClassName = Widget->GetClass()->GetName();
+			TestFalse(*FString::Printf(TEXT("%s class (%s) is not Lyra"), *Name, *ClassName),
+				ClassName.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+
+			if (const UUserWidget* Nested = Cast<UUserWidget>(Widget))
 			{
-				const FString ResPath = Resource->GetPathName();
-				TestFalse(*FString::Printf(TEXT("image %s resource (%s) is not Lyra"), *Name, *ResPath),
-					ResPath.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+				TestTrue(*FString::Printf(TEXT("nested user widget %s (%s) is a Mordecai Tin Tally widget"), *Name, *ClassName),
+					Nested->IsA<UMordecaiTallyWidget>() || Nested->IsA<UMordecaiKeycapWidget>());
+				AuditTreeRecursive(Nested, Depth + 1);
+			}
+
+			if (const UImage* Img = Cast<UImage>(Widget))
+			{
+				if (const UObject* Resource = Img->GetBrush().GetResourceObject())
+				{
+					const FString ResPath = Resource->GetPathName();
+					TestFalse(*FString::Printf(TEXT("image %s resource (%s) does not reference Lyra"), *Name, *ResPath),
+						ResPath.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+					TestTrue(*FString::Printf(TEXT("image %s resource (%s) comes from MordecaiCore Tin Tally or CommonInput stock"), *Name, *ResPath),
+						ResPath.StartsWith(TEXT("/MordecaiCore/UI/TinTally/"))
+						|| ResPath.StartsWith(TEXT("/Game/UI/Foundation/Platform/Input/")));
+				}
+			}
+
+			if (const UBorder* Border = Cast<UBorder>(Widget))
+			{
+				if (const UObject* Resource = Border->Background.GetResourceObject())
+				{
+					const FString ResPath = Resource->GetPathName();
+					TestFalse(*FString::Printf(TEXT("border %s resource (%s) does not reference Lyra"), *Name, *ResPath),
+						ResPath.Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+				}
+			}
+
+			if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
+			{
+				TestFalse(*FString::Printf(TEXT("%s does not name Lyra"), *Name),
+					Text->GetText().ToString().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
 			}
 		}
-		if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
-		{
-			TestFalse(*FString::Printf(TEXT("%s does not name Lyra"), *Name),
-				Text->GetText().ToString().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
-		}
-	}
+	};
+
+	AuditTreeRecursive(Screen, 0);
+	TestTrue("the screen and nested subtrees have content", TotalInspected > 0);
 	return true;
 }
 
@@ -407,10 +457,24 @@ bool FMordecai_UI_LoadingScreen_CookedFoundationAssetsAndTheme::RunTest(const FS
 		TestEqual("Throbber usage is LoadingThrobber", Throbber->GetUsage(), EMordecaiTallyUsage::LoadingThrobber);
 		TestEqual("Throbber max is 5 (single bundle)", Throbber->GetMax(), 5);
 		const TArray<FSlateBrush>& Frames = Throbber->GetBundleFrames();
+		const TArray<FSlateBrush>& GhostFrames = Throbber->GetGhostBundleFrames();
 		const UObject* AtlasObj = Frames.Num() > 1 ? Frames[1].GetResourceObject() : nullptr;
 		const FString AtlasPath = AtlasObj ? AtlasObj->GetPathName() : FString();
 		TestTrue("TallyThrobber uses cooked T_UI_TallyAtlas",
 			AtlasPath.Contains(TEXT("/MordecaiCore/UI/TinTally/Textures/T_UI_TallyAtlas")));
+		// V7: LitFrames[0] is blank (NoDrawType), and GhostFrames use atlas frame 0 (dotted capacity ghost, UV [0, 1/6])
+		if (TestEqual("LitFrames has 6 slices", Frames.Num(), 6))
+		{
+			TestEqual("LitFrames[0] is NoDrawType so blank frame shows dotted ghost only",
+				Frames[0].DrawAs, ESlateBrushDrawType::NoDrawType);
+		}
+		if (TestEqual("GhostFrames has 6 slices", GhostFrames.Num(), 6))
+		{
+			const FBox2f GhostUV = GhostFrames[5].GetUVRegion();
+			TestTrue("GhostFrames uses dotted frame 0 (UV.Min.X == 0, UV.Max.X == 1/6)",
+				FMath::IsNearlyEqual(GhostUV.Min.X, 0.f, 0.001f)
+				&& FMath::IsNearlyEqual(GhostUV.Max.X, 1.f / 6.f, 0.001f));
+		}
 
 		const int32 Frame0 = Screen->GetThrobberFrameIndex();
 		Screen->AdvanceThrobber(0.165f);
@@ -434,6 +498,114 @@ bool FMordecai_UI_LoadingScreen_CookedFoundationAssetsAndTheme::RunTest(const FS
 	{
 		TestTrue("HighContrast background uses HC Plate", Bg->GetBrushColor().Equals(HighContrast.Plate, 0.005f));
 		TestEqual("HighContrast background remains 100% opaque", Bg->GetBrushColor().A, 1.f);
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Mordecai.UI.LoadingScreen.RandomTipsAndGamepadExclusion (US-112, D5)
+// Verifies random tip selection per load from LoadingTipsTable / defaults,
+// never repeating the previous tip across consecutive loads, and ensuring the
+// "Press I again" Inventory tip binds keyboard I only and is excluded on gamepad.
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_LoadingScreen_RandomTipsAndGamepadExclusion,
+	"Mordecai.UI.LoadingScreen.RandomTipsAndGamepadExclusion",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_LoadingScreen_RandomTipsAndGamepadExclusion::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiLoadingScreenTest;
+
+	FLoadingScreenTestEnv Env;
+	if (!TestTrue("test world with a game instance", Env.Setup(*this)))
+	{
+		return true;
+	}
+
+	// 1. Default curated "Press I again" tip must bind keyboard I only (no gamepad glyph)
+	bool bFoundInventoryTip = false;
+	for (const FMordecaiLoadingTipRow& Row : UMordecaiLoadingScreenWidget::GetDefaultLoadingTips())
+	{
+		if (Row.TipText.ToString().Contains(TEXT("Press I again")))
+		{
+			bFoundInventoryTip = true;
+			TestEqual("Inventory tip KBMKey is I", Row.KBMKey, EKeys::I);
+			TestFalse("Inventory tip has NO GamepadKey (excluded on gamepad)", Row.GamepadKey.IsValid());
+		}
+	}
+	TestTrue("Default tips include the Inventory 'Press I again' tip", bFoundInventoryTip);
+
+	// 2. Consecutive default loads (separate widget instances) pick randomly and never repeat the previous tip
+	UMordecaiLoadingScreenWidget::ResetLastTipForTest();
+	TSet<FString> ObservedDefaultTips;
+	FString PrevTip;
+	for (int32 LoadIdx = 0; LoadIdx < 16; ++LoadIdx)
+	{
+		UMordecaiLoadingScreenWidget* Instance = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+		if (!TestNotNull("created loading screen instance", Instance))
+		{
+			return true;
+		}
+		const FString CurTip = Instance->GetTipTextWidget() ? Instance->GetTipTextWidget()->GetText().ToString() : FString();
+		TestFalse("each load selects a non-empty tip", CurTip.IsEmpty());
+		if (!PrevTip.IsEmpty())
+		{
+			TestNotEqual(*FString::Printf(TEXT("load %d never repeats previous load's tip"), LoadIdx), CurTip, PrevTip);
+		}
+		ObservedDefaultTips.Add(CurTip);
+		PrevTip = CurTip;
+	}
+	TestTrue("multiple distinct tips observed across loads", ObservedDefaultTips.Num() >= 2);
+
+	// 3. LoadingTipsTable override: random non-repeating selection + Gamepad excludes KBM-only "Press I again"
+	UDataTable* TipsTable = NewObject<UDataTable>(Env.WorldWrapper.GetTestWorld());
+	TipsTable->RowStruct = FMordecaiLoadingTipRow::StaticStruct();
+
+	FMordecaiLoadingTipRow RowA;
+	RowA.KBMKey = EKeys::I;
+	RowA.GamepadKey = FKey();
+	RowA.TipText = FText::FromString(TEXT("Open your Inventory. Press I again to close it."));
+	TipsTable->AddRow(TEXT("Inventory"), RowA);
+
+	FMordecaiLoadingTipRow RowB;
+	RowB.KBMKey = EKeys::F;
+	RowB.GamepadKey = EKeys::Gamepad_FaceButton_Left;
+	RowB.TipText = FText::FromString(TEXT("Table Tip Pickup"));
+	TipsTable->AddRow(TEXT("Pickup"), RowB);
+
+	FMordecaiLoadingTipRow RowC;
+	RowC.TipText = FText::FromString(TEXT("Table Tip Heavy Attack"));
+	TipsTable->AddRow(TEXT("Heavy"), RowC);
+
+	UMordecaiLoadingScreenWidget::ResetLastTipForTest();
+	UMordecaiLoadingScreenWidget* TableScreen = Cast<UMordecaiLoadingScreenWidget>(Env.CreateLikeTheManager());
+	TableScreen->SetLoadingTipsTable(TipsTable);
+
+	TSet<FString> ObservedTableTips;
+	FString PrevTableTip;
+	for (int32 i = 0; i < 16; ++i)
+	{
+		TableScreen->SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		const FString Cur = TableScreen->GetTipTextWidget()->GetText().ToString();
+		if (!PrevTableTip.IsEmpty())
+		{
+			TestNotEqual("table random selection never repeats back-to-back", Cur, PrevTableTip);
+		}
+		ObservedTableTips.Add(Cur);
+		PrevTableTip = Cur;
+	}
+	TestTrue("LoadingTipsTable supplied tips (observed >= 2)", ObservedTableTips.Num() >= 2);
+	TestTrue("LoadingTipsTable used custom table rows",
+		ObservedTableTips.Contains(TEXT("Table Tip Pickup")) || ObservedTableTips.Contains(TEXT("Table Tip Heavy Attack")));
+
+	// In Gamepad mode, the KBM-only "Press I again" tip is excluded every time
+	UMordecaiLoadingScreenWidget::ResetLastTipForTest();
+	for (int32 i = 0; i < 20; ++i)
+	{
+		TableScreen->SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily::Xbox);
+		const FString Cur = TableScreen->GetTipTextWidget()->GetText().ToString();
+		TestFalse("Gamepad mode excludes KBM-only 'Press I again' tip", Cur.Contains(TEXT("Press I again")));
 	}
 
 	return true;

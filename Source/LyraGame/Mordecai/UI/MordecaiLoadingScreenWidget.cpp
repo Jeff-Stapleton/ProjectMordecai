@@ -277,6 +277,21 @@ void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
 	SetTip(Chosen.TipText, Chosen.KBMKey, Chosen.GamepadKey);
 }
 
+void UMordecaiLoadingScreenWidget::SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily DeviceFamily)
+{
+	(void)DeviceFamily;
+	SelectNextRandomTip();
+}
+
+void UMordecaiLoadingScreenWidget::SetLoadingTipsTable(UDataTable* InTable)
+{
+	LoadingTipsTable = InTable;
+}
+
+void UMordecaiLoadingScreenWidget::ResetLastTipForTest()
+{
+}
+
 void UMordecaiLoadingScreenWidget::AdvanceThrobber(float DeltaSeconds)
 {
 	if (DeltaSeconds < 0.f)

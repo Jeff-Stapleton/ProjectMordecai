@@ -11,6 +11,7 @@
 
 class UBorder;
 class UCanvasPanel;
+class UCommonSession_HostSessionRequest;
 class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
@@ -21,6 +22,7 @@ class UOverlay;
 class UPanelWidget;
 class UTextBlock;
 class UVerticalBox;
+struct FAssetData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMordecaiExpeditionStartRequested, const FMordecaiExpeditionDescriptor&, Descriptor);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMordecaiExpeditionStartRequestedNative, const FMordecaiExpeditionDescriptor&);
@@ -65,6 +67,21 @@ public:
 		const ULyraUserFacingExperienceDefinition* Definition,
 		const FString& AssetPathOverride = FString(),
 		bool bIsDevOnly = false);
+
+	/** Reads dev-only flag from real playlist asset metadata (ExtraArgs / AssetRegistry tag). */
+	static bool IsDevOnlyPlaylistAsset(
+		const ULyraUserFacingExperienceDefinition* Definition,
+		const FAssetData* AssetData = nullptr);
+
+	/** Build the offline host session request used by the default Start hook (M2 testable). */
+	UCommonSession_HostSessionRequest* CreateOfflineSessionRequest(const FMordecaiExpeditionDescriptor& Descriptor) const;
+
+	/** Column navigation (Left/Right between columns; Up/Down inside dev column). */
+	void MoveFocusHorizontal(int32 Direction);
+	void MoveFocusVerticalInDevColumn(int32 Direction);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
+	UMordecaiExpeditionCard* GetFocusedCard() const;
 
 	/** Query Asset Manager for cooked Mordecai playlists (/MordecaiCore/) and populate the screen. */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|FrontEnd")
@@ -170,8 +187,6 @@ private:
 	void BuildDefaultLayout();
 	void RebuildCards();
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
-	void MoveFocusHorizontal(int32 Direction);
-	void MoveFocusVerticalInDevColumn(int32 Direction);
 	TArray<UMordecaiExpeditionCard*> GetAllFocusableCards() const;
 
 	UPROPERTY(Transient)

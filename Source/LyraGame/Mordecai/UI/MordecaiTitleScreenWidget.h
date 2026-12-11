@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	UMordecaiConfirmationDialog* GetActiveQuitDialog() const { return ActiveQuitDialog.Get(); }
 
+	TSubclassOf<UMordecaiExpeditionSelectScreen> GetExpeditionSelectScreenClass() const { return ExpeditionSelectScreenClass; }
+	TSubclassOf<UMordecaiConfirmationDialog> GetQuitDialogClass() const { return QuitDialogClass; }
+
 	/** Attach a UPrimaryGameLayout for headless tests without a CommonLocalPlayer UI policy. */
 	void SetTestPrimaryLayout(UPrimaryGameLayout* InLayout);
 

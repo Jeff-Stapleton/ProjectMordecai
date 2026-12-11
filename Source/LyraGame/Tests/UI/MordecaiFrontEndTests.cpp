@@ -6,8 +6,10 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonSessionSubsystem.h"
 #include "CommonTextBlock.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
@@ -275,6 +277,20 @@ bool FMordecai_UI_FrontEnd_TitleFallbackTreeAndCopy::RunTest(const FString& Para
 	TestTrue("hint bar contains Move", AllTexts.Contains(TEXT("Move")));
 	TestTrue("hint bar contains Select", AllTexts.Contains(TEXT("Select")));
 
+	// V3: arrow keycaps resolve cooked Tin Tally arrow glyphs on KBM (not text "Up"/"Down"/"Left"/"Right")
+	for (const FKey& ArrowKey : { EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right })
+	{
+		UMordecaiKeycapWidget* ArrowCap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
+		ArrowCap->SetPlayerContext(FLocalPlayerContext(Env.LocalPlayer, Env.WorldWrapper.GetTestWorld()));
+		ArrowCap->Initialize();
+		ArrowCap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		ArrowCap->SetKeyBindings(ArrowKey, FKey());
+		TestTrue(*FString::Printf(TEXT("KBM %s keycap resolves arrow glyph brush"), *ArrowKey.ToString()),
+			ArrowCap->HasStockGlyphBrush());
+		TestTrue(*FString::Printf(TEXT("KBM %s keycap uses T_UI_Glyph_arrow_*"), *ArrowKey.ToString()),
+			ArrowCap->GetGlyphAssetPath().Contains(TEXT("T_UI_Glyph_arrow_")));
+	}
+
 	return true;
 }
 
@@ -352,6 +368,13 @@ bool FMordecai_UI_FrontEnd_TitleActionsAndSafeQuit::RunTest(const FString& Param
 				QuitDialog->GetDesiredFocusTarget(), static_cast<UWidget*>(SafeBtn));
 		}
 
+		// M4: guard against opening a second quit dialog while one is already open
+		UMordecaiConfirmationDialog* FirstDialog = QuitDialog;
+		Title->HandleQuitRequested();
+		Title->TriggerBackAction();
+		TestEqual("second Quit/Back while dialog open does not increment open count", Title->GetQuitDialogOpenCount(), 1);
+		TestEqual("active quit dialog remains the original instance", Title->GetActiveQuitDialog(), FirstDialog);
+
 		// Cancel/safe-default does NOT quit
 		QuitDialog->TriggerSafeCancel();
 		TestFalse("cancelling quit dialog does not quit", Title->WasQuitExecuted());
@@ -361,7 +384,7 @@ bool FMordecai_UI_FrontEnd_TitleActionsAndSafeQuit::RunTest(const FString& Param
 	QuitDialog = nullptr;
 	Title->TriggerBackAction();
 	TestNotNull("Back on Title opens UMordecaiConfirmationDialog", QuitDialog);
-	TestEqual("Quit dialog opened twice (Quit + Back)", Title->GetQuitDialogOpenCount(), 2);
+	TestEqual("Quit dialog opened twice (Quit + Back after cancel)", Title->GetQuitDialogOpenCount(), 2);
 	if (QuitDialog)
 	{
 		// Confirm triggers the quit path (suppressed from exiting the test process)
@@ -377,10 +400,12 @@ bool FMordecai_UI_FrontEnd_TitleActionsAndSafeQuit::RunTest(const FString& Param
 }
 
 // ---------------------------------------------------------------------------
-// 3. Mordecai.UI.FrontEnd.NoLyraReachablePresentation (AC-112.3)
-// Walks every action binding, button, text, and nested widget across Title,
-// ExpeditionSelect, and LoadingScreen to prove zero routes to Host, Join,
-// Quickplay, Replay, Add Player, or Lyra sample surfaces.
+// 3. Mordecai.UI.FrontEnd.NoLyraReachablePresentation (AC-112.3, M2)
+// Real presentation proof: asserts actual bound OnClicked delegates and actual
+// pushed widget CLASSES on UI.Layer.Menu / UI.Layer.Modal for every control,
+// verifies Options/Credits have no handler and are non-focusable, verifies
+// ExpeditionCard Start builds an offline session request (no lobby/host/join),
+// and fails if any control is rebound to a Lyra class.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_FrontEnd_NoLyraReachablePresentation,
 	"Mordecai.UI.FrontEnd.NoLyraReachablePresentation",
@@ -408,23 +433,110 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 		return true;
 	}
 
-	// Populate ExpeditionSelect with a test Mordecai playlist descriptor
-	Expedition->SetExpeditions({
-		MakeTestDescriptor(
-			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_TestArena"),
-			TEXT("Mordecai Arena"),
-			TEXT("Dev test arena"),
-			TEXT("Project Mordecai diorama arena"),
-			true, true, false)
-	});
+	// 1. Configured target widget classes on Title must be Mordecai classes, never Lyra classes
+	UClass* ConfiguredExpClass = Title->GetExpeditionSelectScreenClass().Get();
+	UClass* ConfiguredQuitClass = Title->GetQuitDialogClass().Get();
+	TestTrue("ExpeditionSelectScreenClass is UMordecaiExpeditionSelectScreen (not Lyra)",
+		ConfiguredExpClass && ConfiguredExpClass->IsChildOf(UMordecaiExpeditionSelectScreen::StaticClass())
+		&& !ConfiguredExpClass->GetName().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+	TestTrue("QuitDialogClass is UMordecaiConfirmationDialog (not Lyra)",
+		ConfiguredQuitClass && ConfiguredQuitClass->IsChildOf(UMordecaiConfirmationDialog::StaticClass())
+		&& !ConfiguredQuitClass->GetName().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
 
-	const TArray<FMordecaiFrontEndActionBinding> TitleBindings = Title->GetRegisteredActionBindings();
-	const TArray<FMordecaiFrontEndActionBinding> ExpBindings = Expedition->GetRegisteredActionBindings();
+	// 2. Inspect actual OnClicked delegates on all 4 Title controls
+	UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton();
+	UMordecaiMenuTagButton* OptionsBtn = Title->GetOptionsButton();
+	UMordecaiMenuTagButton* CreditsBtn = Title->GetCreditsButton();
+	UMordecaiMenuTagButton* QuitBtn = Title->GetQuitButton();
+	if (!TestNotNull("PlayButton", PlayBtn) || !TestNotNull("OptionsButton", OptionsBtn)
+		|| !TestNotNull("CreditsButton", CreditsBtn) || !TestNotNull("QuitButton", QuitBtn))
+	{
+		return true;
+	}
 
-	// Non-empty assertions guarantee this test is genuinely RED before implementation
-	TestTrue("Title registers explicit action bindings (>= 4)", TitleBindings.Num() >= 4);
-	TestTrue("ExpeditionSelect registers explicit action bindings (>= 2)", ExpBindings.Num() >= 2);
+	TestTrue("PlayButton OnClicked delegate is bound", PlayBtn->OnClicked().IsBound());
+	TestTrue("QuitButton OnClicked delegate is bound", QuitBtn->OnClicked().IsBound());
+	TestFalse("OptionsButton has NO OnClicked handler bound", OptionsBtn->OnClicked().IsBound());
+	TestFalse("CreditsButton has NO OnClicked handler bound", CreditsBtn->OnClicked().IsBound());
+	TestFalse("OptionsButton is disabled and unfocusable", OptionsBtn->GetIsEnabled() || OptionsBtn->GetIsFocusable());
+	TestFalse("CreditsButton is disabled and unfocusable", CreditsBtn->GetIsEnabled() || CreditsBtn->GetIsFocusable());
 
+	// Broadcasting Options/Credits pushes NOTHING to MenuStack or ModalStack
+	OptionsBtn->OnClicked().Broadcast();
+	CreditsBtn->OnClicked().Broadcast();
+	TestNull("Options click pushes nothing to MenuStack", Env.MenuStack->GetActiveWidget());
+	TestNull("Options/Credits click pushes nothing to ModalStack", Env.ModalStack->GetActiveWidget());
+
+	// 3. Clicking Play pushes actual UMordecaiExpeditionSelectScreen onto UI.Layer.Menu
+	PlayBtn->OnClicked().Broadcast();
+	UCommonActivatableWidget* PushedMenuWidget = Env.MenuStack->GetActiveWidget();
+	if (TestNotNull("Play click pushed widget to UI.Layer.Menu", PushedMenuWidget))
+	{
+		TestTrue("Play pushed UMordecaiExpeditionSelectScreen class",
+			PushedMenuWidget->GetClass()->IsChildOf(UMordecaiExpeditionSelectScreen::StaticClass()));
+		TestFalse("Play pushed class is not Lyra",
+			PushedMenuWidget->GetClass()->GetName().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+		if (UMordecaiExpeditionSelectScreen* PushedExp = Cast<UMordecaiExpeditionSelectScreen>(PushedMenuWidget))
+		{
+			PushedExp->TriggerBackToTitle();
+		}
+	}
+
+	// 4. Clicking Quit pushes actual UMordecaiConfirmationDialog onto UI.Layer.Modal
+	QuitBtn->OnClicked().Broadcast();
+	UCommonActivatableWidget* PushedQuitModal = Env.ModalStack->GetActiveWidget();
+	if (TestNotNull("Quit click pushed widget to UI.Layer.Modal", PushedQuitModal))
+	{
+		TestTrue("Quit pushed UMordecaiConfirmationDialog class",
+			PushedQuitModal->GetClass()->IsChildOf(UMordecaiConfirmationDialog::StaticClass()));
+		TestFalse("Quit pushed class is not Lyra",
+			PushedQuitModal->GetClass()->GetName().Contains(TEXT("Lyra"), ESearchCase::IgnoreCase));
+		if (UMordecaiConfirmationDialog* Dialog = Cast<UMordecaiConfirmationDialog>(PushedQuitModal))
+		{
+			Dialog->TriggerSafeCancel();
+		}
+	}
+
+	// Back on Title also pushes UMordecaiConfirmationDialog onto UI.Layer.Modal
+	Title->TriggerBackAction();
+	UCommonActivatableWidget* PushedBackModal = Env.ModalStack->GetActiveWidget();
+	if (TestNotNull("Back on Title pushed widget to UI.Layer.Modal", PushedBackModal))
+	{
+		TestTrue("Back pushed UMordecaiConfirmationDialog class",
+			PushedBackModal->GetClass()->IsChildOf(UMordecaiConfirmationDialog::StaticClass()));
+		if (UMordecaiConfirmationDialog* Dialog = Cast<UMordecaiConfirmationDialog>(PushedBackModal))
+		{
+			Dialog->TriggerSafeCancel();
+		}
+	}
+
+	// 5. ExpeditionCard Start invokes Start hook whose default builds an Offline (no-lobby) session request
+	ULyraUserFacingExperienceDefinition* TestDef = NewObject<ULyraUserFacingExperienceDefinition>(Env.WorldWrapper.GetTestWorld());
+	TestDef->MapID = FPrimaryAssetId(FPrimaryAssetType(TEXT("Map")), FName(TEXT("/MordecaiCore/Game/Maps/DevTestMap")));
+	TestDef->ExperienceID = FPrimaryAssetId(FPrimaryAssetType(TEXT("LyraExperienceDefinition")), FName(TEXT("B_MordecaiArenaExperience")));
+	TestDef->TileTitle = FText::FromString(TEXT("Mordecai Arena"));
+	TestDef->TileSubTitle = FText::FromString(TEXT("Dev test arena"));
+	TestDef->TileDescription = FText::FromString(TEXT("Project Mordecai diorama arena"));
+	TestDef->bIsDefaultExperience = true;
+	TestDef->bShowInFrontEnd = true;
+
+	FMordecaiExpeditionDescriptor TestDesc = UMordecaiExpeditionSelectScreen::MakeDescriptorFromDefinition(
+		TestDef, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_TestArena"), false);
+	Expedition->SetExpeditions({ TestDesc });
+
+	const TArray<UMordecaiExpeditionCard*> Cards = Expedition->GetExpeditionCards();
+	if (TestEqual("1 expedition card created", Cards.Num(), 1))
+	{
+		TestTrue("ExpeditionCard OnExpeditionCardClicked is bound", Cards[0]->OnExpeditionCardClicked.IsBound());
+		UCommonSession_HostSessionRequest* OfflineRequest = Expedition->CreateOfflineSessionRequest(TestDesc);
+		if (TestNotNull("default Start hook builds a UCommonSession_HostSessionRequest", OfflineRequest))
+		{
+			TestEqual("default Start session request is Offline", OfflineRequest->OnlineMode, ECommonSessionOnlineMode::Offline);
+			TestFalse("default Start session request disables lobbies", OfflineRequest->bUseLobbies);
+		}
+	}
+
+	// 6. Walk all rendered text across all three screens for forbidden Lyra/multiplayer labels
 	const TArray<FString> ForbiddenTokens = {
 		TEXT("Host"),
 		TEXT("Join"),
@@ -442,31 +554,6 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 		TEXT("Exploder"),
 	};
 
-	auto CheckBindings = [&](const TCHAR* ScreenName, const TArray<FMordecaiFrontEndActionBinding>& Bindings)
-	{
-		for (const FMordecaiFrontEndActionBinding& Binding : Bindings)
-		{
-			const FString Combined = FString::Printf(TEXT("%s | %s | %s"),
-				*Binding.ActionId.ToString(), *Binding.DisplayLabel.ToString(), *Binding.RouteTarget);
-			for (const FString& Forbidden : ForbiddenTokens)
-			{
-				TestFalse(*FString::Printf(TEXT("%s binding '%s' does not route to forbidden '%s'"),
-					ScreenName, *Combined, *Forbidden),
-					Combined.Contains(Forbidden, ESearchCase::IgnoreCase));
-			}
-			// Options and Credits must not be enabled or focusable until US-113+
-			if (Binding.ActionId == TEXT("Options") || Binding.ActionId == TEXT("Credits"))
-			{
-				TestFalse(*FString::Printf(TEXT("%s '%s' is disabled"), ScreenName, *Binding.ActionId.ToString()), Binding.bEnabled);
-				TestFalse(*FString::Printf(TEXT("%s '%s' is non-focusable"), ScreenName, *Binding.ActionId.ToString()), Binding.bFocusable);
-			}
-		}
-	};
-
-	CheckBindings(TEXT("TitleScreen"), TitleBindings);
-	CheckBindings(TEXT("ExpeditionSelect"), ExpBindings);
-
-	// Walk all visible/constructed text across all three screens
 	auto CheckTexts = [&](const TCHAR* ScreenName, const UUserWidget* Screen)
 	{
 		TArray<FString> Texts;
@@ -513,6 +600,15 @@ bool FMordecai_UI_FrontEnd_ExpeditionSelectFallbackAndFiltering::RunTest(const F
 	TestEqualSensitive("Start copy", UMordecaiExpeditionSelectScreen::GetStartCopy().ToString(), FString(TEXT("Start")));
 	TestEqualSensitive("Move copy", UMordecaiExpeditionSelectScreen::GetMoveCopy().ToString(), FString(TEXT("Move")));
 	TestEqualSensitive("Back copy", UMordecaiExpeditionSelectScreen::GetBackCopy().ToString(), FString(TEXT("Back")));
+	// D3: Empty state copy matches ExpeditionSelect/README.md:18 ("Coming Soon")
+	TestEqualSensitive("Empty state copy is Coming Soon", UMordecaiExpeditionSelectScreen::GetEmptyStateCopy().ToString(), FString(TEXT("Coming Soon")));
+
+	// D4: IsDevOnlyPlaylistAsset reads real playlist asset metadata (ExtraArgs) instead of hard-coding false
+	ULyraUserFacingExperienceDefinition* MainAsset = NewObject<ULyraUserFacingExperienceDefinition>(Env.WorldWrapper.GetTestWorld());
+	ULyraUserFacingExperienceDefinition* DevAsset = NewObject<ULyraUserFacingExperienceDefinition>(Env.WorldWrapper.GetTestWorld());
+	DevAsset->ExtraArgs.Add(TEXT("DevOnly"), TEXT("1"));
+	TestFalse("non-dev playlist asset resolves bIsDevOnly=false", UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(MainAsset));
+	TestTrue("dev playlist asset with ExtraArgs DevOnly=1 resolves bIsDevOnly=true", UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(DevAsset));
 
 	// Playlist path filter accepts only /MordecaiCore/
 	TestTrue("accepts /MordecaiCore/ playlist",
@@ -558,7 +654,21 @@ bool FMordecai_UI_FrontEnd_ExpeditionSelectFallbackAndFiltering::RunTest(const F
 	TestNotNull("DevColumn fallback exists", Screen->GetDevColumnWidget());
 	TestNotNull("ActionBar fallback exists", Screen->GetActionBarWidget());
 	TestNotNull("LockedSlot fallback exists", Screen->GetLockedSlotWidget());
-	TestFalse("LockedSlot is never focusable", Screen->IsLockedSlotFocusable());
+	TestFalse("LockedSlot has no focusable controls", Screen->IsLockedSlotFocusable());
+	// M3 + V5: LockedSlotBorder stays enabled (not greyed-out pill), and IsLockedSlotFocusable tests real focusable elements
+	if (UBorder* LockedBorder = Cast<UBorder>(Screen->GetLockedSlotWidget()))
+	{
+		TestTrue("LockedSlotBorder stays enabled so .tt-empty is not greyed out", LockedBorder->GetIsEnabled());
+		if (UPanelWidget* InnerPanel = Cast<UPanelWidget>(LockedBorder->GetContent()))
+		{
+			UButton* ProbeBtn = Screen->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ProbeFocusableBtn"));
+			ProbeBtn->SetIsFocusable(true);
+			InnerPanel->AddChild(ProbeBtn);
+			TestTrue("IsLockedSlotFocusable detects a real focusable button inside LockedSlot", Screen->IsLockedSlotFocusable());
+			ProbeBtn->RemoveFromParent();
+			TestFalse("IsLockedSlotFocusable returns false after removing probe button", Screen->IsLockedSlotFocusable());
+		}
+	}
 
 	if (UCommonTextBlock* Header = Screen->GetHeaderTextWidget())
 	{
@@ -627,8 +737,14 @@ bool FMordecai_UI_FrontEnd_ExpeditionCardStartAndBackNavigation::RunTest(const F
 		TEXT("Dev test map"),
 		TEXT("An enemy-free floor with steps."),
 		false, true, true);
+	const FMordecaiExpeditionDescriptor DevDesc2 = MakeTestDescriptor(
+		TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest"),
+		TEXT("CombatTestMap"),
+		TEXT("Dev test map"),
+		TEXT("One dummy and one attacker."),
+		false, true, true);
 
-	Screen->SetExpeditions({ FirstDesc, DefaultDesc, DevDesc });
+	Screen->SetExpeditions({ FirstDesc, DefaultDesc, DevDesc, DevDesc2 });
 
 	const TArray<UMordecaiExpeditionCard*> PrimaryCards = Screen->GetExpeditionCards();
 	if (!TestEqual("2 primary expedition cards created", PrimaryCards.Num(), 2))
@@ -636,9 +752,51 @@ bool FMordecai_UI_FrontEnd_ExpeditionCardStartAndBackNavigation::RunTest(const F
 		return true;
 	}
 
-	// Default focus lands on bIsDefaultExperience card (index 1)
+	// Default focus lands on bIsDefaultExperience card (index 1) with visual focus ring + Start hint (V5)
 	TestEqual("desired focus target is default experience card",
 		Screen->GetDesiredFocusTarget(), static_cast<UWidget*>(PrimaryCards[1]));
+	TestEqual("default focused card on open is PrimaryCards[1]", Screen->GetFocusedCard(), PrimaryCards[1]);
+	TestTrue("default focused card has visual focus on open", PrimaryCards[1]->HasVisualFocus());
+
+	// M1: Dev-column navigation per ExpeditionSelect/README.md:36
+	// Left/Right moves between columns; Up/Down moves within the dev column (not across primary cards).
+#if !UE_BUILD_SHIPPING
+	const TArray<UMordecaiExpeditionCard*> DevCards = Screen->GetDevCards();
+	if (TestEqual("2 dev cards created", DevCards.Num(), 2))
+	{
+		// Up/Down on a primary card stays on the primary card
+		Screen->MoveFocusVerticalInDevColumn(+1);
+		TestEqual("Down on primary card does not move focus", Screen->GetFocusedCard(), PrimaryCards[1]);
+
+		// Right from rightmost primary card enters Dev column (skips locked slot)
+		Screen->MoveFocusHorizontal(+1);
+		TestEqual("Right from last primary card enters Dev column at DevCards[0]", Screen->GetFocusedCard(), DevCards[0]);
+
+		// Right again while in Dev column stays in Dev column (does NOT step to DevCards[1])
+		Screen->MoveFocusHorizontal(+1);
+		TestEqual("Right in Dev column does not step vertically", Screen->GetFocusedCard(), DevCards[0]);
+
+		// Down moves within Dev column to DevCards[1] and clamps without wrapping
+		Screen->MoveFocusVerticalInDevColumn(+1);
+		TestEqual("Down in Dev column moves to DevCards[1]", Screen->GetFocusedCard(), DevCards[1]);
+		Screen->MoveFocusVerticalInDevColumn(+1);
+		TestEqual("Down at bottom of Dev column clamps", Screen->GetFocusedCard(), DevCards[1]);
+
+		// Up returns to DevCards[0] and clamps
+		Screen->MoveFocusVerticalInDevColumn(-1);
+		TestEqual("Up in Dev column returns to DevCards[0]", Screen->GetFocusedCard(), DevCards[0]);
+
+		// Left from Dev column returns to rightmost primary card
+		Screen->MoveFocusHorizontal(-1);
+		TestEqual("Left from Dev column returns to last primary card", Screen->GetFocusedCard(), PrimaryCards[1]);
+
+		// Left from PrimaryCards[1] moves to PrimaryCards[0], Right returns to PrimaryCards[1]
+		Screen->MoveFocusHorizontal(-1);
+		TestEqual("Left moves between primary cards", Screen->GetFocusedCard(), PrimaryCards[0]);
+		Screen->MoveFocusHorizontal(+1);
+		TestEqual("Right returns to PrimaryCards[1]", Screen->GetFocusedCard(), PrimaryCards[1]);
+	}
+#endif
 
 	// Verify all required BindWidgetOptional fallbacks on UMordecaiExpeditionCard
 	UMordecaiExpeditionCard* ArenaCard = PrimaryCards[1];
@@ -678,7 +836,7 @@ bool FMordecai_UI_FrontEnd_ExpeditionCardStartAndBackNavigation::RunTest(const F
 
 #if !UE_BUILD_SHIPPING
 	TestTrue("DevColumn visible in non-Shipping builds when dev cards exist", Screen->IsDevColumnVisible());
-	TestEqual("1 dev card created", Screen->GetDevCards().Num(), 1);
+	TestEqual("2 dev cards created", Screen->GetDevCards().Num(), 2);
 #endif
 
 	return true;

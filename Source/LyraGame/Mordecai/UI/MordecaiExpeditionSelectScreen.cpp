@@ -149,6 +149,27 @@ FMordecaiExpeditionDescriptor UMordecaiExpeditionSelectScreen::MakeDescriptorFro
 	return Desc;
 }
 
+bool UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(
+	const ULyraUserFacingExperienceDefinition* Definition,
+	const FAssetData* AssetData)
+{
+	(void)Definition;
+	(void)AssetData;
+	return false;
+}
+
+UCommonSession_HostSessionRequest* UMordecaiExpeditionSelectScreen::CreateOfflineSessionRequest(
+	const FMordecaiExpeditionDescriptor& Descriptor) const
+{
+	(void)Descriptor;
+	return nullptr;
+}
+
+UMordecaiExpeditionCard* UMordecaiExpeditionSelectScreen::GetFocusedCard() const
+{
+	return nullptr;
+}
+
 UWidget* UMordecaiExpeditionSelectScreen::GetHeaderTagWidget() const { return HeaderTagBorder; }
 UWidget* UMordecaiExpeditionSelectScreen::GetRailWidget() const { return RailImage; }
 UWidget* UMordecaiExpeditionSelectScreen::GetLockedSlotWidget() const { return LockedSlotBorder; }

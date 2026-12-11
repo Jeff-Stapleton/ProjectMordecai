@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/DataTable.h"
 #include "InputCoreTypes.h"
+#include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 
 #include "MordecaiLoadingScreenWidget.generated.h"
@@ -72,6 +73,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
 	void SelectNextRandomTip();
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily DeviceFamily);
+
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void SetLoadingTipsTable(UDataTable* InTable);
+
+	static void ResetLastTipForTest();
 
 	/** Deterministic step for the Tin Tally throbber loop (also driven by NativeTick). */
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
