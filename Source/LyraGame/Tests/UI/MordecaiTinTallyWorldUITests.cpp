@@ -2779,7 +2779,7 @@ bool FMordecai_UI_EnemyTag_RipostePlainTagAndUnclippedMouseKeycap::RunTest(const
 
 	// Mouse keycap primitive must be a rounded square (radius 8 outer / 6 inner), NOT near-circular (10,10,12,12)
 	const FMordecaiUIPrimitiveSpec MouseSpec = FMordecaiUIPrimitiveBuilder::Keycap(
-		Diorama, EMordecaiKeycapShape::Mouse, EMordecaiKeycapState::Idle, EMordecaiUITheme::Diorama);
+		Diorama, EMordecaiKeycapShape::Mouse, EMordecaiKeycapState::Normal, EMordecaiUITheme::Diorama);
 	if (TestTrue("Mouse keycap spec has lip and face layers", MouseSpec.Layers.Num() >= 2))
 	{
 		TestEqual("Mouse keycap outer frame is a rounded square (radius 8)",
