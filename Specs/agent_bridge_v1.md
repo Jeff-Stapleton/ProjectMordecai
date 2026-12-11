@@ -519,3 +519,19 @@ Visible `UMordecaiItemCardWidget` widgets reported in `state.widgets[]` carry an
 - `last_text` (string or `null`): text of the bottom-most visible non-empty `UTextBlock` inside the card
 - `last_text_rect` (`[x, y, w, h]` or `null`): viewport rect of `last_text`
 - `all_texts_inside_card` (bool): `true` when every visible non-empty `UTextBlock` inside the card lies within `card_rect` (within 1.5 px tolerance).
+
+## 11. Front-end screen metadata in `widgets[]` (US-112)
+
+Visible `UMordecaiTitleScreenWidget`, `UMordecaiExpeditionSelectScreen`, and `UMordecaiLoadingScreenWidget` instances reported in `state.widgets[]` carry screen metadata objects alongside `texts` and `buttons`:
+
+- `title` (`UMordecaiTitleScreenWidget`):
+  - `title` (string), `tagline` (string), `version_visible` (bool)
+  - `wordmark_plate_rect`, `rail_rect`, `action_bar_rect` (`[x, y, w, h]` or `null`)
+  - `buttons[]`: `{id, label, center, rect, enabled, focusable, unavailable, focused}` for every visible `UMordecaiMenuTagButton` (also appended to `widgets[].buttons` so `click_button` resolves `"Play"` / `"Quit"`).
+- `expedition` (`UMordecaiExpeditionSelectScreen`):
+  - `header` (string), `empty_state_visible` (bool), `dev_column_visible` (bool), `locked_slot_focusable` (bool)
+  - `header_tag_rect`, `rail_rect`, `locked_slot_rect`, `action_bar_rect` (`[x, y, w, h]` or `null`)
+  - `cards[]`: `{id, label, subtitle, description, kicker, dev_only, enabled, focusable, focused, center, rect}` for every visible `UMordecaiExpeditionCard` (also appended to `widgets[].buttons` so `click_button` resolves card titles like `"Mordecai Arena"`).
+- `loading` (`UMordecaiLoadingScreenWidget`):
+  - `title` (string), `status` (string), `tip_visible` (bool), `tip_label` (string), `tip_text` (string), `throbber_frame` (int)
+  - `background_rect`, `tip_border_rect` (`[x, y, w, h]` or `null`).

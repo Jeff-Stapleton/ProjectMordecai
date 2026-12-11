@@ -62,6 +62,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tin Tally|Tally")
 	void SetSealOnEnamel(bool bNewSealOnEnamel);
 
+	/** Apply an explicit theme snapshot (used by gallery fixtures and theme-forwarding parents). */
+	UFUNCTION(BlueprintCallable, Category = "Tin Tally|Tally")
+	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
+
 	/** Configure the cooked atlas slices used by native and non-Shipping fixtures. */
 	void SetFrameBrushes(
 		const TArray<FSlateBrush>& NewBundleFrames,
@@ -81,6 +85,7 @@ public:
 	TArray<int32> GetRenderedBundleFrames() const;
 
 	const TArray<FSlateBrush>& GetBundleFrames() const { return BundleFrames; }
+	const TArray<FSlateBrush>& GetGhostBundleFrames() const { return GhostBundleFrames; }
 
 	static bool IsAllowedUsage(EMordecaiTallyUsage Candidate);
 

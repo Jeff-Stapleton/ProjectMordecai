@@ -252,6 +252,12 @@ void UMordecaiKeycapWidget::SetVisualState(EMordecaiKeycapState InState)
 	RefreshVisuals();
 }
 
+void UMordecaiKeycapWidget::SetUseCenteredFrontEndPadding(bool bEnable)
+{
+	bUseCenteredFrontEndPadding = bEnable;
+	RefreshVisuals();
+}
+
 void UMordecaiKeycapWidget::SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily InFamily)
 {
 	PreviewDeviceFamilyOverride = InFamily;
@@ -381,9 +387,18 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			KeycapGlyph->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UOverlaySlot* GlyphSlot = Cast<UOverlaySlot>(KeycapGlyph->Slot))
 			{
-				GlyphSlot->SetPadding(bPressed
-					? FMargin(4.f, 5.f, 4.f, 4.f)
-					: FMargin(4.f, 3.f, 4.f, 6.f));
+				if (bUseCenteredFrontEndPadding)
+				{
+					GlyphSlot->SetPadding(bPressed
+						? FMargin(4.f, 5.f, 4.f, 3.f)
+						: FMargin(4.f, 3.f, 4.f, 7.f));
+				}
+				else
+				{
+					GlyphSlot->SetPadding(bPressed
+						? FMargin(4.f, 5.f, 4.f, 4.f)
+						: FMargin(4.f, 3.f, 4.f, 6.f));
+				}
 			}
 		}
 		else
@@ -405,9 +420,30 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			KeycapLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UOverlaySlot* LabelSlot = Cast<UOverlaySlot>(KeycapLabel->Slot))
 			{
-				LabelSlot->SetPadding(bPressed
-					? FMargin(4.f, 3.f, 4.f, 3.f)
-					: FMargin(4.f, 1.f, 4.f, 5.f));
+				if (bUseCenteredFrontEndPadding)
+				{
+					// D12 / R1: 32px front-end caps with >= 6 design px/side horizontal clearance,
+					// 32px square minimum (single-letter F: 14 + 18 = 32px), and vertically centred ink.
+					KeycapLabel->SetLineHeightPercentage(1.0f);
+					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 12.f : 9.f;
+					const FString LabelStr = CachedDisplayText.ToString();
+					const bool bHasDescender = LabelStr.Contains(TEXT("g"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("j"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("p"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("q"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("y"), ESearchCase::CaseSensitive);
+					const float NormalTop = bHasDescender ? 1.f : 2.f;
+					const float NormalBot = bHasDescender ? 3.f : 2.f;
+					LabelSlot->SetPadding(bPressed
+						? FMargin(PadH, NormalTop + 1.f, PadH, FMath::Max(0.f, NormalBot - 1.f))
+						: FMargin(PadH, NormalTop, PadH, NormalBot));
+				}
+				else
+				{
+					LabelSlot->SetPadding(bPressed
+						? FMargin(4.f, 3.f, 4.f, 3.f)
+						: FMargin(4.f, 1.f, 4.f, 5.f));
+				}
 			}
 		}
 		else

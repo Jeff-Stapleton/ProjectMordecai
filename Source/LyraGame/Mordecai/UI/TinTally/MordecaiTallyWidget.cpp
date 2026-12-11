@@ -240,6 +240,13 @@ void UMordecaiTallyWidget::Refresh()
 	}
 }
 
+void UMordecaiTallyWidget::ApplyExplicitTheme(
+	EMordecaiUITheme Theme,
+	const FMordecaiUIThemeColors& Colors)
+{
+	ApplyTheme(Theme, Colors);
+}
+
 void UMordecaiTallyWidget::ApplyTheme(
 	EMordecaiUITheme Theme,
 	const FMordecaiUIThemeColors& Colors)
