@@ -318,7 +318,7 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         self.assertFalse(res_extra["passed"], res_extra)
 
         # Collapsed zero-footprint non-crit enemy indicator alongside live crit indicator passes
-        with_collapsed_dummy = _clean_marketing_state(extra_widgets=[
+        with_collapsed_dummy = _clean_marketing_state(widgets=[
             {
                 "class": "MordecaiEnemyIndicatorWidget",
                 "name": "MordecaiEnemyIndicatorWidget_Dummy",
