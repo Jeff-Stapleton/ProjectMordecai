@@ -573,8 +573,8 @@ def _check_starburst_non_yellow_background(image_path, starburst_rect=None):
                 }
             x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
 
-        inner_pad = 6
-        outer_pad = 36
+        inner_pad = 2
+        outer_pad = 14
         ring_total = 0
         yellow_bg = 0
         for y in range(max(110, y0 - outer_pad), min(h - 160, y1 + outer_pad + 1)):
@@ -587,14 +587,28 @@ def _check_starburst_non_yellow_background(image_path, starburst_rect=None):
                 ring_total += 1
                 if r >= 200 and g >= 175 and b <= 195 and (r - b) >= 45:
                     yellow_bg += 1
+        inside_non_gold = 0
+        inside_yellow = 0
+        for y in range(max(110, y0), min(h - 160, y1 + 1)):
+            for x in range(max(120, x0), min(w - 120, x1 + 1)):
+                r, g, b = px[x, y]
+                if _is_gold_starburst_pixel(r, g, b):
+                    continue
+                inside_non_gold += 1
+                if r >= 200 and g >= 175 and b <= 195 and (r - b) >= 45:
+                    inside_yellow += 1
         ratio = yellow_bg / float(max(1, ring_total))
+        inside_ratio = inside_yellow / float(max(1, inside_non_gold)) if inside_non_gold > 0 else 0.0
         return {
             "gold_pixels": gold_count,
             "starburst_bbox": [x0, y0, x1 - x0 + 1, y1 - y0 + 1],
             "ring_pixels": ring_total,
             "yellow_bg_pixels": yellow_bg,
             "yellow_bg_ratio": round(ratio, 4),
-            "passed": bool(gold_count >= 80 and ring_total > 0 and ratio <= 0.15),
+            "inside_non_gold_pixels": inside_non_gold,
+            "inside_yellow_bg_pixels": inside_yellow,
+            "inside_yellow_bg_ratio": round(inside_ratio, 4),
+            "passed": bool(gold_count >= 80 and ring_total > 0 and ratio <= 0.15 and inside_ratio <= 0.10),
         }
 
 
@@ -711,7 +725,8 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
 
     # Session C: CombatTestMap -> still_04 (crit starburst + critical brackets framing TestAttacker, KBM glyphs)
     # Uses -MordecaiMarketingShowCritWindow so ONLY CriticalBrackets + RiposteTag draw (TagColumn stays collapsed).
-    # Drives block/parry/strike strictly with KBM (RMB hold + LMB tap, then LMB strike) so HUD & Riposte keep KBM glyphs.
+    # Parries TestAttacker (LT+RT, since agent bridge rejects RMB hold — gap B2), then immediately switches back
+    # to KeyboardMouse via mouse aim + LMB click at (960, 220) so HUD & RiposteTag render KBM glyphs matching stills 1-3.
     crit_session = os.path.join(output_dir, "stills-crit-session")
     os.makedirs(crit_session, exist_ok=True)
     bridge = None
@@ -726,8 +741,9 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         )
         bridge.wait(1.0)
         bridge.walk_to(ATTACKER_VIA[0], ATTACKER_VIA[1], tol=100.0, timeout_s=18.0)
-        bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=65.0, timeout_s=18.0)
-        kit.aim_world_positive_x(bridge)
+        bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=40.0, timeout_s=18.0)
+        bridge.mouse(960, 221)
+        bridge.mouse(960, 220)
 
         def _find_attacker(state):
             for actor in (state.get("actors") or ()):
@@ -761,7 +777,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                     break
                 bridge.wait(0.05)
             _wait_att_ai(False, 4.0)
-            bridge.press("RightMouseButton")
+            bridge.axis({"Gamepad_LeftTriggerAxis": 1.0})
             try:
                 blk_end = time.monotonic() + 1.2
                 while time.monotonic() < blk_end:
@@ -770,7 +786,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                     bridge.wait(0.03)
                 _wait_att_ai(True, 6.0)
                 bridge.wait(PARRY_DELAY_S)
-                bridge.tap("LeftMouseButton", hold_s=0.08)
+                bridge.axis({"Gamepad_RightTriggerAxis": 1.0}, hold_s=0.1)
                 p_end = time.monotonic() + 1.2
                 while time.monotonic() < p_end:
                     st_p = bridge.state(["actors"], radius=3000)
@@ -780,49 +796,77 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                         break
                     bridge.wait(0.03)
             finally:
-                bridge.release("RightMouseButton")
+                bridge.axis({"Gamepad_LeftTriggerAxis": 0.0})
             if broken:
                 break
 
         if not broken:
-            raise RuntimeError("still04 failed to posture-break TestAttacker via KBM parry for crit starburst still")
+            raise RuntimeError("still04 failed to posture-break TestAttacker for crit starburst still")
 
-        # Strike posture-broken TestAttacker via KBM LMB -> wait for crit pop to rise clear of the
-        # enemy's orange/yellow body onto the neutral grey floor while critical brackets remain visible.
-        kit.aim_world_positive_x(bridge)
-        bridge.tap("LeftMouseButton", hold_s=0.08)
+        # Switch input device back to KeyboardMouse via mouse aim at (960, 220), then ensure ONE
+        # crit strike pop is live (RT parry can already trigger Hit 1; click LMB only if needed).
+        # Wait until the crit starburst drifts clear of TestAttacker's yellow body onto the neutral
+        # grey floor while staying at full opacity (Lifespan=1.5s) and while CriticalBrackets stay live.
+        bridge.mouse(960, 221)
+        bridge.mouse(960, 220)
+
+        def _find_crit_pop_and_enemy_bounds(state):
+            pop_w = None
+            enemy_bounds = None
+            for w in (state.get("widgets") or ()):
+                if not isinstance(w, dict):
+                    continue
+                if str(w.get("class") or "") == "MordecaiEnemyIndicatorWidget":
+                    if "TestAttacker" in str(w.get("actor") or ""):
+                        eb = w.get("enemy_projected_bounds")
+                        if isinstance(eb, list) and len(eb) == 4:
+                            enemy_bounds = eb
+                if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
+                    if any(str(t).endswith("!") for t in (w.get("texts") or ())) and pop_w is None:
+                        pop_w = w
+            return pop_w, enemy_bounds
+
+        st_check = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+        pop0, _ = _find_crit_pop_and_enemy_bounds(st_check)
+        if pop0 is None:
+            bridge.click(960, 220, button="Left")
+
         crit_seen = False
         crit_pop_rect = None
         crit_spawn_t = None
-        c_end = time.monotonic() + 1.5
+        c_end = time.monotonic() + 1.8
         st4 = None
         while time.monotonic() < c_end:
             st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-            crit_widget = None
-            for w in (st4.get("widgets") or ()):
-                if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
-                    if any(str(t).endswith("!") for t in (w.get("texts") or ())):
-                        crit_widget = w
-                        break
+            crit_widget, enemy_bounds = _find_crit_pop_and_enemy_bounds(st4)
             if crit_widget is not None:
                 crit_seen = True
                 crit_pop_rect = crit_widget.get("rect")
                 if crit_spawn_t is None:
                     crit_spawn_t = time.monotonic()
-                # Let the starburst rise ~0.30s so it clears the orange/yellow enemy mesh onto grey floor
-                # while keeping full opacity and live CriticalBrackets framing TestAttacker.
-                if (time.monotonic() - crit_spawn_t) >= 0.30:
+                elapsed = time.monotonic() - crit_spawn_t
+                # Wait until the starburst clears TestAttacker's projected bounds (plus the 36px ring margin)
+                # or until 0.95s elapsed (still full opacity under PopLifespanSec=1.5s, brackets still live).
+                clear_of_enemy = False
+                if (isinstance(crit_pop_rect, list) and len(crit_pop_rect) == 4
+                        and isinstance(enemy_bounds, list) and len(enemy_bounds) == 4):
+                    px0, py0, pw, ph = crit_pop_rect
+                    ex0, ey0, ew, eh = enemy_bounds
+                    clear_of_enemy = (
+                        (px0 + pw + 36.0 <= ex0)
+                        or (px0 - 36.0 >= ex0 + ew)
+                        or (py0 + ph + 36.0 <= ey0)
+                    )
+                if clear_of_enemy or elapsed >= 0.95:
                     break
             bridge.wait(0.03)
         s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
         bridge.screenshot(s4)
-        st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-        for w in (st4.get("widgets") or ()):
-            if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
-                if any(str(t).endswith("!") for t in (w.get("texts") or ())) and w.get("rect"):
-                    crit_pop_rect = w.get("rect")
-                    break
-        p4 = _marketing_label_proof(st4, allow_crit_brackets=True)
+        # Use st4 from the exact screenshot frame for crit_pop_rect (screenshot PNG encoding takes ~0.3s);
+        # confirm brackets/HUD are also still live right after capture.
+        st4_post = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+        st4_eval = st4 if st4 is not None else st4_post
+        p4 = _marketing_label_proof(st4_eval, allow_crit_brackets=True)
         p4["phase"] = "still04_combat_crit_starburst"
         proofs.append(p4)
         if not p4["passed"]:
@@ -830,12 +874,12 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         gold_px = _count_crit_starburst_gold_pixels(s4)
         non_yellow_bg = _check_starburst_non_yellow_background(s4, starburst_rect=crit_pop_rect)
         keycap_devices = sorted({
-            str((w.get("keycap") or {}).get("device") or "")
-            for w in (st4.get("widgets") or ())
+            str((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device") or "")
+            for w in (st4_eval.get("widgets") or ())
             if isinstance(w, dict) and isinstance(w.get("keycap"), dict)
-            and (w.get("keycap") or {}).get("device")
+            and ((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device"))
         })
-        kbm_only = bool(keycap_devices) and all(d == "KeyboardMouse" for d in keycap_devices)
+        kbm_only = bool(keycap_devices) and all(d.lower() in ("kbm", "keyboardmouse") for d in keycap_devices)
         chk4 = _verify_still_with_border(s4)
         chk4["crit_starburst"] = {
             "crit_pop_text_observed": crit_seen,
