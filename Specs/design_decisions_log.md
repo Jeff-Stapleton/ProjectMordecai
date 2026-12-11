@@ -817,3 +817,17 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **Round 5 PM call (2026-12-11, D12):**
   - **D12 (Front-end keycap size):** Follows the Keycap card (`Design/TinTally/ds/project/components/Keycap/README.md:33`): front-end caps are **32 px tall** in hint bars, hint pills, and button leads. Width is sized to the label, with at least **6 design px horizontal padding per side** and a **32 px minimum**, so single-letter caps (`F`) are square (`32x32`). Keep Round 4's **8 px** inter-cap gap. Replaces Round 4's `34 px` minimum and `48.4 px` tall caps.
 - Source: PM calls (2026-12-10 Rounds 1–3; 2026-12-11 Round 5 D12, decided by the coordinator for Jeff for US-112 / issue #111 / PR #254).
+
+---
+
+## 2026-12-11 — DECIDED (coordinator for Jeff): US-118 Tin Tally Front-end Content and Backdrop PM calls (P1–P8, issue #112)
+
+- **P1 (Grey-box toy-island backdrop):** Author a grey-box toy-island-in-a-display-case backdrop on `L_LyraFrontEnd` (not a static texture, not the Lyra lobby), built from existing VerdantWilds terrain kit pieces plus clean diorama plinth, lantern, and ambient lighting, framed with `x=0..940` clear on the left for `TitleScreen` and a subtle camera shift on `ExpeditionSelect`. Replaceable in a future art pass.
+- **P2 (Front-end experience & startup/splitscreen cleanup):** Point `B_LyraFrontendStateComponent::MainScreenClass` to `UMordecaiTitleScreenWidget`; drop `W_LyraStartup` (`PressStartScreenClass`), `B_LoadRandomLobbyBackground` on `L_LyraFrontEnd`, and `GameFeatureAction_SplitscreenConfig` on `B_LyraFrontEnd_Experience` (#61).
+- **P3 (Sample plugins & playlists):** Disable `ShooterCore`, `ShooterMaps`, `TopDownArena`, `ShooterExplorer`, and `ShooterTests` in `ProjectMordecai.uproject` (do not delete plugin folders); stop cooking `/Game/System/Playlists` (`DA_Frontend`, `DA_ExamplePlaylist`) and clean sample-plugin config references after verifying zero Mordecai asset dependencies via the Asset Registry.
+- **P4 (Dev-only playlists):** Keep `DA_Mordecai_Arena` untouched; author `DA_Mordecai_MovementTest` (`MovementTestMap`) and `DA_Mordecai_CombatTest` (`CombatTestMap`) under `/MordecaiCore/System/Playlists/` with `B_MordecaiArenaExperience` and `ExtraArgs` `bIsDevOnly=true` (visible in non-Shipping dev column, hidden in Shipping).
+- **P5 (Options & Credits):** Keep `"Options"` and `"Credits"` disabled and non-focusable on `TitleScreen` until US-113+; never route to Lyra options or credits.
+- **P6 (`UCommonBoundActionBar` hint bars):** Replace both `UBorder`-based hint bars on `UMordecaiTitleScreenWidget` and `UMordecaiExpeditionSelectScreen` with a `UCommonBoundActionBar` subclass (`UMordecaiBoundActionBar`) whose entry widget (`UMordecaiBoundActionButton`) wraps `UMordecaiKeycapWidget` and reflects real registered CommonUI actions.
+- **P7 (Quit dialog labels):** Keep US-109's `"Yes"` / `"No"` labels on `UMordecaiConfirmationDialog`; verb labels stay in #247.
+- **P8 (`DT_LoadingTips`):** Author cooked `/MordecaiCore/UI/TinTally/DT_LoadingTips` (`FMordecaiLoadingTipRow`) with accurate Mordecai combat/controls tips matching `Specs/control_bindings_v1.1.md`, loaded by `UMordecaiLoadingScreenWidget`.
+- Source: PM call (coordinator for Jeff), 2026-12-11, for US-118 / issue #112.

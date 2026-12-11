@@ -52,7 +52,19 @@ The story changes/saves the front-end experience, playlist/card/icon and backdro
 - **Visible on screen:** Mordecai title/backdrop/expedition/loading only, then the Mordecai arena/HUD
 - **Proof:** Tier 3 front-end boot, Tier 4 experience and focus checks, both-theme preview comparisons
 - **Tier 4 script:** `Scripts/playtests/us118_front_end.py` with fake-bridge tests
-- **Steps:** paste generated `--plan` table and require `--lint` exit 0
+- **Steps:**
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `title_ready_kbm` | boot L_LyraFrontEnd -> UMordecaiTitleScreenWidget visible with exact copy, zero Lyra/hostname text, Options/Credits disabled & non-focusable, Play focused, and UCommonBoundActionBar entries ('Move', 'Select') visible through bridge | AC-118.1, AC-118.2, AC-118.7 |
+| 2 | `title_nav_kbm_and_pad` | KBM Down/Up and Gamepad D-pad Down/Up move focus Play <-> Quit skipping disabled tags and switch CommonInput between MouseAndKeyboard and Gamepad | AC-118.7 |
+| 3 | `title_quit_cancel_from_play` | with Play focused, tap Escape -> UMordecaiConfirmationDialog opens with safe button ('No') focused; tap Escape -> dialog closes and focus returns to Play | AC-118.5 |
+| 4 | `title_quit_cancel_from_quit` | navigate to Quit (non-default tag), tap Gamepad B -> UMordecaiConfirmationDialog opens with safe button ('No') focused; tap Gamepad B -> dialog closes and focus returns to Quit | AC-118.5 |
+| 5 | `open_expedition_select` | navigate to Play and tap Enter -> UMordecaiExpeditionSelectScreen opens with exact header, 'Mordecai Arena' playlist fields, non-focusable locked slot, dev test cards, and UCommonBoundActionBar entries ('Move', 'Start', 'Back') | AC-118.1, AC-118.4, AC-118.7 |
+| 6 | `expedition_nav_columns_and_dev` | KBM & Gamepad Left/Right navigate between primary and dev columns and Up/Down navigate inside the dev column, returning to Mordecai Arena | AC-118.7 |
+| 7 | `expedition_back_to_title` | tap Escape on ExpeditionSelect -> returns cleanly to UMordecaiTitleScreenWidget; tap Enter on Play -> re-opens ExpeditionSelect | AC-118.4, AC-118.7 |
+| 8 | `start_arena_and_loading` | tap Enter on Mordecai Arena -> travels through UMordecaiLoadingScreenWidget ('Project Mordecai', 'Loading...', 'Tip') into DevTestMap with B_MordecaiArenaExperience and live player pawn | AC-118.4, AC-118.2 |
+
 - **Playable alone:** YES with US-112
 
 ## Definition of Done
@@ -68,4 +80,15 @@ The story changes/saves the front-end experience, playlist/card/icon and backdro
 - [ ] Pushed; story moves to `stories/done/` only after all checks pass
 
 ## Completion Notes
-<Filled in by the implementing agent.>
+
+### PM Calls Logged (2026-12-11 — PM call (coordinator for Jeff))
+- **P1:** Grey-box toy-island-in-a-display-case backdrop on `L_LyraFrontEnd` (not a static texture, not the Lyra lobby), using existing VerdantWilds terrain kit pieces plus clean diorama plinth/lantern/ambient lighting, camera framed for TitleScreen (`x=0..940` clear left) and subtle camera shift on ExpeditionSelect. Replaceable in a future art pass.
+- **P2:** Point `B_LyraFrontendStateComponent` `MainScreenClass` to `UMordecaiTitleScreenWidget`; drop `W_LyraStartup` (`PressStartScreenClass`), `B_LoadRandomLobbyBackground`, and `GameFeatureAction_SplitscreenConfig` (#61).
+- **P3:** Disable `ShooterCore`, `ShooterMaps`, `TopDownArena`, `ShooterExplorer`, `ShooterTests` in `ProjectMordecai.uproject` (keep plugin folders on disk); stop cooking `/Game/System/Playlists` (`DA_Frontend`, `DA_ExamplePlaylist`) and clean sample-plugin config references after Asset Registry check.
+- **P4:** Keep `DA_Mordecai_Arena` untouched; add `DA_Mordecai_MovementTest` (`MovementTestMap`) and `DA_Mordecai_CombatTest` (`CombatTestMap`) under `/MordecaiCore/System/Playlists/` with `B_MordecaiArenaExperience` and `ExtraArgs` `bIsDevOnly=true` (shown in non-Shipping dev column, hidden in Shipping).
+- **P5:** Keep Options and Credits disabled and non-focusable on TitleScreen until US-113+; never route to Lyra.
+- **P6:** Replace both `UBorder` hint bars on `UMordecaiTitleScreenWidget` and `UMordecaiExpeditionSelectScreen` with a `UCommonBoundActionBar` subclass (`UMordecaiBoundActionBar`) whose entry widget (`UMordecaiBoundActionButton`) wraps `UMordecaiKeycapWidget`.
+- **P7:** Reuse US-109 `"Yes"` / `"No"` labels on `UMordecaiConfirmationDialog` for Quit (#247 owns verb labels).
+- **P8:** Author cooked `/MordecaiCore/UI/TinTally/DT_LoadingTips` (`FMordecaiLoadingTipRow`) matching `Specs/control_bindings_v1.1.md`, loaded by `UMordecaiLoadingScreenWidget`.
+
+(Verification runs pending implementation.)
