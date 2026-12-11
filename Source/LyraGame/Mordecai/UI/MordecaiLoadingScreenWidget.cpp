@@ -11,6 +11,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "Misc/PackageName.h"
@@ -73,7 +74,7 @@ namespace MordecaiLoadingScreen
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
-		Brush.OutlineSettings.bUseBrushTransparency = true;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
 	}
 
@@ -214,10 +215,18 @@ void UMordecaiLoadingScreenWidget::SetTip(const FText& InTipText, FKey InKBMKey,
 		{
 			TipKey->SetKeyBindings(InKBMKey, InGamepadKey);
 			TipKey->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			if (TipKeySizeBox)
+			{
+				TipKeySizeBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			}
 		}
 		else
 		{
 			TipKey->SetVisibility(ESlateVisibility::Collapsed);
+			if (TipKeySizeBox)
+			{
+				TipKeySizeBox->SetVisibility(ESlateVisibility::Collapsed);
+			}
 		}
 	}
 	if (TipBorder)
@@ -236,6 +245,10 @@ void UMordecaiLoadingScreenWidget::ClearTip()
 	{
 		TipKey->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (TipKeySizeBox)
+	{
+		TipKeySizeBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (TipBorder)
 	{
 		TipBorder->SetVisibility(ESlateVisibility::Collapsed);
@@ -245,7 +258,17 @@ void UMordecaiLoadingScreenWidget::ClearTip()
 void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
 {
 	EMordecaiKeycapDeviceFamily ActiveFamily = EMordecaiKeycapDeviceFamily::KeyboardMouse;
-	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	// F2: ULoadingScreenManager creates this widget via CreateWidgetInstance(*GameInstance, ...) with no owning player;
+	// fall back to GetGameInstance()->GetFirstGamePlayer() so Gamepad mode still excludes "Press I again".
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	if (!LocalPlayer)
+	{
+		if (const UGameInstance* GI = GetGameInstance())
+		{
+			LocalPlayer = GI->GetFirstGamePlayer();
+		}
+	}
+	if (LocalPlayer)
 	{
 		if (const UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
 		{
@@ -457,8 +480,14 @@ void UMordecaiLoadingScreenWidget::BuildDefaultContent()
 
 	TipKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 		UMordecaiKeycapWidget::StaticClass(), TEXT("TipKey"));
+	TipKey->SetUseCenteredFrontEndPadding(true);
 	TipKey->SetVisibility(ESlateVisibility::Collapsed);
-	if (UHorizontalBoxSlot* KSlot = TipRow->AddChildToHorizontalBox(TipKey))
+	TipKeySizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TipKeySizeBox"));
+	TipKeySizeBox->SetMinDesiredWidth(34.f);
+	TipKeySizeBox->SetHeightOverride(34.f);
+	TipKeySizeBox->SetVisibility(ESlateVisibility::Collapsed);
+	TipKeySizeBox->AddChild(TipKey);
+	if (UHorizontalBoxSlot* KSlot = TipRow->AddChildToHorizontalBox(TipKeySizeBox))
 	{
 		KSlot->SetVerticalAlignment(VAlign_Center);
 		KSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));

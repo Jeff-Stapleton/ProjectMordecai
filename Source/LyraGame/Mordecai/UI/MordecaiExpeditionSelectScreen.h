@@ -140,6 +140,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
 	const FMordecaiExpeditionDescriptor& GetLastStartedDescriptor() const { return LastStartedDescriptor; }
 
+	/** Last HostSessionRequest constructed by HandleExpeditionStartRequested (F3 real-path inspection). */
+	UCommonSession_HostSessionRequest* GetLastHostSessionRequest() const { return LastHostSessionRequest; }
+
 	UCommonTextBlock* GetHeaderTextWidget() const { return HeaderText; }
 	UPanelWidget* GetCardRowWidget() const { return CardRow; }
 	UPanelWidget* GetDevColumnWidget() const { return DevColumn; }
@@ -317,6 +320,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMordecaiExpeditionCard>> DevCardWidgets;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCommonSession_HostSessionRequest> LastHostSessionRequest;
 
 	TArray<FMordecaiExpeditionDescriptor> DisplayedExpeditions;
 	FMordecaiExpeditionDescriptor LastStartedDescriptor;

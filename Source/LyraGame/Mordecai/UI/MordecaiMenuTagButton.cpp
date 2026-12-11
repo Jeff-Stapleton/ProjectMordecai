@@ -38,7 +38,7 @@ namespace
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
-		Brush.OutlineSettings.bUseBrushTransparency = true;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
 	}
 
@@ -229,34 +229,45 @@ void UMordecaiMenuTagButton::BuildDefaultLayout()
 	RootSize->SetHeightOverride(64.f);
 	WidgetTree->RootWidget = RootSize;
 
-	TagRootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("TagRootOverlay"));
-	RootSize->AddChild(TagRootOverlay);
+	TagRootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TagRootCanvas"));
+	RootSize->AddChild(TagRootCanvas);
 
 	// Menu print shadow (4px default, 6px hover, 1px pressed, hidden when unavailable)
 	PrintShadowBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PrintShadowBorder"));
-	if (UOverlaySlot* ShadowSlot = TagRootOverlay->AddChildToOverlay(PrintShadowBorder))
+	if (UCanvasPanelSlot* ShadowSlot = TagRootCanvas->AddChildToCanvas(PrintShadowBorder))
 	{
-		ShadowSlot->SetHorizontalAlignment(HAlign_Fill);
-		ShadowSlot->SetVerticalAlignment(VAlign_Fill);
-	}
-
-	// Core focus ring outside outline
-	FocusRingBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FocusRingBorder"));
-	FocusRingBorder->SetVisibility(ESlateVisibility::Collapsed);
-	if (UOverlaySlot* FocusSlot = TagRootOverlay->AddChildToOverlay(FocusRingBorder))
-	{
-		FocusSlot->SetHorizontalAlignment(HAlign_Fill);
-		FocusSlot->SetVerticalAlignment(VAlign_Fill);
-		FocusSlot->SetPadding(FMargin(-5.f));
+		ShadowSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		ShadowSlot->SetOffsets(FMargin(0.f));
+		ShadowSlot->SetZOrder(0);
 	}
 
 	// Tag body frame (360x64)
 	ButtonFrame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ButtonFrame"));
 	ButtonFrame->SetPadding(FMargin(0.f));
-	if (UOverlaySlot* FrameSlot = TagRootOverlay->AddChildToOverlay(ButtonFrame))
+	if (UCanvasPanelSlot* FrameSlot = TagRootCanvas->AddChildToCanvas(ButtonFrame))
 	{
-		FrameSlot->SetHorizontalAlignment(HAlign_Fill);
-		FrameSlot->SetVerticalAlignment(VAlign_Fill);
+		FrameSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		FrameSlot->SetOffsets(FMargin(0.f));
+		FrameSlot->SetZOrder(1);
+	}
+
+	// Core focus outer ink keyline + bright focus ring right outside outline (F1)
+	FocusOuterInkBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FocusOuterInkBorder"));
+	FocusOuterInkBorder->SetVisibility(ESlateVisibility::Collapsed);
+	if (UCanvasPanelSlot* OuterInkSlot = TagRootCanvas->AddChildToCanvas(FocusOuterInkBorder))
+	{
+		OuterInkSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		OuterInkSlot->SetOffsets(FMargin(-8.f));
+		OuterInkSlot->SetZOrder(4);
+	}
+
+	FocusRingBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FocusRingBorder"));
+	FocusRingBorder->SetVisibility(ESlateVisibility::Collapsed);
+	if (UCanvasPanelSlot* FocusSlot = TagRootCanvas->AddChildToCanvas(FocusRingBorder))
+	{
+		FocusSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		FocusSlot->SetOffsets(FMargin(-5.f));
+		FocusSlot->SetZOrder(5);
 	}
 
 	UCanvasPanel* FaceCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("FaceCanvas"));
@@ -314,6 +325,7 @@ void UMordecaiMenuTagButton::BuildDefaultLayout()
 
 	ConfirmKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 		UMordecaiKeycapWidget::StaticClass(), TEXT("ConfirmKey"));
+	ConfirmKey->SetUseCenteredFrontEndPadding(true);
 	ConfirmKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 	ConfirmKey->SetVisibility(ESlateVisibility::Collapsed);
 	if (UHorizontalBoxSlot* KeySlot = ContentRow->AddChildToHorizontalBox(ConfirmKey))
@@ -395,13 +407,22 @@ void UMordecaiMenuTagButton::RefreshVisualState()
 		}
 	}
 
+	const bool bShowFocus = bHasVisualFocus && !bIsUnavailable;
+	if (FocusOuterInkBorder)
+	{
+		FocusOuterInkBorder->SetVisibility(bShowFocus ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		FocusOuterInkBorder->SetBrush(MakeTagRoundedBrush(
+			FLinearColor::Transparent,
+			16.f,
+			CurrentThemeColors.Ink,
+			2.f));
+	}
 	if (FocusRingBorder)
 	{
-		const bool bShowFocus = bHasVisualFocus && !bIsUnavailable;
 		FocusRingBorder->SetVisibility(bShowFocus ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		FocusRingBorder->SetBrush(MakeTagRoundedBrush(
 			FLinearColor::Transparent,
-			13.f,
+			14.f,
 			CurrentThemeColors.Focus,
 			CurrentTheme == EMordecaiUITheme::HighContrast ? 4.f : 3.f));
 	}

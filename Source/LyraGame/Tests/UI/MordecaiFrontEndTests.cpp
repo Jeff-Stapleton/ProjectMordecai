@@ -569,6 +569,13 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 		TestEqual("real card click fires Start path once (F3)", StartHookCount, 1);
 		TestTrue("real card click marks expedition started (F3)", Expedition->HasStartedExpedition());
 		TestEqualSensitive("Start hook received clicked card asset path (F3)", HookDesc.AssetPath, TestDesc.AssetPath);
+
+		UCommonSession_HostSessionRequest* CapturedRequest = Expedition->GetLastHostSessionRequest();
+		if (TestNotNull("HandleExpeditionStartRequested built HostSessionRequest via real click path (F3)", CapturedRequest))
+		{
+			TestEqual("captured HostSessionRequest is Offline (F3)", CapturedRequest->OnlineMode, ECommonSessionOnlineMode::Offline);
+			TestFalse("captured HostSessionRequest disables lobbies (F3)", CapturedRequest->bUseLobbies);
+		}
 	}
 
 	// 6. Walk all rendered text across all three screens for forbidden Lyra/multiplayer labels

@@ -196,6 +196,9 @@ private:
 	TObjectPtr<UBorder> PrintShadowBorder;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UBorder> FocusOuterInkBorder;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> FocusRingBorder;
 
 	UPROPERTY(Transient)
@@ -233,6 +236,7 @@ private:
 
 	FMordecaiExpeditionDescriptor Descriptor;
 	bool bCompactDevCard = false;
+	bool bClickWired = false;
 	bool bHasVisualFocus = false;
 	bool bIsHoveredVisual = false;
 	bool bIsPressedVisual = false;

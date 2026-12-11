@@ -9,13 +9,13 @@
 #include "MordecaiMenuTagButton.generated.h"
 
 class UBorder;
+class UCanvasPanel;
 class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
 class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
-class UOverlay;
 
 /**
  * UMordecaiMenuTagButton
@@ -97,10 +97,13 @@ private:
 	void RefreshVisualState();
 
 	UPROPERTY(Transient)
-	TObjectPtr<UOverlay> TagRootOverlay;
+	TObjectPtr<UCanvasPanel> TagRootCanvas;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> PrintShadowBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> FocusOuterInkBorder;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> FocusRingBorder;

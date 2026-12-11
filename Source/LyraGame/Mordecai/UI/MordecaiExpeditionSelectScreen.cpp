@@ -51,7 +51,7 @@ namespace
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
-		Brush.OutlineSettings.bUseBrushTransparency = true;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
 	}
 
@@ -536,6 +536,8 @@ void UMordecaiExpeditionSelectScreen::TriggerStartForDescriptor(const FMordecaiE
 
 void UMordecaiExpeditionSelectScreen::HandleExpeditionStartRequested(const FMordecaiExpeditionDescriptor& Descriptor)
 {
+	UCommonSession_HostSessionRequest* Request = CreateOfflineSessionRequest(Descriptor);
+	LastHostSessionRequest = Request;
 	if (bSuppressDefaultSessionStart)
 	{
 		return;
@@ -546,7 +548,7 @@ void UMordecaiExpeditionSelectScreen::HandleExpeditionStartRequested(const FMord
 	{
 		return;
 	}
-	if (UCommonSession_HostSessionRequest* Request = CreateOfflineSessionRequest(Descriptor))
+	if (Request)
 	{
 		bDefaultSessionStartAttempted = true;
 		SessionSubsystem->HostSession(GetOwningPlayer(), Request);
@@ -899,7 +901,8 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		DevSlot->SetAutoSize(true);
 	}
 
-	// Bottom-right Hint bar (-32, -32), height 52 with sized arrow keycaps + centered labels (V3)
+	// Bottom-right Hint bar (-32, -32), height 52 with text arrow keycaps + centered labels (D6/D7)
+	// TODO(DECISION) / TODO(US-118): UBorder-based hint bar accepted for US-112 (D10); replace with UCommonBoundActionBar in US-118.
 	HintBarPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ActionBar"));
 	ActionBar = HintBarPlate;
 	HintBarPlate->SetPadding(FMargin(18.f, 10.f));
@@ -925,6 +928,7 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		float RightPad)
 	{
 		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
+		OutKey->SetUseCenteredFrontEndPadding(true);
 		OutKey->SetKeyBindings(KBM, Pad);
 		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
 		KeyBox->SetWidthOverride(Width);
@@ -937,8 +941,9 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		}
 	};
 
-	AddSizedHintKey(HintMoveLeftKey, TEXT("HintMoveLeftKey"), TEXT("HintMoveLeftBox"), EKeys::Left, EKeys::Gamepad_DPad_Left, 32.f, 4.f);
-	AddSizedHintKey(HintMoveRightKey, TEXT("HintMoveRightKey"), TEXT("HintMoveRightBox"), EKeys::Right, EKeys::Gamepad_DPad_Right, 32.f, 8.f);
+	// D6: text keycaps Left/Right per Jeff's stock-CommonInput-only keycap decision
+	AddSizedHintKey(HintMoveLeftKey, TEXT("HintMoveLeftKey"), TEXT("HintMoveLeftBox"), EKeys::Left, EKeys::Gamepad_DPad_Left, 54.f, 4.f);
+	AddSizedHintKey(HintMoveRightKey, TEXT("HintMoveRightKey"), TEXT("HintMoveRightBox"), EKeys::Right, EKeys::Gamepad_DPad_Right, 64.f, 8.f);
 
 	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
 	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
@@ -1159,8 +1164,8 @@ void UMordecaiExpeditionSelectScreen::ApplyTheme(EMordecaiUITheme Theme, const F
 
 	if (VeilBackground)
 	{
-		// V6: Keep backdrop veil theme-invariant so High Contrast never darkens/recolours the diorama backdrop.
-		VeilBackground->SetBrushColor(FMordecaiUIThemeColors::MakeDiorama().Veil);
+		// D8: Restore Colors.Veil from tokens (High Contrast veil is black 0.85 per tokens.json).
+		VeilBackground->SetBrushColor(Colors.Veil);
 	}
 	if (HeaderCordImage)
 	{

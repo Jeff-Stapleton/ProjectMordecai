@@ -209,6 +209,9 @@ private:
 	TObjectPtr<UBorder> RailCapRight;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> CordGapSegments;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> VersionStampPlate;
 
 	UPROPERTY(Transient)

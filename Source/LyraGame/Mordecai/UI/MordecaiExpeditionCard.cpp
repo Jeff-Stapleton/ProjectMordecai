@@ -29,21 +29,30 @@
 
 namespace
 {
-	FSlateBrush MakeCardRoundedBrush(
+	FSlateBrush MakeCardRoundedBrushRadii(
 		const FLinearColor& Fill,
-		float Radius,
+		const FVector4& CornerRadii,
 		const FLinearColor& Outline,
 		float OutlineWidth)
 	{
 		FSlateBrush Brush;
 		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 		Brush.TintColor = FSlateColor(Fill);
-		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.CornerRadii = CornerRadii;
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
-		Brush.OutlineSettings.bUseBrushTransparency = true;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
+	}
+
+	FSlateBrush MakeCardRoundedBrush(
+		const FLinearColor& Fill,
+		float Radius,
+		const FLinearColor& Outline,
+		float OutlineWidth)
+	{
+		return MakeCardRoundedBrushRadii(Fill, FVector4(Radius, Radius, Radius, Radius), Outline, OutlineWidth);
 	}
 }
 
@@ -61,6 +70,11 @@ bool UMordecaiExpeditionCard::Initialize()
 	{
 		BuildDefaultLayout();
 	}
+	if (!bClickWired)
+	{
+		bClickWired = true;
+		OnClicked().AddUObject(this, &UMordecaiExpeditionCard::ActivateCard);
+	}
 	RebuildCardContent();
 	ApplyTheme(CurrentTheme, CurrentThemeColors);
 	return bInitializedNow;
@@ -73,6 +87,11 @@ void UMordecaiExpeditionCard::NativeOnInitialized()
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		BuildDefaultLayout();
+	}
+	if (!bClickWired)
+	{
+		bClickWired = true;
+		OnClicked().AddUObject(this, &UMordecaiExpeditionCard::ActivateCard);
 	}
 	RebuildCardContent();
 	ApplyTheme(CurrentTheme, CurrentThemeColors);
@@ -168,7 +187,7 @@ void UMordecaiExpeditionCard::ActivateCard()
 void UMordecaiExpeditionCard::NativeOnClicked()
 {
 	Super::NativeOnClicked();
-	ActivateCard();
+	// OnClicked() delegate invokes ActivateCard() once for both real Slate clicks and programmatic OnClicked broadcasts (F3).
 }
 
 void UMordecaiExpeditionCard::NativeOnHovered()
@@ -230,31 +249,42 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 	RootSize->SetHeightOverride(CardHeight);
 	WidgetTree->RootWidget = RootSize;
 
-	UOverlay* RootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CardRootOverlay"));
-	RootSize->AddChild(RootOverlay);
+	UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CardRootCanvas"));
+	RootSize->AddChild(RootCanvas);
 
 	PrintShadowBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PrintShadowBorder"));
-	if (UOverlaySlot* ShadowSlot = RootOverlay->AddChildToOverlay(PrintShadowBorder))
+	if (UCanvasPanelSlot* ShadowSlot = RootCanvas->AddChildToCanvas(PrintShadowBorder))
 	{
-		ShadowSlot->SetHorizontalAlignment(HAlign_Fill);
-		ShadowSlot->SetVerticalAlignment(VAlign_Fill);
+		ShadowSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		ShadowSlot->SetOffsets(FMargin(0.f));
+		ShadowSlot->SetZOrder(0);
+	}
+
+	CardFrame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CardFrame"));
+	CardFrame->SetPadding(FMargin(3.f));
+	if (UCanvasPanelSlot* FrameSlot = RootCanvas->AddChildToCanvas(CardFrame))
+	{
+		FrameSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		FrameSlot->SetOffsets(FMargin(0.f));
+		FrameSlot->SetZOrder(1);
+	}
+
+	FocusOuterInkBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FocusOuterInkBorder"));
+	FocusOuterInkBorder->SetVisibility(ESlateVisibility::Collapsed);
+	if (UCanvasPanelSlot* OuterInkSlot = RootCanvas->AddChildToCanvas(FocusOuterInkBorder))
+	{
+		OuterInkSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		OuterInkSlot->SetOffsets(FMargin(-9.f));
+		OuterInkSlot->SetZOrder(4);
 	}
 
 	FocusRingBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("FocusRingBorder"));
 	FocusRingBorder->SetVisibility(ESlateVisibility::Collapsed);
-	if (UOverlaySlot* FocusSlot = RootOverlay->AddChildToOverlay(FocusRingBorder))
+	if (UCanvasPanelSlot* FocusSlot = RootCanvas->AddChildToCanvas(FocusRingBorder))
 	{
-		FocusSlot->SetHorizontalAlignment(HAlign_Fill);
-		FocusSlot->SetVerticalAlignment(VAlign_Fill);
-		FocusSlot->SetPadding(FMargin(-6.f));
-	}
-
-	CardFrame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CardFrame"));
-	CardFrame->SetPadding(FMargin(0.f));
-	if (UOverlaySlot* FrameSlot = RootOverlay->AddChildToOverlay(CardFrame))
-	{
-		FrameSlot->SetHorizontalAlignment(HAlign_Fill);
-		FrameSlot->SetVerticalAlignment(VAlign_Fill);
+		FocusSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		FocusSlot->SetOffsets(FMargin(-6.f));
+		FocusSlot->SetZOrder(5);
 	}
 
 	if (!bCompactDevCard)
@@ -363,6 +393,7 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 
 		StartHintKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 			UMordecaiKeycapWidget::StaticClass(), TEXT("StartHintKey"));
+		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* StartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("StartHintKeyBox"));
 		StartKeyBox->SetWidthOverride(74.f);
@@ -497,6 +528,7 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 
 		StartHintKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 			UMordecaiKeycapWidget::StaticClass(), TEXT("StartHintKey"));
+		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* DevStartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DevStartHintKeyBox"));
 		DevStartKeyBox->SetWidthOverride(74.f);
@@ -583,6 +615,8 @@ void UMordecaiExpeditionCard::RefreshVisualState()
 	if (CardFrame)
 	{
 		const FLinearColor Face = bIsPressedVisual ? CurrentThemeColors.EnamelShade : CurrentThemeColors.Enamel;
+		// Inset interior bands by the frame outline so StubBand/FooterBand never overhang rounded card corners when rotated.
+		CardFrame->SetPadding(FMargin(OutlineWidth));
 		CardFrame->SetBrush(MakeCardRoundedBrush(Face, 12.f, CurrentThemeColors.Ink, OutlineWidth));
 	}
 	if (PrintShadowBorder)
@@ -592,22 +626,40 @@ void UMordecaiExpeditionCard::RefreshVisualState()
 		const float PrintY = bIsPressedVisual ? 1.f : (bIsHoveredVisual ? BasePrint + 2.f : BasePrint);
 		PrintShadowBorder->SetRenderTranslation(FVector2D(0.f, PrintY));
 	}
+	if (FocusOuterInkBorder)
+	{
+		FocusOuterInkBorder->SetVisibility(bHasVisualFocus ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		FocusOuterInkBorder->SetBrush(MakeCardRoundedBrush(
+			FLinearColor::Transparent,
+			18.f,
+			CurrentThemeColors.Ink,
+			2.f));
+	}
 	if (FocusRingBorder)
 	{
 		FocusRingBorder->SetVisibility(bHasVisualFocus ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		FocusRingBorder->SetBrush(MakeCardRoundedBrush(
 			FLinearColor::Transparent,
-			15.f,
+			16.f,
 			CurrentThemeColors.Focus,
 			CurrentTheme == EMordecaiUITheme::HighContrast ? 4.f : 3.f));
 	}
+	const float InnerRadius = FMath::Max(4.f, 12.f - OutlineWidth);
 	if (StubBand)
 	{
-		StubBand->SetBrushColor(CurrentThemeColors.EnamelShade);
+		StubBand->SetBrush(MakeCardRoundedBrushRadii(
+			CurrentThemeColors.EnamelShade,
+			FVector4(InnerRadius, InnerRadius, 0.f, 0.f),
+			FLinearColor::Transparent,
+			0.f));
 	}
 	if (FooterBand)
 	{
-		FooterBand->SetBrushColor(CurrentThemeColors.EnamelShade);
+		FooterBand->SetBrush(MakeCardRoundedBrushRadii(
+			CurrentThemeColors.EnamelShade,
+			FVector4(0.f, 0.f, InnerRadius, InnerRadius),
+			FLinearColor::Transparent,
+			0.f));
 	}
 	if (PerforationRule)
 	{

@@ -61,6 +61,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Keycap")
 	void SetVisualState(EMordecaiKeycapState InState);
 
+	/** Opt-in centered front-end padding (D7); default false keeps pause/HUD/dialog keycaps pixel-unchanged. */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|Keycap")
+	void SetUseCenteredFrontEndPadding(bool bEnable);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
+	bool UsesCenteredFrontEndPadding() const { return bUseCenteredFrontEndPadding; }
+
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Keycap")
 	void SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily InFamily);
 
@@ -171,6 +178,7 @@ private:
 	FString CachedGlyphAssetPath;
 	bool bHasStockGlyphBrush = false;
 	bool bSubscribedToCommonInput = false;
+	bool bUseCenteredFrontEndPadding = false;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 

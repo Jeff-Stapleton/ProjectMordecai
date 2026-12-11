@@ -50,7 +50,7 @@ namespace
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
-		Brush.OutlineSettings.bUseBrushTransparency = true;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
 		return Brush;
 	}
 
@@ -631,12 +631,31 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		RailSlot->SetSize(FVector2D(408.f, 20.f));
 	}
 
-	// 3. Threaded cord BEHIND menu tags from rail to knot at centre (182, 964)
+	// 3. Threaded cord BEHIND menu tags: draw only in the gaps between rail, tags, and knot so the
+	// cord is occluded behind the tags (including translucent disabled Options/Credits tags) per TitleScreen/README.md.
 	CordImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CordImage"));
 	if (UCanvasPanelSlot* CordSlot = Root->AddChildToCanvas(CordImage))
 	{
 		CordSlot->SetPosition(FVector2D(179.f, 550.f));
-		CordSlot->SetSize(FVector2D(6.f, 414.f));
+		CordSlot->SetSize(FVector2D(6.f, 50.f));
+	}
+	CordGapSegments.Reset();
+	const TPair<float, float> GapSpans[] = {
+		{ 664.f, 28.f }, // Play -> Options gap
+		{ 756.f, 28.f }, // Options -> Credits gap
+		{ 848.f, 28.f }, // Credits -> Quit gap
+		{ 940.f, 24.f }, // Quit -> Knot tail
+	};
+	for (int32 i = 0; i < UE_ARRAY_COUNT(GapSpans); ++i)
+	{
+		UImage* Seg = WidgetTree->ConstructWidget<UImage>(
+			UImage::StaticClass(), FName(*FString::Printf(TEXT("CordGapSegment_%d"), i)));
+		if (UCanvasPanelSlot* SegSlot = Root->AddChildToCanvas(Seg))
+		{
+			SegSlot->SetPosition(FVector2D(179.f, GapSpans[i].Key));
+			SegSlot->SetSize(FVector2D(6.f, GapSpans[i].Value));
+		}
+		CordGapSegments.Add(Seg);
 	}
 	CordKnotImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CordKnotImage"));
 	if (UCanvasPanelSlot* KnotSlot = Root->AddChildToCanvas(CordKnotImage))
@@ -702,6 +721,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	}
 
 	// 6. Hint bar bottom-right (-32, -32), height 52: [Up][Down] "Move" | [Enter] "Select"
+	// TODO(DECISION) / TODO(US-118): UBorder-based hint bar accepted for US-112 (D10); replace with UCommonBoundActionBar in US-118.
 	HintBarPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ActionBar"));
 	ActionBar = HintBarPlate;
 	HintBarPlate->SetPadding(FMargin(18.f, 10.f));
@@ -726,6 +746,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		float RightPad)
 	{
 		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
+		OutKey->SetUseCenteredFrontEndPadding(true);
 		OutKey->SetKeyBindings(KBM, Pad);
 		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
 		KeyBox->SetWidthOverride(Width);
@@ -738,8 +759,9 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		}
 	};
 
-	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 32.f, 4.f);
-	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 32.f, 8.f);
+	// D6: text keycaps Up/Down per Jeff's stock-CommonInput-only keycap decision
+	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 44.f, 4.f);
+	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 64.f, 8.f);
 
 	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
 	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
@@ -846,9 +868,17 @@ void UMordecaiTitleScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMorde
 	{
 		RailCapRight->SetBrush(MakeTitleRoundedBrush(Colors.PlateRaised, 8.f, Colors.Ink, OutlineWidth));
 	}
+	const FSlateBrush CordBrush = MakeTitleRoundedBrush(Colors.Rim, 1.f, Colors.Ink, 1.f);
 	if (CordImage)
 	{
-		CordImage->SetBrush(MakeTitleRoundedBrush(Colors.Rim, 1.f, Colors.Ink, 1.f));
+		CordImage->SetBrush(CordBrush);
+	}
+	for (UImage* Seg : CordGapSegments)
+	{
+		if (Seg)
+		{
+			Seg->SetBrush(CordBrush);
+		}
 	}
 	if (CordKnotImage)
 	{

@@ -15,6 +15,7 @@ class UBorder;
 class UMordecaiKeycapWidget;
 class UMordecaiTallyWidget;
 class UMordecaiUIThemeSubsystem;
+class USizeBox;
 class UTextBlock;
 
 /** Row type for optional DT_LoadingTips DataTable (LoadingScreen/README.md). */
@@ -149,6 +150,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> TipDivider;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> TipKeySizeBox;
 
 	float ThrobberElapsedSeconds = 0.f;
 	int32 ThrobberFrameIndex = 0;
