@@ -10,9 +10,12 @@
 #include "CommonTextBlock.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -879,6 +882,189 @@ bool FMordecai_UI_FrontEnd_ExpeditionCardStartAndBackNavigation::RunTest(const F
 	TestTrue("DevColumn visible in non-Shipping builds when dev cards exist", Screen->IsDevColumnVisible());
 	TestEqual("2 dev cards created", Screen->GetDevCards().Num(), 2);
 #endif
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Mordecai.UI.FrontEnd.HintKeycapsSizedToLabelWithClearance (K1, S1)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance,
+	"Mordecai.UI.FrontEnd.HintKeycapsSizedToLabelWithClearance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiFrontEndTest;
+
+	FFrontEndTestEnv Env;
+	if (!TestTrue("test world created", Env.Setup(*this)))
+	{
+		return false;
+	}
+
+	UMordecaiTitleScreenWidget* Title = CreateWidget<UMordecaiTitleScreenWidget>(Env.PC);
+	UMordecaiExpeditionSelectScreen* Expedition = CreateWidget<UMordecaiExpeditionSelectScreen>(Env.PC);
+	UMordecaiLoadingScreenWidget* Loading = CreateWidget<UMordecaiLoadingScreenWidget>(Env.PC);
+	if (!TestNotNull("Title created", Title)
+		|| !TestNotNull("Expedition created", Expedition)
+		|| !TestNotNull("Loading created", Loading))
+	{
+		return false;
+	}
+
+	FMordecaiExpeditionDescriptor Desc;
+	Desc.TileTitle = FText::FromString(TEXT("Mordecai Arena"));
+	Desc.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena");
+	Desc.bIsDefaultExperience = true;
+	Expedition->SetExpeditions({ Desc });
+
+	Loading->SetTipData(FText::FromString(TEXT("Pick up items.")), EKeys::F, EKeys::Gamepad_FaceButton_Left);
+
+	auto CheckFrontEndKeycap = [&](const TCHAR* Name, UMordecaiKeycapWidget* Cap)
+	{
+		if (!TestNotNull(*FString::Printf(TEXT("%s exists (K1)"), Name), Cap))
+		{
+			return;
+		}
+		TestTrue(*FString::Printf(TEXT("%s opts into front-end centered padding (K1)"), Name),
+			Cap->UsesCenteredFrontEndPadding());
+
+		if (USizeBox* Box = Cast<USizeBox>(Cap->GetParent()))
+		{
+			// Must auto-size to label + padding rather than clamping to a fixed WidthOverride / cramped HeightOverride
+			TestFalse(*FString::Printf(TEXT("%s parent SizeBox does not clamp WidthOverride (K1)"), Name),
+				Box->bOverride_WidthOverride);
+			TestFalse(*FString::Printf(TEXT("%s parent SizeBox does not clamp HeightOverride (K1)"), Name),
+				Box->bOverride_HeightOverride);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredWidth >= 34 (K1)"), Name),
+				Box->bOverride_MinDesiredWidth && Box->GetMinDesiredWidth() >= 34.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredHeight >= 34 (K1)"), Name),
+				Box->bOverride_MinDesiredHeight && Box->GetMinDesiredHeight() >= 34.f);
+		}
+
+		UTextBlock* Lbl = Cap->GetKeycapLabelWidget();
+		if (TestNotNull(*FString::Printf(TEXT("%s has KeycapLabel (K1)"), Name), Lbl))
+		{
+			if (const UOverlaySlot* Slot = Cast<UOverlaySlot>(Lbl->Slot))
+			{
+				const FMargin Pad = Slot->GetPadding();
+				// >= 9px total horizontal padding per side guarantees >= 6 design px clearance even inside the 3px HC outline
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Left padding >= 9px (got %.1f) (K1)"), Name, Pad.Left),
+					Pad.Left >= 9.f);
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Right padding >= 9px (got %.1f) (K1)"), Name, Pad.Right),
+					Pad.Right >= 9.f);
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Top padding >= 4px (got %.1f) (K1)"), Name, Pad.Top),
+					Pad.Top >= 4.f);
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Bottom padding >= 5px (got %.1f) (K1)"), Name, Pad.Bottom),
+					Pad.Bottom >= 5.f);
+			}
+		}
+	};
+
+	auto CheckAdjacentGap = [&](const TCHAR* PairName, UMordecaiKeycapWidget* FirstCap)
+	{
+		if (!FirstCap) { return; }
+		const UWidget* SlotOwner = Cast<USizeBox>(FirstCap->GetParent()) ? static_cast<const UWidget*>(FirstCap->GetParent()) : static_cast<const UWidget*>(FirstCap);
+		if (const UHorizontalBoxSlot* HSlot = Cast<UHorizontalBoxSlot>(SlotOwner->Slot))
+		{
+			const float RightGap = HSlot->GetPadding().Right;
+			TestTrue(*FString::Printf(TEXT("%s adjacent keycap gap >= 6px (got %.1f) (K1)"), PairName, RightGap),
+				RightGap >= 6.f);
+		}
+		else
+		{
+			AddError(FString::Printf(TEXT("%s expected HorizontalBoxSlot on parent"), PairName));
+		}
+	};
+
+	const FMordecaiUIThemeColors Themes[2] = {
+		FMordecaiUIThemeColors::MakeDiorama(),
+		FMordecaiUIThemeColors::MakeHighContrast()
+	};
+	const EMordecaiUITheme ThemeEnums[2] = {
+		EMordecaiUITheme::Diorama,
+		EMordecaiUITheme::HighContrast
+	};
+
+	for (int32 T = 0; T < 2; ++T)
+	{
+		Title->ApplyExplicitTheme(ThemeEnums[T], Themes[T]);
+		Expedition->ApplyExplicitTheme(ThemeEnums[T], Themes[T]);
+		Loading->ApplyExplicitTheme(ThemeEnums[T], Themes[T]);
+
+		CheckFrontEndKeycap(TEXT("Title.HintMoveUp"), Title->GetHintMoveUpKeyWidget());
+		CheckFrontEndKeycap(TEXT("Title.HintMoveDown"), Title->GetHintMoveDownKeyWidget());
+		CheckFrontEndKeycap(TEXT("Title.HintSelect"), Title->GetHintSelectKeyWidget());
+		if (Title->GetPlayButton())
+		{
+			CheckFrontEndKeycap(TEXT("Title.PlayConfirm"), Title->GetPlayButton()->GetConfirmKeyWidget());
+		}
+
+		CheckFrontEndKeycap(TEXT("Expedition.HintMoveLeft"), Expedition->GetHintMoveLeftKeyWidget());
+		CheckFrontEndKeycap(TEXT("Expedition.HintMoveRight"), Expedition->GetHintMoveRightKeyWidget());
+		CheckFrontEndKeycap(TEXT("Expedition.HintStart"), Expedition->GetHintStartKeyWidget());
+		CheckFrontEndKeycap(TEXT("Expedition.HintBack"), Expedition->GetHintBackKeyWidget());
+		if (Expedition->GetExpeditionCards().Num() > 0)
+		{
+			CheckFrontEndKeycap(TEXT("Expedition.CardStart"), Expedition->GetExpeditionCards()[0]->GetStartHintKeyWidget());
+		}
+
+		CheckFrontEndKeycap(TEXT("Loading.TipKey"), Loading->GetTipKeyWidget());
+
+		CheckAdjacentGap(TEXT("Title Up->Down"), Title->GetHintMoveUpKeyWidget());
+		CheckAdjacentGap(TEXT("Expedition Left->Right"), Expedition->GetHintMoveLeftKeyWidget());
+	}
+
+	// S1: Compare front-end opt-in keycap frame brush geometry numerically against origin/main's default keycap
+	for (int32 T = 0; T < 2; ++T)
+	{
+		for (const FKey& TestKey : { EKeys::Left, EKeys::Enter })
+		{
+			UMordecaiKeycapWidget* DefaultCap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
+			DefaultCap->SetPlayerContext(FLocalPlayerContext(Env.LocalPlayer, Env.WorldWrapper.GetTestWorld()));
+			DefaultCap->Initialize();
+			DefaultCap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+			DefaultCap->SetKeyBindings(TestKey, FKey());
+			DefaultCap->ApplyExplicitTheme(ThemeEnums[T], Themes[T]);
+
+			UMordecaiKeycapWidget* FrontEndCap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
+			FrontEndCap->SetPlayerContext(FLocalPlayerContext(Env.LocalPlayer, Env.WorldWrapper.GetTestWorld()));
+			FrontEndCap->Initialize();
+			FrontEndCap->SetUseCenteredFrontEndPadding(true);
+			FrontEndCap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::KeyboardMouse);
+			FrontEndCap->SetKeyBindings(TestKey, FKey());
+			FrontEndCap->ApplyExplicitTheme(ThemeEnums[T], Themes[T]);
+
+			UOverlay* DefFrame = DefaultCap->GetKeycapSolidFrameWidget();
+			UOverlay* FeFrame = FrontEndCap->GetKeycapSolidFrameWidget();
+			if (TestNotNull("default frame", DefFrame) && TestNotNull("front-end frame", FeFrame))
+			{
+				TestEqual("S1 keycap frame layer count identical to main default",
+					FeFrame->GetChildrenCount(), DefFrame->GetChildrenCount());
+				for (int32 LayerIdx = 0; LayerIdx < FMath::Min(DefFrame->GetChildrenCount(), FeFrame->GetChildrenCount()); ++LayerIdx)
+				{
+					const UBorder* DefB = Cast<UBorder>(DefFrame->GetChildAt(LayerIdx));
+					const UBorder* FeB = Cast<UBorder>(FeFrame->GetChildAt(LayerIdx));
+					if (TestNotNull("default layer border", DefB) && TestNotNull("front-end layer border", FeB))
+					{
+						TestEqual("S1 brush DrawAs identical", FeB->Background.DrawAs, DefB->Background.DrawAs);
+						TestEqual("S1 brush TintColor identical", FeB->Background.TintColor, DefB->Background.TintColor);
+						TestEqual("S1 outline RoundingType identical", FeB->Background.OutlineSettings.RoundingType, DefB->Background.OutlineSettings.RoundingType);
+						TestEqual("S1 outline CornerRadii identical", FeB->Background.OutlineSettings.CornerRadii, DefB->Background.OutlineSettings.CornerRadii);
+						TestEqual("S1 outline Width identical", FeB->Background.OutlineSettings.Width, DefB->Background.OutlineSettings.Width);
+						TestEqual("S1 outline Color identical", FeB->Background.OutlineSettings.Color, DefB->Background.OutlineSettings.Color);
+						const UOverlaySlot* DefSlot = Cast<UOverlaySlot>(DefB->Slot);
+						const UOverlaySlot* FeSlot = Cast<UOverlaySlot>(FeB->Slot);
+						if (DefSlot && FeSlot)
+						{
+							TestEqual("S1 layer slot padding identical", FeSlot->GetPadding(), DefSlot->GetPadding());
+						}
+					}
+				}
+			}
+		}
+	}
 
 	return true;
 }

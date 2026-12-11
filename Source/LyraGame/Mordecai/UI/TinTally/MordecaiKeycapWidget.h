@@ -68,6 +68,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
 	bool UsesCenteredFrontEndPadding() const { return bUseCenteredFrontEndPadding; }
 
+	UTextBlock* GetKeycapLabelWidget() const { return KeycapLabel; }
+	UOverlay* GetKeycapSolidFrameWidget() const { return KeycapSolidFrame; }
+
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|Keycap")
 	void SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily InFamily);
 

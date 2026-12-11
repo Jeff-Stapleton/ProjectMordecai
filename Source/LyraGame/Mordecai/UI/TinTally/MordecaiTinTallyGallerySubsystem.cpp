@@ -2876,6 +2876,25 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				{
 					if (W) { GalleryGeom->SetArrayField(Key, MakeRectArray(W)); }
 				};
+				auto MakeKeycapEntry = [&](const TCHAR* Name, const TCHAR* Group, const UMordecaiKeycapWidget* Cap) -> TSharedPtr<FJsonValueObject>
+				{
+					if (!Cap) { return nullptr; }
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), Name);
+					Obj->SetStringField(TEXT("group"), Group);
+					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					return MakeShared<FJsonValueObject>(Obj);
+				};
 				SetIf(TEXT("root_rect"), Title);
 				SetIf(TEXT("wordmark_plate_rect"), Title->GetWordmarkPlateWidget());
 				SetIf(TEXT("title_text_rect"), Title->GetTitleTextWidget());
@@ -2889,6 +2908,15 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				SetIf(TEXT("quit_button_rect"), Title->GetQuitButton());
 				SetIf(TEXT("action_bar_rect"), Title->GetActionBarWidget());
 				GalleryGeom->SetBoolField(TEXT("version_stamp_visible"), Title->IsVersionStampVisible());
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintUp"), TEXT("hint_bar"), Title->GetHintMoveUpKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintDown"), TEXT("hint_bar"), Title->GetHintMoveDownKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintSelect"), TEXT("hint_bar"), Title->GetHintSelectKeyWidget())) { KeycapEntries.Add(E); }
+				if (const UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton())
+				{
+					if (auto E = MakeKeycapEntry(TEXT("TitlePlayConfirm"), TEXT("tag"), PlayBtn->GetConfirmKeyWidget())) { KeycapEntries.Add(E); }
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
 				TArray<TSharedPtr<FJsonValue>> DumpTexts;
 				CollectWidgetTextsRecursive(Title, DumpTexts);
 				GalleryGeom->SetArrayField(TEXT("texts"), DumpTexts);
@@ -2904,6 +2932,25 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				{
 					if (W) { GalleryGeom->SetArrayField(Key, MakeRectArray(W)); }
 				};
+				auto MakeKeycapEntry = [&](const TCHAR* Name, const TCHAR* Group, const UMordecaiKeycapWidget* Cap) -> TSharedPtr<FJsonValueObject>
+				{
+					if (!Cap) { return nullptr; }
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), Name);
+					Obj->SetStringField(TEXT("group"), Group);
+					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					return MakeShared<FJsonValueObject>(Obj);
+				};
 				SetIf(TEXT("root_rect"), Screen);
 				SetIf(TEXT("header_tag_rect"), Screen->GetHeaderTagWidget());
 				SetIf(TEXT("rail_rect"), Screen->GetRailWidget());
@@ -2917,6 +2964,16 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				{
 					SetIf(TEXT("focused_start_hint_rect"), Focused->GetStartHintWidget());
 				}
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintLeft"), TEXT("hint_bar"), Screen->GetHintMoveLeftKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintRight"), TEXT("hint_bar"), Screen->GetHintMoveRightKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintStart"), TEXT("hint_bar"), Screen->GetHintStartKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintBack"), TEXT("hint_bar"), Screen->GetHintBackKeyWidget())) { KeycapEntries.Add(E); }
+				if (Focused)
+				{
+					if (auto E = MakeKeycapEntry(TEXT("ExpeditionCardStart"), TEXT("card"), Focused->GetStartHintKeyWidget())) { KeycapEntries.Add(E); }
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
 				TArray<TSharedPtr<FJsonValue>> PrimaryRects;
 				for (const UMordecaiExpeditionCard* Card : Screen->GetExpeditionCards())
 				{
@@ -2955,6 +3012,26 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				SetIf(TEXT("tip_text_rect"), Loading->GetTipTextWidget());
 				GalleryGeom->SetNumberField(TEXT("throbber_frame"), Loading->GetThrobberFrameIndex());
 				GalleryGeom->SetBoolField(TEXT("tip_visible"), Loading->IsTipStripVisible());
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (const UMordecaiKeycapWidget* TipCap = Loading->GetTipKeyWidget())
+				{
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), TEXT("LoadingTipKey"));
+					Obj->SetStringField(TEXT("group"), TEXT("tip"));
+					Obj->SetStringField(TEXT("text"), TipCap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(TipCap));
+					if (const UTextBlock* Lbl = TipCap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					KeycapEntries.Add(MakeShared<FJsonValueObject>(Obj));
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
 				TArray<TSharedPtr<FJsonValue>> DumpTexts;
 				CollectWidgetTextsRecursive(Loading, DumpTexts);
 				GalleryGeom->SetArrayField(TEXT("texts"), DumpTexts);

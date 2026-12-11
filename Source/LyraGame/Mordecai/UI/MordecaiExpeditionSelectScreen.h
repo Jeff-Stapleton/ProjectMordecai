@@ -147,6 +147,10 @@ public:
 	UPanelWidget* GetCardRowWidget() const { return CardRow; }
 	UPanelWidget* GetDevColumnWidget() const { return DevColumn; }
 	UWidget* GetActionBarWidget() const { return ActionBar; }
+	UMordecaiKeycapWidget* GetHintMoveLeftKeyWidget() const { return HintMoveLeftKey; }
+	UMordecaiKeycapWidget* GetHintMoveRightKeyWidget() const { return HintMoveRightKey; }
+	UMordecaiKeycapWidget* GetHintStartKeyWidget() const { return HintStartKey; }
+	UMordecaiKeycapWidget* GetHintBackKeyWidget() const { return HintBackKey; }
 	UWidget* GetHeaderTagWidget() const;
 	UWidget* GetRailWidget() const;
 	UWidget* GetLockedSlotWidget() const;

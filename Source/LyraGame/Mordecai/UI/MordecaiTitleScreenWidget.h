@@ -84,6 +84,9 @@ public:
 	UImage* GetCordKnotImageWidget() const { return CordKnotImage; }
 	UCommonTextBlock* GetVersionTextWidget() const { return VersionText; }
 	UWidget* GetActionBarWidget() const { return ActionBar; }
+	UMordecaiKeycapWidget* GetHintMoveUpKeyWidget() const { return HintMoveUpKey; }
+	UMordecaiKeycapWidget* GetHintMoveDownKeyWidget() const { return HintMoveDownKey; }
+	UMordecaiKeycapWidget* GetHintSelectKeyWidget() const { return HintSelectKey; }
 	UWidget* GetWordmarkPlateWidget() const;
 	UWidget* GetVersionStampWidget() const;
 
