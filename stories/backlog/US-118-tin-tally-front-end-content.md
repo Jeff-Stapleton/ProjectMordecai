@@ -25,6 +25,7 @@ The story changes/saves the front-end experience, playlist/card/icon and backdro
 - [ ] AC-118.4: real keyboard/gamepad input selects `"Play"` and the real playlist fields `"Mordecai Arena"`, `"Dev test arena"`, and `"Project Mordecai diorama arena (DevTestMap)"`; the screen uses `"Choose an Expedition"`, `"EXPEDITION"`, `"Start"`, `"Move"`, and `"Back"`; loading shows exact `"PROJECT MORDECAI"`, `"Loading..."`, and `"Tip"` before `B_MordecaiArenaExperience`.
 - [ ] AC-118.5: Back on Title opens the safe-focused Mordecai quit dialog; cancelling returns focus to the correct tag.
 - [ ] AC-118.6: TitleScreen, ExpeditionSelect, LoadingScreen and backdrop pass packaged visual review in both themes; every asset is saved/committed and content guard passes.
+- [ ] AC-118.7 (deferred from US-112 per D1/D10/D11): AC-112.5 real-input keyboard and gamepad navigation across Title and ExpeditionSelect (including dev-column Up/Down and Left/Right columns), bridge-visible labels on all interactive front-end controls, replacing the `UBorder` hint bars on TitleScreen and ExpeditionSelect with `UCommonBoundActionBar`, and the real-input Tier 4 front-end playtest script (`Scripts/playtests/us118_front_end.py`) passing on the packaged build (`--lint` exit 0).
 
 ## Technical Notes
 - Preserve authoritative playlist/map/experience IDs and cooker scan paths.

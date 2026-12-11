@@ -53,6 +53,11 @@
 #include "Mordecai/UI/MordecaiItemCardWidget.h"
 #include "Mordecai/UI/MordecaiSpellCardWidget.h"
 #include "Mordecai/UI/MordecaiStatusTooltipWidget.h"
+#include "Mordecai/UI/MordecaiExpeditionCard.h"
+#include "Mordecai/UI/MordecaiExpeditionSelectScreen.h"
+#include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
+#include "Mordecai/UI/MordecaiMenuTagButton.h"
+#include "Mordecai/UI/MordecaiTitleScreenWidget.h"
 #include "Messaging/CommonGameDialog.h"
 #include "Mordecai/MordecaiGameplayTags.h"
 #include "Mordecai/Weapons/MordecaiWeaponDataAsset.h"
@@ -2977,6 +2982,160 @@ namespace
 			Tip->SetStatus(Fixtures[i].Tag, Fixtures[i].Remaining, Fixtures[i].Stacks);
 		}
 	}
+
+	// US-112 Front-End Screen Fixtures (appended cleanly at end of anonymous namespace)
+	void BuildTitleScreenFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		// Stand-in diorama toy-island plinth on the right (x >= 1000), keeping x 0..940 clear per TitleScreen/README.md
+		const FMordecaiUIThemeColors WorldColors = FMordecaiUIThemeColors::MakeDiorama();
+		AddBox(Tree, Canvas, WorldColors.WorldGrass, 1020.f, 220.f, 760.f, 640.f, 24.f, WorldColors.WorldBlockoutLine, 4.f);
+		AddBox(Tree, Canvas, WorldColors.WorldSand, 1180.f, 340.f, 440.f, 380.f, 16.f, WorldColors.WorldBlockoutLine, 2.f);
+
+		UMordecaiTitleScreenWidget* Title = EmbedShippedWidget<UMordecaiTitleScreenWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealTitleScreen"),
+			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
+		if (Title)
+		{
+			Title->ApplyExplicitTheme(Theme, Colors);
+			if (UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton())
+			{
+				PlayBtn->SetVisualFocusForPreview(true);
+			}
+		}
+	}
+
+	void BuildExpeditionSelectFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		// Theme-invariant stand-in island tiles beneath the ExpeditionSelect veil
+		const FMordecaiUIThemeColors WorldColors = FMordecaiUIThemeColors::MakeDiorama();
+		AddBox(Tree, Canvas, WorldColors.WorldGrass, 0.f, 0.f, 1920.f, 1080.f, 0.f, FLinearColor::Transparent, 0.f);
+		AddBox(Tree, Canvas, WorldColors.WorldSand, 240.f, 180.f, 1440.f, 720.f, 24.f, WorldColors.WorldBlockoutLine, 3.f);
+
+		UMordecaiExpeditionSelectScreen* Screen = EmbedShippedWidget<UMordecaiExpeditionSelectScreen>(
+			Owner, Tree, Canvas, TEXT("GalleryRealExpeditionSelect"),
+			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
+		if (Screen)
+		{
+			TArray<FMordecaiExpeditionDescriptor> PreviewDescriptors;
+			{
+				FMordecaiExpeditionDescriptor Arena;
+				Arena.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena");
+				Arena.TileTitle = FText::FromString(TEXT("Mordecai Arena"));
+				Arena.TileSubTitle = FText::FromString(TEXT("Dev test arena"));
+				Arena.TileDescription = FText::FromString(TEXT("Project Mordecai diorama arena (DevTestMap)"));
+				Arena.bIsDefaultExperience = true;
+				Arena.bShowInFrontEnd = true;
+				Arena.bIsDevOnly = false;
+				PreviewDescriptors.Add(Arena);
+			}
+			{
+				FMordecaiExpeditionDescriptor MoveTest;
+				MoveTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest");
+				MoveTest.TileTitle = FText::FromString(TEXT("MovementTestMap"));
+				MoveTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
+				MoveTest.TileDescription = FText::FromString(TEXT("An enemy-free floor with steps."));
+				MoveTest.bIsDefaultExperience = false;
+				MoveTest.bShowInFrontEnd = true;
+				MoveTest.bIsDevOnly = true;
+				PreviewDescriptors.Add(MoveTest);
+			}
+			{
+				FMordecaiExpeditionDescriptor CombatTest;
+				CombatTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest");
+				CombatTest.TileTitle = FText::FromString(TEXT("CombatTestMap"));
+				CombatTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
+				CombatTest.TileDescription = FText::FromString(TEXT("A passive TestDummy and a fixed-cadence TestAttacker."));
+				CombatTest.bIsDefaultExperience = false;
+				CombatTest.bShowInFrontEnd = true;
+				CombatTest.bIsDevOnly = true;
+				PreviewDescriptors.Add(CombatTest);
+			}
+
+			Screen->SetSuppressDefaultSessionStart(true);
+			Screen->SetExpeditionsDirect(PreviewDescriptors, true);
+			Screen->ApplyExplicitTheme(Theme, Colors);
+		}
+	}
+
+	void BuildLoadingScreenFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		UMordecaiLoadingScreenWidget* Loading = EmbedShippedWidget<UMordecaiLoadingScreenWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryRealLoadingScreen"),
+			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
+		if (Loading)
+		{
+			Loading->ApplyExplicitTheme(Theme, Colors);
+			Loading->AdvanceThrobber(0.35f); // Frame 3: three lit strokes over dotted ghost
+			Loading->SetThrobberPausedForPreview(true); // V9: freeze tick during deterministic gallery settle
+			Loading->SetTip(
+				FText::FromString(TEXT("Pick up items. You can carry everything you find.")),
+				EKeys::F,
+				EKeys::Gamepad_FaceButton_Left);
+		}
+	}
+
+	// V8: Walk the full ancestor visibility chain inside the owning WidgetTree scope; treat Collapsed/Hidden ancestors as invisible.
+	bool IsWidgetVisibleInTree(const UWidget* Widget)
+	{
+		const UWidget* Cur = Widget;
+		while (Cur)
+		{
+			const ESlateVisibility Vis = Cur->GetVisibility();
+			if (Vis == ESlateVisibility::Collapsed || Vis == ESlateVisibility::Hidden)
+			{
+				return false;
+			}
+			Cur = Cur->GetParent();
+		}
+		return true;
+	}
+
+	void CollectWidgetTextsRecursive(const UUserWidget* RootWidget, TArray<TSharedPtr<FJsonValue>>& OutTexts)
+	{
+		if (!RootWidget || !RootWidget->WidgetTree)
+		{
+			return;
+		}
+		if (RootWidget->GetVisibility() == ESlateVisibility::Collapsed
+			|| RootWidget->GetVisibility() == ESlateVisibility::Hidden)
+		{
+			return;
+		}
+		RootWidget->WidgetTree->ForEachWidget([&OutTexts](UWidget* Child)
+		{
+			if (!Child || !IsWidgetVisibleInTree(Child))
+			{
+				return;
+			}
+			if (const UTextBlock* Text = Cast<UTextBlock>(Child))
+			{
+				const FString Str = Text->GetText().ToString();
+				if (!Str.IsEmpty())
+				{
+					OutTexts.Add(MakeShared<FJsonValueString>(Str));
+				}
+			}
+			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
+			{
+				CollectWidgetTextsRecursive(Nested, OutTexts);
+			}
+		});
+	}
 }
 
 bool UMordecaiTinTallyGalleryWidget::Initialize()
@@ -3013,7 +3172,12 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	WidgetTree->RootWidget = Canvas;
 	UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GalleryBackdrop"));
-	Backdrop->SetBrushColor(Colors.WorldNight);
+	// V6: Keep backdrop world-night invariant across themes on front-end screens.
+	Backdrop->SetBrushColor(
+		(Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
+			|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase))
+			? FMordecaiUIThemeColors::MakeDiorama().WorldNight
+			: Colors.WorldNight);
 	if (UCanvasPanelSlot* BackdropSlot = Canvas->AddChildToCanvas(Backdrop))
 	{
 		BackdropSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -3029,7 +3193,10 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 		Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
-		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase);
+		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase);
 	if (bFullScreenComponent)
 	{
 		Fixture = Canvas;
@@ -3177,6 +3344,18 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	{
 		BuildGlyphFixture(WidgetTree, Fixture, Colors);
 	}
+	else if (Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase))
+	{
+		BuildTitleScreenFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase))
+	{
+		BuildExpeditionSelectFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase))
+	{
+		BuildLoadingScreenFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
 	else
 	{
 		BuildPlateFixture(WidgetTree, Fixture, Colors, Theme);
@@ -3249,7 +3428,10 @@ bool UMordecaiTinTallyGallerySubsystem::IsValidSelection(
 		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("SpellCard"), ESearchCase::IgnoreCase)
-		|| Component.Equals(TEXT("StatusTooltip"), ESearchCase::IgnoreCase);
+		|| Component.Equals(TEXT("StatusTooltip"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase);
 	const bool bKnownTheme =
 		Theme.Equals(TEXT("diorama"), ESearchCase::IgnoreCase)
 		|| Theme.Equals(TEXT("high-contrast"), ESearchCase::IgnoreCase);
@@ -3389,7 +3571,10 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 	if (Component.Equals(TEXT("HUDLayout"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("DeathScreen"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("Dialog"), ESearchCase::IgnoreCase)
-		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase))
+		|| Component.Equals(TEXT("ItemCard"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase))
 	{
 		Metadata->SetArrayField(TEXT("crop_rect"), {
 			MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(0),
@@ -3523,6 +3708,201 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				}
 			}
 			GalleryGeom->SetObjectField(TEXT("cards"), CardsJson);
+			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
+		}
+		else if (Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase))
+		{
+			if (const UMordecaiTitleScreenWidget* Title =
+				GalleryWidget->WidgetTree->FindWidget<UMordecaiTitleScreenWidget>(TEXT("GalleryRealTitleScreen")))
+			{
+				auto SetIf = [&](const TCHAR* Key, const UWidget* W)
+				{
+					if (W) { GalleryGeom->SetArrayField(Key, MakeRectArray(W)); }
+				};
+				auto MakeKeycapEntry = [&](const TCHAR* Name, const TCHAR* Group, const UMordecaiKeycapWidget* Cap) -> TSharedPtr<FJsonValueObject>
+				{
+					if (!Cap) { return nullptr; }
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), Name);
+					Obj->SetStringField(TEXT("group"), Group);
+					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					{
+						const FGeometry& CapG = Cap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
+					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					return MakeShared<FJsonValueObject>(Obj);
+				};
+				SetIf(TEXT("root_rect"), Title);
+				SetIf(TEXT("wordmark_plate_rect"), Title->GetWordmarkPlateWidget());
+				SetIf(TEXT("title_text_rect"), Title->GetTitleTextWidget());
+				SetIf(TEXT("tagline_text_rect"), Title->GetTaglineTextWidget());
+				SetIf(TEXT("rail_rect"), Title->GetRailImageWidget());
+				SetIf(TEXT("cord_rect"), Title->GetCordImageWidget());
+				SetIf(TEXT("cord_knot_rect"), Title->GetCordKnotImageWidget());
+				SetIf(TEXT("play_button_rect"), Title->GetPlayButton());
+				SetIf(TEXT("options_button_rect"), Title->GetOptionsButton());
+				SetIf(TEXT("credits_button_rect"), Title->GetCreditsButton());
+				SetIf(TEXT("quit_button_rect"), Title->GetQuitButton());
+				SetIf(TEXT("action_bar_rect"), Title->GetActionBarWidget());
+				GalleryGeom->SetBoolField(TEXT("version_stamp_visible"), Title->IsVersionStampVisible());
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintUp"), TEXT("hint_bar"), Title->GetHintMoveUpKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintDown"), TEXT("hint_bar"), Title->GetHintMoveDownKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("TitleHintSelect"), TEXT("hint_bar"), Title->GetHintSelectKeyWidget())) { KeycapEntries.Add(E); }
+				if (const UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton())
+				{
+					if (auto E = MakeKeycapEntry(TEXT("TitlePlayConfirm"), TEXT("tag"), PlayBtn->GetConfirmKeyWidget())) { KeycapEntries.Add(E); }
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
+				TArray<TSharedPtr<FJsonValue>> DumpTexts;
+				CollectWidgetTextsRecursive(Title, DumpTexts);
+				GalleryGeom->SetArrayField(TEXT("texts"), DumpTexts);
+			}
+			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
+		}
+		else if (Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase))
+		{
+			if (const UMordecaiExpeditionSelectScreen* Screen =
+				GalleryWidget->WidgetTree->FindWidget<UMordecaiExpeditionSelectScreen>(TEXT("GalleryRealExpeditionSelect")))
+			{
+				auto SetIf = [&](const TCHAR* Key, const UWidget* W)
+				{
+					if (W) { GalleryGeom->SetArrayField(Key, MakeRectArray(W)); }
+				};
+				auto MakeKeycapEntry = [&](const TCHAR* Name, const TCHAR* Group, const UMordecaiKeycapWidget* Cap) -> TSharedPtr<FJsonValueObject>
+				{
+					if (!Cap) { return nullptr; }
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), Name);
+					Obj->SetStringField(TEXT("group"), Group);
+					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					{
+						const FGeometry& CapG = Cap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
+					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					return MakeShared<FJsonValueObject>(Obj);
+				};
+				SetIf(TEXT("root_rect"), Screen);
+				SetIf(TEXT("header_tag_rect"), Screen->GetHeaderTagWidget());
+				SetIf(TEXT("rail_rect"), Screen->GetRailWidget());
+				SetIf(TEXT("locked_slot_rect"), Screen->GetLockedSlotWidget());
+				SetIf(TEXT("action_bar_rect"), Screen->GetActionBarWidget());
+				GalleryGeom->SetBoolField(TEXT("empty_state_visible"), Screen->IsEmptyStateVisible());
+				GalleryGeom->SetBoolField(TEXT("dev_column_visible"), Screen->IsDevColumnVisible());
+				const UMordecaiExpeditionCard* Focused = Screen->GetFocusedCard();
+				GalleryGeom->SetBoolField(TEXT("default_card_focused"), Focused != nullptr && Focused->HasVisualFocus());
+				if (Focused && Focused->GetStartHintWidget())
+				{
+					SetIf(TEXT("focused_start_hint_rect"), Focused->GetStartHintWidget());
+				}
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintLeft"), TEXT("hint_bar"), Screen->GetHintMoveLeftKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintRight"), TEXT("hint_bar"), Screen->GetHintMoveRightKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintStart"), TEXT("hint_bar"), Screen->GetHintStartKeyWidget())) { KeycapEntries.Add(E); }
+				if (auto E = MakeKeycapEntry(TEXT("ExpeditionHintBack"), TEXT("hint_bar"), Screen->GetHintBackKeyWidget())) { KeycapEntries.Add(E); }
+				if (Focused)
+				{
+					if (auto E = MakeKeycapEntry(TEXT("ExpeditionCardStart"), TEXT("card"), Focused->GetStartHintKeyWidget())) { KeycapEntries.Add(E); }
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
+				TArray<TSharedPtr<FJsonValue>> PrimaryRects;
+				for (const UMordecaiExpeditionCard* Card : Screen->GetExpeditionCards())
+				{
+					if (Card) { PrimaryRects.Add(MakeShared<FJsonValueArray>(MakeRectArray(Card))); }
+				}
+				GalleryGeom->SetArrayField(TEXT("primary_card_rects"), PrimaryRects);
+				TArray<TSharedPtr<FJsonValue>> DevRects;
+				for (const UMordecaiExpeditionCard* Card : Screen->GetDevCards())
+				{
+					if (Card) { DevRects.Add(MakeShared<FJsonValueArray>(MakeRectArray(Card))); }
+				}
+				GalleryGeom->SetArrayField(TEXT("dev_card_rects"), DevRects);
+				TArray<TSharedPtr<FJsonValue>> DumpTexts;
+				CollectWidgetTextsRecursive(Screen, DumpTexts);
+				GalleryGeom->SetArrayField(TEXT("texts"), DumpTexts);
+			}
+			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
+		}
+		else if (Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase))
+		{
+			if (const UMordecaiLoadingScreenWidget* Loading =
+				GalleryWidget->WidgetTree->FindWidget<UMordecaiLoadingScreenWidget>(TEXT("GalleryRealLoadingScreen")))
+			{
+				auto SetIf = [&](const TCHAR* Key, const UWidget* W)
+				{
+					if (W) { GalleryGeom->SetArrayField(Key, MakeRectArray(W)); }
+				};
+				SetIf(TEXT("root_rect"), Loading);
+				SetIf(TEXT("background_rect"), Loading->GetBackgroundWidget());
+				SetIf(TEXT("title_text_rect"), Loading->GetTitleTextWidget());
+				SetIf(TEXT("tally_throbber_rect"), Loading->GetTallyThrobberWidget());
+				SetIf(TEXT("status_text_rect"), Loading->GetStatusTextWidget());
+				SetIf(TEXT("tip_border_rect"), Loading->GetTipBorderWidget());
+				SetIf(TEXT("tip_label_rect"), Loading->GetTipLabelWidget());
+				SetIf(TEXT("tip_key_rect"), Loading->GetTipKeyWidget());
+				SetIf(TEXT("tip_text_rect"), Loading->GetTipTextWidget());
+				GalleryGeom->SetNumberField(TEXT("throbber_frame"), Loading->GetThrobberFrameIndex());
+				GalleryGeom->SetBoolField(TEXT("tip_visible"), Loading->IsTipStripVisible());
+				TArray<TSharedPtr<FJsonValue>> KeycapEntries;
+				if (const UMordecaiKeycapWidget* TipCap = Loading->GetTipKeyWidget())
+				{
+					TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+					Obj->SetStringField(TEXT("name"), TEXT("LoadingTipKey"));
+					Obj->SetStringField(TEXT("group"), TEXT("tip"));
+					Obj->SetStringField(TEXT("text"), TipCap->GetDisplayText().ToString());
+					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(TipCap));
+					{
+						const FGeometry& CapG = TipCap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
+					if (const UTextBlock* Lbl = TipCap->GetKeycapLabelWidget())
+					{
+						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
+						const FVector2D Des = Lbl->GetDesiredSize();
+						Obj->SetArrayField(TEXT("desired_label_size"), {
+							MakeShared<FJsonValueNumber>(Des.X),
+							MakeShared<FJsonValueNumber>(Des.Y)
+						});
+					}
+					KeycapEntries.Add(MakeShared<FJsonValueObject>(Obj));
+				}
+				GalleryGeom->SetArrayField(TEXT("hint_keycaps"), KeycapEntries);
+				TArray<TSharedPtr<FJsonValue>> DumpTexts;
+				CollectWidgetTextsRecursive(Loading, DumpTexts);
+				GalleryGeom->SetArrayField(TEXT("texts"), DumpTexts);
+			}
 			Metadata->SetObjectField(TEXT("gallery_geometry"), GalleryGeom);
 		}
 	}

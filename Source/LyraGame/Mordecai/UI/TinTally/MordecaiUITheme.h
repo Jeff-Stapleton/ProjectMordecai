@@ -200,3 +200,16 @@ public:
 };
 
 LYRAGAME_API FName MordecaiUIThemeToName(EMordecaiUITheme Theme);
+
+/**
+ * Shared Tin Tally motion timing tokens (Brand Book Motion table, Design/TinTally/ds/brand-book.md).
+ * Throbber row: strokes 1..4 at 160 ms each, 5th slash hold at 400 ms, blank reset at 160 ms => 1200 ms loop.
+ */
+namespace MordecaiTinTallyMotion
+{
+	inline constexpr float ThrobberStrokeStepSeconds = 0.160f;
+	inline constexpr float ThrobberSlashHoldSeconds = 0.400f;
+	inline constexpr float ThrobberBlankStepSeconds = 0.160f;
+	inline constexpr float ThrobberLoopDurationSeconds =
+		4.f * ThrobberStrokeStepSeconds + ThrobberSlashHoldSeconds + ThrobberBlankStepSeconds;
+}
