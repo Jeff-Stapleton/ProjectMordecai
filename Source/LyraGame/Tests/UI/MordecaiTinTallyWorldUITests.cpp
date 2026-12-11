@@ -1094,7 +1094,8 @@ bool FMordecai_UI_PickupLabel_VisualConformanceChipOrderAndFont::RunTest(const F
 			{
 				KeyIndex = i;
 			}
-			if (Child == Label->GetRaritySocket() || (RarityChip && Child == RarityChip))
+			if (Child == Label->GetRaritySocket()
+				|| (RarityChip && (Child == RarityChip || (Cast<UPanelWidget>(Child) && Cast<UPanelWidget>(Child)->HasChild(RarityChip)))))
 			{
 				RarityIndex = i;
 			}
@@ -2517,8 +2518,7 @@ bool FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry::RunTest(const FString& P
 	Tag->SetPreviewEnemyBounds(PreviewEnemyRel);
 
 	// Paint the widget at 720p DPI scale so Slate populates real CachedGeometry for brackets and Riposte.
-	Tag->TakeWidget();
-	TSharedRef<SWidget> SlateRoot = Tag->WidgetTree->RootWidget->TakeWidget();
+	TSharedRef<SWidget> SlateRoot = Tag->TakeWidget();
 	const FVector2D LocalTagSize(220.f, 140.f);
 	const FVector2D TagTopLeftViewport(530.f, 120.f);
 	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(ViewportSize);
@@ -2939,8 +2939,7 @@ bool FMordecai_UI_EnemyTag_CritPaddingExactAndMarketingCritWindowOnly::RunTest(c
 	// W6: SetMarketingCritWindowOnly(true) collapses TagColumn, sets tag_column_visible=false, and emits Riposte only
 	Tag->SetMarketingCritWindowOnly(true);
 	const FVector2D ViewportSize(1280.f, 720.f);
-	Tag->TakeWidget();
-	TSharedRef<SWidget> SlateRoot = Tag->WidgetTree->RootWidget->TakeWidget();
+	TSharedRef<SWidget> SlateRoot = Tag->TakeWidget();
 	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(ViewportSize);
 	Window->SetContent(SlateRoot);
 	Window->Resize(ViewportSize);
