@@ -742,15 +742,14 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		FName BoxName,
 		FKey KBM,
 		FKey Pad,
-		float Width,
 		float RightPad)
 	{
 		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
 		OutKey->SetUseCenteredFrontEndPadding(true);
 		OutKey->SetKeyBindings(KBM, Pad);
 		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
-		KeyBox->SetWidthOverride(Width);
-		KeyBox->SetHeightOverride(32.f);
+		KeyBox->SetMinDesiredWidth(34.f);
+		KeyBox->SetMinDesiredHeight(34.f);
 		KeyBox->AddChild(OutKey);
 		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
 		{
@@ -759,9 +758,9 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		}
 	};
 
-	// D6: text keycaps Up/Down per Jeff's stock-CommonInput-only keycap decision
-	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 44.f, 4.f);
-	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 64.f, 8.f);
+	// D6: text keycaps Up/Down per Jeff's stock-CommonInput-only keycap decision; auto-sized with >= 6px inter-cap gap (K1)
+	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 8.f);
+	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 10.f);
 
 	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
 	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
@@ -772,7 +771,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
 	}
 
-	AddSizedHintKey(HintSelectKey, TEXT("HintSelectKey"), TEXT("HintSelectBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 74.f, 8.f);
+	AddSizedHintKey(HintSelectKey, TEXT("HintSelectKey"), TEXT("HintSelectBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 10.f);
 
 	HintSelectLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintSelectLabel"));
 	MordecaiUITypography::Apply(HintSelectLabel, TEXT("ui_label"));

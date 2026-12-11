@@ -422,9 +422,10 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			{
 				if (bUseCenteredFrontEndPadding)
 				{
+					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 14.f : 10.f;
 					LabelSlot->SetPadding(bPressed
-						? FMargin(4.f, 5.f, 4.f, 2.f)
-						: FMargin(4.f, 3.f, 4.f, 5.f));
+						? FMargin(PadH, 8.f, PadH, 8.f)
+						: FMargin(PadH, 6.f, PadH, 10.f));
 				}
 				else
 				{

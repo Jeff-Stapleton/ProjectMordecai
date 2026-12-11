@@ -184,12 +184,6 @@ void UMordecaiExpeditionCard::ActivateCard()
 	OnExpeditionCardClicked.Broadcast(Descriptor);
 }
 
-void UMordecaiExpeditionCard::NativeOnClicked()
-{
-	Super::NativeOnClicked();
-	// OnClicked() delegate invokes ActivateCard() once for both real Slate clicks and programmatic OnClicked broadcasts (F3).
-}
-
 void UMordecaiExpeditionCard::NativeOnHovered()
 {
 	Super::NativeOnHovered();
@@ -396,8 +390,8 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* StartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("StartHintKeyBox"));
-		StartKeyBox->SetWidthOverride(74.f);
-		StartKeyBox->SetHeightOverride(32.f);
+		StartKeyBox->SetMinDesiredWidth(34.f);
+		StartKeyBox->SetMinDesiredHeight(34.f);
 		StartKeyBox->AddChild(StartHintKey);
 		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(StartKeyBox))
 		{
@@ -531,8 +525,8 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* DevStartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DevStartHintKeyBox"));
-		DevStartKeyBox->SetWidthOverride(74.f);
-		DevStartKeyBox->SetHeightOverride(32.f);
+		DevStartKeyBox->SetMinDesiredWidth(34.f);
+		DevStartKeyBox->SetMinDesiredHeight(34.f);
 		DevStartKeyBox->AddChild(StartHintKey);
 		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(DevStartKeyBox))
 		{

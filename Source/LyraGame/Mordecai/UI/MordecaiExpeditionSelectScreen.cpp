@@ -924,15 +924,14 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		FName BoxName,
 		FKey KBM,
 		FKey Pad,
-		float Width,
 		float RightPad)
 	{
 		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
 		OutKey->SetUseCenteredFrontEndPadding(true);
 		OutKey->SetKeyBindings(KBM, Pad);
 		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
-		KeyBox->SetWidthOverride(Width);
-		KeyBox->SetHeightOverride(32.f);
+		KeyBox->SetMinDesiredWidth(34.f);
+		KeyBox->SetMinDesiredHeight(34.f);
 		KeyBox->AddChild(OutKey);
 		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
 		{
@@ -941,9 +940,9 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		}
 	};
 
-	// D6: text keycaps Left/Right per Jeff's stock-CommonInput-only keycap decision
-	AddSizedHintKey(HintMoveLeftKey, TEXT("HintMoveLeftKey"), TEXT("HintMoveLeftBox"), EKeys::Left, EKeys::Gamepad_DPad_Left, 54.f, 4.f);
-	AddSizedHintKey(HintMoveRightKey, TEXT("HintMoveRightKey"), TEXT("HintMoveRightBox"), EKeys::Right, EKeys::Gamepad_DPad_Right, 64.f, 8.f);
+	// D6: text keycaps Left/Right per Jeff's stock-CommonInput-only keycap decision; auto-sized with >= 6px inter-cap gap (K1)
+	AddSizedHintKey(HintMoveLeftKey, TEXT("HintMoveLeftKey"), TEXT("HintMoveLeftBox"), EKeys::Left, EKeys::Gamepad_DPad_Left, 8.f);
+	AddSizedHintKey(HintMoveRightKey, TEXT("HintMoveRightKey"), TEXT("HintMoveRightBox"), EKeys::Right, EKeys::Gamepad_DPad_Right, 10.f);
 
 	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
 	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
@@ -954,7 +953,7 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
 	}
 
-	AddSizedHintKey(HintStartKey, TEXT("HintStartKey"), TEXT("HintStartBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 74.f, 8.f);
+	AddSizedHintKey(HintStartKey, TEXT("HintStartKey"), TEXT("HintStartBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 10.f);
 
 	HintStartLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintStartLabel"));
 	MordecaiUITypography::Apply(HintStartLabel, TEXT("ui_label"));
@@ -965,7 +964,7 @@ void UMordecaiExpeditionSelectScreen::BuildDefaultLayout()
 		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
 	}
 
-	AddSizedHintKey(HintBackKey, TEXT("HintBackKey"), TEXT("HintBackBox"), EKeys::Escape, EKeys::Gamepad_FaceButton_Right, 56.f, 8.f);
+	AddSizedHintKey(HintBackKey, TEXT("HintBackKey"), TEXT("HintBackBox"), EKeys::Escape, EKeys::Gamepad_FaceButton_Right, 10.f);
 
 	HintBackLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintBackLabel"));
 	MordecaiUITypography::Apply(HintBackLabel, TEXT("ui_label"));
