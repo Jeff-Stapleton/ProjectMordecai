@@ -317,6 +317,15 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         res_extra = cm._marketing_label_proof(bad_extra, allow_crit_brackets=True)
         self.assertFalse(res_extra["passed"], res_extra)
 
+    def test_starburst_overlaps_bracket_corner_detects_corner_hit_and_clear_space(self):
+        brackets = [900, 400, 120, 160]
+        # Overlaps top-left corner [900..924, 400..424]
+        self.assertTrue(cm._starburst_overlaps_bracket_corner([860, 360, 60, 60], brackets))
+        # Cleanly clear above brackets
+        self.assertFalse(cm._starburst_overlaps_bracket_corner([930, 300, 60, 60], brackets))
+        # Cleanly clear to the left of brackets
+        self.assertFalse(cm._starburst_overlaps_bracket_corner([800, 440, 60, 60], brackets))
+
 
 if __name__ == "__main__":
     unittest.main()

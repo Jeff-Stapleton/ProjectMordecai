@@ -242,8 +242,13 @@ void UMordecaiTallyWidget::Refresh()
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
 		const int32 Capacity = FMath::Clamp(Max - Index * 5, 0, 5);
-		RenderedGhostImages[Index]->SetBrush(GhostBundleFrames[Capacity]);
+		const FSlateBrush& GhostBrush = GhostBundleFrames[Capacity];
+		RenderedGhostImages[Index]->SetBrush(GhostBrush);
 		RenderedGhostImages[Index]->SetColorAndOpacity(CurrentGhostTint);
+		RenderedGhostImages[Index]->SetVisibility(
+			GhostBrush.DrawAs == ESlateBrushDrawType::NoDrawType
+				? ESlateVisibility::Collapsed
+				: ESlateVisibility::HitTestInvisible);
 		RenderedBundleImages[Index]->SetBrush(BundleFrames[Frames[Index]]);
 		RenderedBundleImages[Index]->SetColorAndOpacity(CurrentTint);
 	}

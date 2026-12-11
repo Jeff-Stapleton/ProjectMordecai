@@ -129,19 +129,38 @@ def _marketing_label_proof(state, allow_crit_brackets=False):
     if isinstance(player_prompt, dict) and player_prompt.get("visible") is True:
         pickup_prompt_violations.append({"player_pickup_prompt": player_prompt})
 
+    allowed_crit_texts = {
+        "riposte", "lmb", "rmb", "mmb", "rt", "lt", "r2", "l2", "rb", "lb", "r1", "l1",
+    }
     enemy_indicator_violations = list(proof.get("enemy_indicator_widgets") or [])
     crit_brackets_shown = False
     if allow_crit_brackets:
-        crit_widgets = [
+        all_enemy_widgets = [
             w for w in (state.get("widgets") or [])
             if isinstance(w, dict)
             and "MordecaiEnemyIndicatorWidget" in str(w.get("class") or "")
-            and w.get("critical_brackets_visible") is True
+            and w.get("visible", True) is not False
         ]
+        crit_widgets = []
+        crit_violations = []
+        for w in all_enemy_widgets:
+            texts = [str(t).strip() for t in (w.get("texts") or []) if str(t).strip()]
+            bad_texts = [t for t in texts if t.lower() not in allowed_crit_texts]
+            if (w.get("critical_brackets_visible") is True
+                    and w.get("tag_column_visible") is False
+                    and not bad_texts):
+                crit_widgets.append(w)
+            else:
+                crit_violations.append({
+                    "name": w.get("name"),
+                    "critical_brackets_visible": w.get("critical_brackets_visible"),
+                    "tag_column_visible": w.get("tag_column_visible"),
+                    "unexpected_texts": bad_texts,
+                })
         crit_brackets_shown = bool(crit_widgets)
-        # In -MordecaiMarketingShowCritWindow mode, TagColumn is collapsed and only brackets+Riposte draw.
-        enemy_indicator_violations = []
+        enemy_indicator_violations = crit_violations
         proof["crit_brackets_widgets"] = [w.get("name") for w in crit_widgets]
+        proof["crit_window_violations"] = crit_violations
 
     proof["pickup_prompt_violations"] = pickup_prompt_violations
     proof["combat_hud_widgets"] = visible_huds
@@ -608,8 +627,31 @@ def _check_starburst_non_yellow_background(image_path, starburst_rect=None):
             "inside_non_gold_pixels": inside_non_gold,
             "inside_yellow_bg_pixels": inside_yellow,
             "inside_yellow_bg_ratio": round(inside_ratio, 4),
-            "passed": bool(gold_count >= 80 and ring_total > 0 and ratio <= 0.15 and inside_ratio <= 0.10),
+            "passed": bool(gold_count >= 80 and ring_total > 0 and ratio <= 0.15 and inside_ratio <= 0.08),
         }
+
+
+def _starburst_overlaps_bracket_corner(starburst_rect, brackets_rect, corner_px=24.0, pad=4.0):
+    """Return True if starburst_rect intersects any of the 4 corner L-brackets of brackets_rect."""
+    if not (isinstance(starburst_rect, (list, tuple)) and len(starburst_rect) == 4
+            and isinstance(brackets_rect, (list, tuple)) and len(brackets_rect) == 4):
+        return False
+    sx, sy, sw, sh = [float(v) for v in starburst_rect]
+    bx, by, bw, bh = [float(v) for v in brackets_rect]
+    if sw <= 0 or sh <= 0 or bw <= 0 or bh <= 0:
+        return False
+    c = min(float(corner_px), bw * 0.45, bh * 0.45)
+    corners = (
+        (bx - pad, by - pad, bx + c + pad, by + c + pad),
+        (bx + bw - c - pad, by - pad, bx + bw + pad, by + c + pad),
+        (bx - pad, by + bh - c - pad, bx + c + pad, by + bh + pad),
+        (bx + bw - c - pad, by + bh - c - pad, bx + bw + pad, by + bh + pad),
+    )
+    sx2, sy2 = sx + sw, sy + sh
+    for cx0, cy0, cx1, cy1 in corners:
+        if sx < cx1 and sx2 > cx0 and sy < cy1 and sy2 > cy0:
+            return True
+    return False
 
 
 def _capture_stills(output_dir, proofs, allow_stale=False):
@@ -813,6 +855,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         def _find_crit_pop_and_enemy_bounds(state):
             pop_w = None
             enemy_bounds = None
+            brackets_rect = None
             for w in (state.get("widgets") or ()):
                 if not isinstance(w, dict):
                     continue
@@ -821,32 +864,37 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                         eb = w.get("enemy_projected_bounds")
                         if isinstance(eb, list) and len(eb) == 4:
                             enemy_bounds = eb
+                        br = w.get("critical_brackets_rect")
+                        if isinstance(br, list) and len(br) == 4:
+                            brackets_rect = br
                 if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
                     if any(str(t).endswith("!") for t in (w.get("texts") or ())) and pop_w is None:
                         pop_w = w
-            return pop_w, enemy_bounds
+            return pop_w, enemy_bounds, brackets_rect
 
         st_check = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-        pop0, _ = _find_crit_pop_and_enemy_bounds(st_check)
+        pop0, _, _ = _find_crit_pop_and_enemy_bounds(st_check)
         if pop0 is None:
             bridge.click(960, 220, button="Left")
 
         crit_seen = False
         crit_pop_rect = None
+        crit_brackets_rect = None
         crit_spawn_t = None
         c_end = time.monotonic() + 1.8
         st4 = None
         while time.monotonic() < c_end:
             st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-            crit_widget, enemy_bounds = _find_crit_pop_and_enemy_bounds(st4)
+            crit_widget, enemy_bounds, brackets_rect = _find_crit_pop_and_enemy_bounds(st4)
             if crit_widget is not None:
                 crit_seen = True
                 crit_pop_rect = crit_widget.get("rect")
+                crit_brackets_rect = brackets_rect
                 if crit_spawn_t is None:
                     crit_spawn_t = time.monotonic()
                 elapsed = time.monotonic() - crit_spawn_t
                 # Wait until the starburst clears TestAttacker's projected bounds (plus the 36px ring margin)
-                # or until 0.95s elapsed (still full opacity under PopLifespanSec=1.5s, brackets still live).
+                # AND does not overlap any corner of CriticalBrackets (still full opacity under PopLifespanSec=1.5s).
                 clear_of_enemy = False
                 if (isinstance(crit_pop_rect, list) and len(crit_pop_rect) == 4
                         and isinstance(enemy_bounds, list) and len(enemy_bounds) == 4):
@@ -857,7 +905,8 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                         or (px0 - 36.0 >= ex0 + ew)
                         or (py0 + ph + 36.0 <= ey0)
                     )
-                if clear_of_enemy or elapsed >= 0.95:
+                clear_of_corners = not _starburst_overlaps_bracket_corner(crit_pop_rect, brackets_rect)
+                if (clear_of_enemy and clear_of_corners) or elapsed >= 1.15:
                     break
             bridge.wait(0.03)
         s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
@@ -873,6 +922,10 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
             raise RuntimeError(f"still04 label proof failed: {p4}")
         gold_px = _count_crit_starburst_gold_pixels(s4)
         non_yellow_bg = _check_starburst_non_yellow_background(s4, starburst_rect=crit_pop_rect)
+        # Verify the rendered starburst bbox does not overlap any CriticalBrackets corner
+        starburst_clears_corners = not _starburst_overlaps_bracket_corner(
+            non_yellow_bg.get("starburst_bbox") or crit_pop_rect, crit_brackets_rect
+        )
         keycap_devices = sorted({
             str((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device") or "")
             for w in (st4_eval.get("widgets") or ())
@@ -884,6 +937,8 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
         chk4["crit_starburst"] = {
             "crit_pop_text_observed": crit_seen,
             "crit_pop_rect": crit_pop_rect,
+            "crit_brackets_rect": crit_brackets_rect,
+            "starburst_clears_bracket_corners": starburst_clears_corners,
             "gold_starburst_pixels": gold_px,
             "non_yellow_background": non_yellow_bg,
             "crit_brackets_shown": p4.get("crit_brackets_shown", False),
@@ -892,6 +947,7 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
             "passed": bool(
                 crit_seen and gold_px >= 80
                 and non_yellow_bg["passed"]
+                and starburst_clears_corners
                 and p4.get("crit_brackets_shown")
                 and kbm_only
             ),

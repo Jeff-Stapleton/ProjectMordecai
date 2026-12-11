@@ -1628,8 +1628,8 @@ bool FMordecai_UI_EnemyTag_RipostePromptIsCreamPillWithInkOutline::RunTest(const
 		TestEqual("RiposteTag is visible during critical window",
 			RiposteTag->GetVisibility(), ESlateVisibility::HitTestInvisible);
 		TestTrue("RiposteTag fill is cream Enamel (not dark Plate)", Fill.Equals(Diorama.Enamel, 0.02f));
-		TestEqual("RiposteTag uses full-pill HalfHeightRadius rounding",
-			RiposteTag->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::HalfHeightRadius);
+		TestEqual("RiposteTag uses plain rounded-rect FixedRadius rounding (per EnemyTag.css:87)",
+			RiposteTag->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::FixedRadius);
 		TestTrue("RiposteTag has >= 3px Ink outline",
 			RiposteTag->Background.OutlineSettings.Width >= 3.f && Outline.Equals(Diorama.Ink, 0.02f));
 		UMordecaiKeycapWidget* RiposteKeycap = Tag->WidgetTree->FindWidget<UMordecaiKeycapWidget>(TEXT("RiposteKeycap"));
@@ -1843,7 +1843,7 @@ bool FMordecai_UI_PickupLabel_CompactRarityChipCenteredStrokesRingPinAndNoFocusB
 			// not the full 1/6 = 0.1667 cell which pushes the stroke off-center to the left!).
 			TestTrue("Single-stroke Green tally uses tight cropped UV width (< 0.09) so stroke centers in socket",
 				UV.bIsValid && (UV.Max.X - UV.Min.X) < 0.09);
-			TestTrue("Rarity tally height is compact (<= 14px)", Frames[1].ImageSize.Y <= 14.f);
+			TestTrue("Rarity tally height matches card spec (16..18px)", Frames[1].ImageSize.Y >= 16.f && Frames[1].ImageSize.Y <= 18.f);
 		}
 	}
 
@@ -2218,7 +2218,7 @@ bool FMordecai_UI_PickupLabel_SocketCompactAndGalleryMarkers::RunTest(const FStr
 	{
 		const float GreenW = FillGreen->GetBrush().ImageSize.X;
 		const float GoldW = FillGold->GetBrush().ImageSize.X;
-		TestTrue("Green 1-stroke brush is compact (<= 4.5px wide)", GreenW > 0.f && GreenW <= 4.5f);
+		TestTrue("Green 1-stroke brush is compact and thick (<= 6.5px wide)", GreenW > 0.f && GreenW <= 6.5f);
 		TestTrue("Green 1-stroke is strictly narrower than Gold 5-stroke (< 35% of Gold width)",
 			GreenW < GoldW * 0.35f);
 	}
@@ -2930,10 +2930,34 @@ bool FMordecai_UI_EnemyTag_CritPaddingExactAndMarketingCritWindowOnly::RunTest(c
 		}
 	}
 
+	// W5: scaled padding helper matches 12 * (vh / 1080)
+	TestEqual("ComputeScaledCriticalBracketsPaddingPx(1080) == 12",
+		UMordecaiEnemyIndicatorWidget::ComputeScaledCriticalBracketsPaddingPx(1080.f), 12.f, 0.01f);
+	TestEqual("ComputeScaledCriticalBracketsPaddingPx(720) == 8",
+		UMordecaiEnemyIndicatorWidget::ComputeScaledCriticalBracketsPaddingPx(720.f), 8.f, 0.01f);
+
 	// W6: SetMarketingCritWindowOnly(true) collapses TagColumn, sets tag_column_visible=false, and emits Riposte only
 	Tag->SetMarketingCritWindowOnly(true);
+	const FVector2D ViewportSize(1280.f, 720.f);
+	Tag->TakeWidget();
+	TSharedRef<SWidget> SlateRoot = Tag->WidgetTree->RootWidget->TakeWidget();
+	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(ViewportSize);
+	Window->SetContent(SlateRoot);
+	Window->Resize(ViewportSize);
+	Tag->ForceLayoutPrepass();
+	SlateRoot->SlatePrepass(1.f);
+	const FGeometry RootGeo = FGeometry::MakeRoot(FVector2D(220.f, 140.f), FSlateLayoutTransform(1.f, FVector2D(400.f, 200.f)));
+	const FSlateRect CullingRect(0.f, 0.f, ViewportSize.X, ViewportSize.Y);
+	FHittestGrid HitTestGrid;
+	HitTestGrid.SetHittestArea(CullingRect.GetTopLeft(), CullingRect.GetSize());
+	FSlateWindowElementList DrawElements(Window);
+	const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2D::ZeroVector, FApp::GetCurrentTime(), 0.f);
+	SlateRoot->Paint(PaintArgs, RootGeo, CullingRect, DrawElements, 0, FWidgetStyle(), true);
+
 	FMordecaiAgentBridgeViewportTransform Transform;
 	Transform.bValid = true;
+	Transform.AbsolutePosition = FVector2D::ZeroVector;
+	Transform.AbsoluteSize = ViewportSize;
 	Transform.ViewportSize = FIntPoint(1280, 720);
 	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, Transform);
 

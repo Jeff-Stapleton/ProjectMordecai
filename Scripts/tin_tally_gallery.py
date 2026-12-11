@@ -713,16 +713,52 @@ def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None,
         result = {}
         for row in summary.get("tier4", []):
             script = row.get("script")
-            for check, status in row.get("checks", {}).items():
-                result[f"{script}:{check}"] = status
+            if not script:
+                continue
+            inline = row.get("checks")
+            if isinstance(inline, dict):
+                for check, status in inline.items():
+                    result[f"{script}:{check}"] = status
+                continue
+            if isinstance(inline, list):
+                for item in inline:
+                    if isinstance(item, dict) and item.get("name"):
+                        result[f"{script}:{item['name']}"] = item.get("status")
+                continue
+            run_dir = row.get("run_dir")
+            if run_dir:
+                report_path = os.path.join(run_dir, "report.json")
+                if os.path.isfile(report_path):
+                    try:
+                        with open(report_path, encoding="utf-8") as handle:
+                            report = json.load(handle)
+                        for item in report.get("checks") or ():
+                            if isinstance(item, dict) and item.get("name"):
+                                result[f"{script}:{item['name']}"] = item.get("status")
+                    except (OSError, ValueError):
+                        pass
         return result
 
     baseline_rows, final_rows = rows(baseline_summary), rows(final_summary)
     baseline_checks, final_checks = checks(baseline_summary), checks(final_summary)
+    default_baseline = (
+        baseline_summary.get("run_dir")
+        or baseline_summary.get("summary_dir")
+        or baseline_summary.get("baseline", "")
+    )
+    default_current = (
+        final_summary.get("run_dir")
+        or final_summary.get("summary_dir")
+        or final_summary.get("current", "")
+    )
+    default_commit = (
+        final_summary.get("commit")
+        or (final_summary.get("build") or {}).get("commit", "")
+    )
     return {
-        "baseline": baseline if baseline is not None else baseline_summary.get("run_dir", baseline_summary.get("baseline", "")),
-        "current": current if current is not None else final_summary.get("run_dir", final_summary.get("current", "")),
-        "commit": commit if commit is not None else final_summary.get("commit", ""),
+        "baseline": baseline if baseline is not None else default_baseline,
+        "current": current if current is not None else default_current,
+        "commit": commit if commit is not None else default_commit,
         "script_pass_to_fail": sorted(
             key
             for key, status in baseline_rows.items()

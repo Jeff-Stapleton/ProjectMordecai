@@ -8,6 +8,7 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -158,12 +159,16 @@ void UMordecaiKeycapWidget::BuildDefaultLayout()
 		UnboundSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 
+	KeycapGlyphScaleBox = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("KeycapGlyphScaleBox"));
+	KeycapGlyphScaleBox->SetStretch(EStretch::ScaleToFit);
+	KeycapGlyphScaleBox->SetStretchDirection(EStretchDirection::DownOnly);
 	KeycapGlyph = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeycapGlyph"));
 	KeycapGlyph->SetVisibility(ESlateVisibility::Collapsed);
-	if (UOverlaySlot* GlyphSlot = Root->AddChildToOverlay(KeycapGlyph))
+	KeycapGlyphScaleBox->SetContent(KeycapGlyph);
+	if (UOverlaySlot* GlyphSlot = Root->AddChildToOverlay(KeycapGlyphScaleBox))
 	{
-		GlyphSlot->SetHorizontalAlignment(HAlign_Center);
-		GlyphSlot->SetVerticalAlignment(VAlign_Center);
+		GlyphSlot->SetHorizontalAlignment(HAlign_Fill);
+		GlyphSlot->SetVerticalAlignment(VAlign_Fill);
 		GlyphSlot->SetPadding(FMargin(4.f, 3.f, 4.f, 6.f));
 	}
 
@@ -379,16 +384,24 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			DisplayBrush.TintColor = FSlateColor(ForegroundTint);
 			KeycapGlyph->SetBrush(DisplayBrush);
 			KeycapGlyph->SetVisibility(ESlateVisibility::HitTestInvisible);
-			if (UOverlaySlot* GlyphSlot = Cast<UOverlaySlot>(KeycapGlyph->Slot))
+			if (KeycapGlyphScaleBox)
 			{
-				GlyphSlot->SetPadding(bPressed
-					? FMargin(4.f, 5.f, 4.f, 4.f)
-					: FMargin(4.f, 3.f, 4.f, 6.f));
+				KeycapGlyphScaleBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+				if (UOverlaySlot* GlyphSlot = Cast<UOverlaySlot>(KeycapGlyphScaleBox->Slot))
+				{
+					GlyphSlot->SetPadding(bPressed
+						? FMargin(4.f, 5.f, 4.f, 4.f)
+						: FMargin(4.f, 3.f, 4.f, 6.f));
+				}
 			}
 		}
 		else
 		{
 			KeycapGlyph->SetVisibility(ESlateVisibility::Collapsed);
+			if (KeycapGlyphScaleBox)
+			{
+				KeycapGlyphScaleBox->SetVisibility(ESlateVisibility::Collapsed);
+			}
 		}
 	}
 

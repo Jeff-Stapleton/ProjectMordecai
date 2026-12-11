@@ -161,6 +161,9 @@ private:
 	TObjectPtr<USizeBox> InteractKeyBox;
 
 	UPROPERTY()
+	TObjectPtr<USizeBox> RarityChipSizeBox;
+
+	UPROPERTY()
 	TObjectPtr<UBorder> RarityChipBorder;
 
 	UPROPERTY()

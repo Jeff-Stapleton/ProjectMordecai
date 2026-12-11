@@ -21,6 +21,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -64,6 +65,23 @@ namespace MordecaiEnemyTagPrivate
 		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 		Brush.TintColor = FSlateColor(Fill);
 		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+		Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
+		Brush.OutlineSettings.Width = OutlineWidth;
+		Brush.OutlineSettings.bUseBrushTransparency = false;
+		return Brush;
+	}
+
+	static FSlateBrush MakeAsymRoundedBrush(
+		const FLinearColor& Fill,
+		const FVector4& CornerRadii,
+		const FLinearColor& OutlineColor = FLinearColor::Transparent,
+		float OutlineWidth = 0.f)
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush.TintColor = FSlateColor(Fill);
+		Brush.OutlineSettings.CornerRadii = CornerRadii;
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 		Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
 		Brush.OutlineSettings.Width = OutlineWidth;
@@ -592,7 +610,7 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		UVerticalBox::StaticClass(), TEXT("GaugeLanes"));
 	GaugeWellBorder->SetContent(LanesBox);
 
-	// Health lane (10px tall): VitalTrail + Foe Fill + 25% Critical notch
+	// Health lane (10px tall, 2px Lip well outline per EnemyTag.css:45 + _core.css:263): VitalTrail + Foe Fill + 25% Critical notch
 	USizeBox* HealthLaneSize = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("HealthLaneSize"));
 	HealthLaneSize->SetHeightOverride(10.f);
@@ -601,9 +619,14 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		HSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
 
+	HealthLaneBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("HealthLaneBorder"));
+	HealthLaneBorder->SetPadding(FMargin(2.f));
+	HealthLaneSize->AddChild(HealthLaneBorder);
+
 	UOverlay* HealthOverlay = WidgetTree->ConstructWidget<UOverlay>(
 		UOverlay::StaticClass(), TEXT("HealthOverlay"));
-	HealthLaneSize->AddChild(HealthOverlay);
+	HealthLaneBorder->SetContent(HealthOverlay);
 
 	HealthTrailBar = WidgetTree->ConstructWidget<UProgressBar>(
 		UProgressBar::StaticClass(), TEXT("HealthTrailBar"));
@@ -648,7 +671,7 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		GapSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
 
-	// Posture lane (5px tall, opens to 8px with diagonal stripes during PostureBroken / KnockedDown)
+	// Posture lane (5px tall, 1px Lip well outline; opens to 8px with diagonal stripes during PostureBroken / KnockedDown)
 	PostureLaneSize = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("PostureLaneSize"));
 	PostureLaneSize->SetHeightOverride(5.f);
@@ -657,9 +680,14 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		PSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
 
+	PostureLaneBorder = WidgetTree->ConstructWidget<UBorder>(
+		UBorder::StaticClass(), TEXT("PostureLaneBorder"));
+	PostureLaneBorder->SetPadding(FMargin(1.f));
+	PostureLaneSize->AddChild(PostureLaneBorder);
+
 	UOverlay* PostureOverlay = WidgetTree->ConstructWidget<UOverlay>(
 		UOverlay::StaticClass(), TEXT("PostureOverlay"));
-	PostureLaneSize->AddChild(PostureOverlay);
+	PostureLaneBorder->SetContent(PostureOverlay);
 
 	PostureProgressBar = WidgetTree->ConstructWidget<UProgressBar>(
 		UProgressBar::StaticClass(), TEXT("PostureProgressBar"));
@@ -692,7 +720,7 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		StripeSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 
-	// --- Row 3: StateChip ("Broken ×1.5" / "Down ×2.0") ---
+	// --- Row 3: StateChip ("Broken" ui_label + "×1.5" monospace num_s / "Down" + "×2.0") ---
 	StateChip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("StateChip"));
 	StateChip->SetPadding(FMargin(10.f, 3.f, 10.f, 3.f));
 	StateChip->SetVisibility(ESlateVisibility::Collapsed);
@@ -702,10 +730,32 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		ChipSlot->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
 	}
 
+	UHorizontalBox* StateChipRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+		UHorizontalBox::StaticClass(), TEXT("StateChipRow"));
+	StateChip->SetContent(StateChipRow);
+
 	StateText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StateText"));
 	StateText->SetText(FText::GetEmpty());
 	MordecaiUITypography::Apply(StateText, TEXT("ui_label"));
-	StateChip->SetContent(StateText);
+	if (UHorizontalBoxSlot* LabelSlot = StateChipRow->AddChildToHorizontalBox(StateText))
+	{
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	StateMultiplierText = WidgetTree->ConstructWidget<UTextBlock>(
+		UTextBlock::StaticClass(), TEXT("StateMultiplierText"));
+	StateMultiplierText->SetText(FText::GetEmpty());
+	MordecaiUITypography::Apply(StateMultiplierText, TEXT("num_s"));
+	{
+		FSlateFontInfo MultFont = StateMultiplierText->GetFont();
+		MultFont.TypefaceFontName = TEXT("Bold");
+		StateMultiplierText->SetFont(MultFont);
+	}
+	if (UHorizontalBoxSlot* MultSlot = StateChipRow->AddChildToHorizontalBox(StateMultiplierText))
+	{
+		MultSlot->SetVerticalAlignment(VAlign_Center);
+		MultSlot->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f));
+	}
 
 	// --- Row 4: StatusIconContainer (max 3 sorted 30px tokens + "+N" overflow) ---
 	StatusIconContainer = WidgetTree->ConstructWidget<UHorizontalBox>(
@@ -745,10 +795,10 @@ void UMordecaiEnemyIndicatorWidget::BuildDefaultContent()
 		BracketSlot->SetAutoSize(false);
 	}
 
-	// Riposte cue pill (cream Enamel pill, 40px high, Ink outline + mouse/RT LightAttack icon per EnemyTag README:20)
+	// Riposte cue tag (plain rounded-rectangle Enamel tag, 40px high, Ink outline + rounded-square mouse/RT icon per EnemyTag.css:87)
 	UBorder* RiposteBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("RiposteTag"));
-	RiposteBorder->SetPadding(FMargin(6.f, 4.f, 14.f, 4.f));
+	RiposteBorder->SetPadding(FMargin(4.f, 4.f, 12.f, 4.f));
 	RiposteBorder->SetVisibility(ESlateVisibility::Collapsed);
 	USizeBox* RiposteHeightBox = WidgetTree->ConstructWidget<USizeBox>(
 		USizeBox::StaticClass(), TEXT("RiposteHeightBox"));
@@ -1095,6 +1145,16 @@ bool UMordecaiEnemyIndicatorWidget::IsRiposteTagVisible() const
 	return Vis != ESlateVisibility::Collapsed && Vis != ESlateVisibility::Hidden;
 }
 
+bool UMordecaiEnemyIndicatorWidget::IsTagColumnVisible() const
+{
+	if (!TagColumn)
+	{
+		return false;
+	}
+	const ESlateVisibility Vis = TagColumn->GetVisibility();
+	return Vis != ESlateVisibility::Collapsed && Vis != ESlateVisibility::Hidden;
+}
+
 void UMordecaiEnemyIndicatorWidget::UpdateHealthDisplay(bool bSnapTrail)
 {
 	const float Percent = (CachedMaxHealth > 0.f)
@@ -1147,13 +1207,17 @@ void UMordecaiEnemyIndicatorWidget::UpdatePostureDisplay()
 	{
 		const bool bShowChip = bVulnerable && !bIsFarLOD;
 		StateChip->SetVisibility(bShowChip ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-		if (bShowChip && StateText)
+		if (bShowChip)
 		{
 			const float Mult = bKnockedDown ? KnockDownMultiplier : StaggerMultiplier;
-			const FString Label = bKnockedDown
-				? FString::Printf(TEXT("Down \u00D7%.1f"), Mult)
-				: FString::Printf(TEXT("Broken \u00D7%.1f"), Mult);
-			StateText->SetText(FText::FromString(Label));
+			if (StateText)
+			{
+				StateText->SetText(FText::FromString(bKnockedDown ? TEXT("Down") : TEXT("Broken")));
+			}
+			if (StateMultiplierText)
+			{
+				StateMultiplierText->SetText(FText::FromString(FString::Printf(TEXT("\u00D7%.1f"), Mult)));
+			}
 		}
 	}
 	if (HealthBarSize && !bIsFarLOD)
@@ -1214,10 +1278,13 @@ void UMordecaiEnemyIndicatorWidget::SetMarketingCritWindowOnly(bool bInCritWindo
 	}
 }
 
-void UMordecaiEnemyIndicatorWidget::ApplyCriticalWindowBounds(const FBox2D& EnemyBoundsRelativeToAnchor)
+void UMordecaiEnemyIndicatorWidget::ApplyCriticalWindowBounds(
+	const FBox2D& EnemyBoundsRelativeToAnchor,
+	float PaddingLocalPx)
 {
-	FVector2D BMin = EnemyBoundsRelativeToAnchor.Min - FVector2D(CriticalBracketsPaddingPx, CriticalBracketsPaddingPx);
-	FVector2D BMax = EnemyBoundsRelativeToAnchor.Max + FVector2D(CriticalBracketsPaddingPx, CriticalBracketsPaddingPx);
+	const float Pad = FMath::Max(0.f, PaddingLocalPx);
+	FVector2D BMin = EnemyBoundsRelativeToAnchor.Min - FVector2D(Pad, Pad);
+	FVector2D BMax = EnemyBoundsRelativeToAnchor.Max + FVector2D(Pad, Pad);
 	const FVector2D Center = (BMin + BMax) * 0.5f;
 	const FVector2D Size(
 		FMath::Max(48.f, BMax.X - BMin.X),
@@ -1257,6 +1324,18 @@ bool UMordecaiEnemyIndicatorWidget::ComputeProjectedEnemyBoundsScreenRect(FBox2D
 	}
 	if (!Enemy || !PC)
 	{
+		if (bFreezePreviewState && CriticalAnchorBox)
+		{
+			const FGeometry AnchorGeo = CriticalAnchorBox->GetCachedGeometry();
+			if (AnchorGeo.Scale > KINDA_SMALL_NUMBER && GetCachedGeometry().GetLocalSize().SizeSquared() > 0.f)
+			{
+				const FVector2D AnchorAbsPos = FVector2D(AnchorGeo.GetAbsolutePosition());
+				OutViewportRect = FBox2D(
+					AnchorAbsPos + PreviewEnemyBounds.Min * AnchorGeo.Scale,
+					AnchorAbsPos + PreviewEnemyBounds.Max * AnchorGeo.Scale);
+				return true;
+			}
+		}
 		return false;
 	}
 
@@ -1341,10 +1420,25 @@ void UMordecaiEnemyIndicatorWidget::UpdateProjectedCriticalBounds(const FGeometr
 		? MyGeometry.Scale
 		: FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.01f);
 
+	FVector2D ViewportSize(1920.f, 1080.f);
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UGameViewportClient* GVC = World->GetGameViewport())
+		{
+			GVC->GetViewportSize(ViewportSize);
+		}
+	}
+	if (ViewportSize.Y <= KINDA_SMALL_NUMBER)
+	{
+		ViewportSize = FVector2D(1920.f, 1080.f);
+	}
+	const float PadViewportPx = ComputeScaledCriticalBracketsPaddingPx(ViewportSize.Y);
+	const float PadLocalPx = PadViewportPx / Scale;
+
 	const FBox2D RelBounds(
 		(EnemyViewportRect.Min - AnchorViewportPt) / Scale,
 		(EnemyViewportRect.Max - AnchorViewportPt) / Scale);
-	ApplyCriticalWindowBounds(RelBounds);
+	ApplyCriticalWindowBounds(RelBounds, PadLocalPx);
 }
 
 void UMordecaiEnemyIndicatorWidget::RefreshCriticalBracketsBrush(const FVector2D& BracketsSizePx)
@@ -1723,7 +1817,19 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	}
 	if (GaugeWellBorder)
 	{
-		GaugeWellBorder->SetBrush(MakeSolidBrush(CurrentThemeColors.Well));
+		GaugeWellBorder->SetBrush(MakeSolidBrush(CurrentThemeColors.Ink));
+	}
+	if (HealthLaneBorder)
+	{
+		HealthLaneBorder->SetPadding(FMargin(2.f));
+		HealthLaneBorder->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Well, 4.f, CurrentThemeColors.Lip, 2.f));
+	}
+	if (PostureLaneBorder)
+	{
+		PostureLaneBorder->SetPadding(FMargin(1.f));
+		PostureLaneBorder->SetBrush(MakeRoundedBrush(
+			CurrentThemeColors.Well, 2.f, CurrentThemeColors.Lip, 1.f));
 	}
 	if (HealthTrailBar)
 	{
@@ -1772,10 +1878,14 @@ void UMordecaiEnemyIndicatorWidget::RefreshThemeVisuals()
 	{
 		StateText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
 	}
+	if (StateMultiplierText)
+	{
+		StateMultiplierText->SetColorAndOpacity(FSlateColor(CurrentThemeColors.Ink));
+	}
 	if (UBorder* RiposteBorder = Cast<UBorder>(RiposteTag))
 	{
-		RiposteBorder->SetBrush(MakePillBrush(
-			CurrentThemeColors.Enamel, CurrentThemeColors.Ink, InkWidth));
+		RiposteBorder->SetBrush(MakeAsymRoundedBrush(
+			CurrentThemeColors.Enamel, FVector4(4.f, 10.f, 10.f, 4.f), CurrentThemeColors.Ink, InkWidth));
 	}
 	if (RiposteKeycap)
 	{

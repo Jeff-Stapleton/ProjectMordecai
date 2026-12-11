@@ -817,3 +817,11 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Extends the 2026-12-09 critical-window entry (`Design/TinTally/ds/project/components/EnemyTag/README.md` lines 19–20 and 34): the four `CriticalBrackets` (framing the enemy's projected screen bounds + 12 px) and the `RiposteTag` (to the right of the brackets, vertically centred) always appear **together** as one critical window whenever the enemy holds `Mordecai.State.PostureBroken` (1.5 s), `Mordecai.State.KnockedDown` (2 s), **or `Mordecai.State.Parried`** (the 1 s riposte window after a successful parry).
 - Outside those three states, neither shows; Far LOD hides both; `UnbindFromASC` collapses both.
 - Source: Round 6 re-review (2026-12-10), decided by the coordinator for Jeff for US-110 / issue #109 / PR #245.
+
+---
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-110 marketing crit-window exception `-MordecaiMarketingShowCritWindow` (issue #109, PR #245)
+
+- Narrow exception to the 2026-12-09 marketing-suppression rule above: when launched with `-MordecaiMarketingShowCritWindow` alongside `-MordecaiMarketingCapture` (used for the critical-strike starburst still), marketing capture may show **only** `CriticalBrackets` and `RiposteTag` on the posture-broken / parried enemy, while the rest of `UMordecaiEnemyIndicatorWidget` (`TagColumn`: name pill, tier marks, health/posture gauge, state chip, status tokens) remains collapsed (`tag_column_visible == false`).
+- All non-critical enemy indicators, pickup labels, interaction prompts, and world text labels remain suppressed, and `_marketing_label_proof(allow_crit_brackets=True)` enforces that only Riposte/keycap text appears and `tag_column_visible` is `false`.
+- Source: PM call (2026-12-10, Round 7, decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).

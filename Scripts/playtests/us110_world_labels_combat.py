@@ -664,7 +664,13 @@ class Run(kit.PlaytestRun):
                     # Poll briefly so the indicator widget ticks and paints inside the break window.
                     win_end = time.monotonic() + 0.60
                     win_state = broken_state
+                    window_viewport_h = None
+                    if not isinstance((win_state.get("game") or {}).get("viewport_size"), list):
+                        win_state = b.state(("game", "player", "actors", "widgets"), radius=ENEMY_RADIUS)
                     while True:
+                        vp = (win_state.get("game") or {}).get("viewport_size")
+                        if isinstance(vp, list) and len(vp) == 2 and vp[1]:
+                            window_viewport_h = float(vp[1])
                         att_tags = [
                             w for w in _enemy_indicator_widgets(win_state.get("widgets"))
                             if w.get("actor") == att_name
@@ -689,7 +695,7 @@ class Run(kit.PlaytestRun):
                         if time.monotonic() >= win_end:
                             break
                         b.wait(0.03)
-                        win_state = b.state(("player", "actors", "widgets"), radius=ENEMY_RADIUS)
+                        win_state = b.state(("game", "player", "actors", "widgets"), radius=ENEMY_RADIUS)
 
                     before_hp = _attacker_hp_of(win_state)
                     pre_pops = list((win_state.get("player") or {}).get("damage_pops") or [])
@@ -759,13 +765,26 @@ class Run(kit.PlaytestRun):
                     else:
                         bx, by, bw, bh = window_brackets_rect
                         ex, ey, ew, eh = window_enemy_bounds
-                        tol = 4.0
-                        if not (bx <= ex + tol and by <= ey + tol
-                                and (bx + bw) >= (ex + ew) - tol
-                                and (by + bh) >= (ey + eh) - tol):
+                        vh = window_viewport_h if (window_viewport_h and window_viewport_h > 0.0) else 720.0
+                        expected_pad = 12.0 * (vh / 1080.0)
+                        pad_tol = 2.0
+                        pads = {
+                            "left": ex - bx,
+                            "top": ey - by,
+                            "right": (bx + bw) - (ex + ew),
+                            "bottom": (by + bh) - (ey + eh),
+                        }
+                        bad_sides = {
+                            side: round(val, 2)
+                            for side, val in pads.items()
+                            if abs(val - expected_pad) > pad_tol
+                        }
+                        if bad_sides:
                             problems.append(
-                                f"critical_brackets_rect {window_brackets_rect} does not contain "
-                                f"enemy_projected_bounds {window_enemy_bounds}"
+                                f"critical_brackets_rect {window_brackets_rect} padding around "
+                                f"enemy_projected_bounds {window_enemy_bounds} does not match "
+                                f"12*(vh/1080)={expected_pad:.2f}+/-{pad_tol:.1f} px (vh={vh:.0f}): "
+                                f"bad_sides={bad_sides}"
                             )
                     if not (_valid_rect(window_brackets_rect) and _valid_rect(window_riposte_rect)):
                         problems.append(

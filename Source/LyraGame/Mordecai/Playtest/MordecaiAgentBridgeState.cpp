@@ -1614,6 +1614,7 @@ namespace MordecaiAgentBridge::State
 			const bool bRiposteVisible = EnemyIndicator->IsRiposteTagVisible();
 			Entry->SetBoolField(TEXT("critical_brackets_visible"), bBracketsVisible);
 			Entry->SetBoolField(TEXT("riposte_visible"), bRiposteVisible);
+			Entry->SetBoolField(TEXT("tag_column_visible"), EnemyIndicator->IsTagColumnVisible());
 			const UWidget* BracketsWidget = EnemyIndicator->GetCriticalBracketsWidget();
 			const UWidget* RiposteWidget = EnemyIndicator->GetRiposteTagWidget();
 			Entry->SetField(TEXT("critical_brackets_rect"),

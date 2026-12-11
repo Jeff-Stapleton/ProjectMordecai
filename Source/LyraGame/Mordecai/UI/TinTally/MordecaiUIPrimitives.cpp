@@ -279,12 +279,9 @@ FMordecaiUIPrimitiveSpec FMordecaiUIPrimitiveBuilder::Keycap(
 	}
 
 	const bool bHalfHeight = (Shape == EMordecaiKeycapShape::Round || Shape == EMordecaiKeycapShape::Pill);
-	const FVector4 OuterRadius = (Shape == EMordecaiKeycapShape::Mouse)
-		? FVector4(10.f, 10.f, 12.f, 12.f)
-		: FVector4(8.f);
-	const FVector4 InnerRadius = (Shape == EMordecaiKeycapShape::Mouse)
-		? FVector4(8.f, 8.f, 10.f, 10.f)
-		: FVector4(6.f);
+	// Mouse keycap is a rounded square (radius 8 outer / 6 inner per Keycap/README.md:16), not a near-circle.
+	const FVector4 OuterRadius(8.f);
+	const FVector4 InnerRadius(6.f);
 
 	FLinearColor LipFill = Colors.EnamelShade;
 	FLinearColor OutlineColor = Colors.Ink;

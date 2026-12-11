@@ -179,7 +179,20 @@ OVERLAY_LOG_RE = re.compile(r"\bLog\w+\s*:\s*(?:Warning|Error)\s*:", re.IGNORECA
 # LogBlueprintUserMessages) or unrelated engine warnings/errors.
 PSO_BLOCK_START_RE = re.compile(
     r"\bLogD3D12RHI\s*:\s*Error\s*:\s*Failed to create pipeline state with combined hash "
-    r"[0-9A-Fa-f]+,\s*error 80070057\.",
+    r"([0-9A-Fa-f]+),\s*error 80070057\.",
+    re.IGNORECASE,
+)
+PSO_CONT_COMPUTE_PSO_RE = re.compile(
+    r"\bLogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
+    r"0x([0-9A-Fa-f]+):",
+    re.IGNORECASE,
+)
+PSO_CONT_PIPELINE_RE = re.compile(
+    r"\bLogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\.",
+    re.IGNORECASE,
+)
+PSO_CONT_SHADER_RE = re.compile(
+    r"\bLogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>",
     re.IGNORECASE,
 )
 PSO_BLOCK_CONT_RE = re.compile(
@@ -1395,31 +1408,50 @@ def analyze_player_hygiene(image_paths, log_path=None):
                 raw_lines = [(number, line.strip()) for number, line in enumerate(stream, 1)]
             has_engine_init = any(ENGINE_INIT_RE.search(text) for _, text in raw_lines)
             collector_active = not has_engine_init
-            in_pso_block = False
+            # Each active PSO block tracks its START combined hash and remaining continuation slots.
+            # Plain Log/Display/blank lines never end an active block; an interleaved non-allowlisted
+            # Warning/Error records a violation on that line only while allowing the started block's
+            # remaining hash-matched continuations to drain without cascading false-positive violations.
+            pso_pending = None
             for number, text in raw_lines:
                 if ENGINE_INIT_RE.search(text):
                     collector_active = True
-                    in_pso_block = False
+                    pso_pending = None
                     continue
                 if ON_SCREEN_LOG_RE.search(text) or STEAM_SOCKET_RE.search(text):
-                    in_pso_block = False
                     violations.append(f"line {number}: {text}")
                     continue
                 if not collector_active:
                     continue
-                if PSO_BLOCK_START_RE.search(text):
-                    in_pso_block = True
+                start_match = PSO_BLOCK_START_RE.search(text)
+                if start_match:
+                    pso_pending = {
+                        "hash": start_match.group(1).upper(),
+                        "compute_pso": True,
+                        "pipeline": True,
+                        "shader": True,
+                    }
                     pso_warnings.append(f"line {number}: {text}")
-                elif in_pso_block and PSO_BLOCK_CONT_RE.search(text):
-                    pso_warnings.append(f"line {number}: {text}")
-                elif OVERLAY_LOG_RE.search(text):
-                    in_pso_block = False
+                    continue
+                if pso_pending is not None:
+                    consumed = False
+                    m_pso = PSO_CONT_COMPUTE_PSO_RE.search(text)
+                    if m_pso and pso_pending["compute_pso"] and m_pso.group(1).upper() == pso_pending["hash"]:
+                        pso_pending["compute_pso"] = False
+                        consumed = True
+                    elif pso_pending["pipeline"] and PSO_CONT_PIPELINE_RE.search(text):
+                        pso_pending["pipeline"] = False
+                        consumed = True
+                    elif pso_pending["shader"] and PSO_CONT_SHADER_RE.search(text):
+                        pso_pending["shader"] = False
+                        consumed = True
+                    if consumed:
+                        pso_warnings.append(f"line {number}: {text}")
+                        if not (pso_pending["compute_pso"] or pso_pending["pipeline"] or pso_pending["shader"]):
+                            pso_pending = None
+                        continue
+                if OVERLAY_LOG_RE.search(text):
                     violations.append(f"line {number}: {text}")
-                elif not text or PSO_CATEGORY_RE.search(text):
-                    # Blank separator or non-warning LogD3D12RHI/LogRHI line inside the PSO block.
-                    pass
-                else:
-                    in_pso_block = False
         except OSError as exc:
             errors.append(f"could not read game.log: {exc}")
     passed = (

@@ -67,6 +67,12 @@ public:
 	/** Padding around the enemy's projected bounds for the critical brackets (EnemyTag README:19). */
 	static constexpr float CriticalBracketsPaddingPx = 12.f;
 
+	/** Scaled viewport-pixel padding for critical brackets: +12 design px scaled by viewport height / 1080. */
+	static float ComputeScaledCriticalBracketsPaddingPx(float ViewportHeightPx)
+	{
+		return CriticalBracketsPaddingPx * (ViewportHeightPx / 1080.f);
+	}
+
 	/** Gap between the right edge of CriticalBrackets and the Riposte tag (EnemyTag preview). */
 	static constexpr float RiposteTagGapPx = 10.f;
 
@@ -97,8 +103,11 @@ public:
 	/** True when the critical-window corner brackets are currently visible (for bridge telemetry & tests). */
 	bool IsCriticalBracketsVisible() const;
 
-	/** True when the Riposte prompt pill is currently visible (for bridge telemetry & tests). */
+	/** True when the Riposte prompt tag is currently visible (for bridge telemetry & tests). */
 	bool IsRiposteTagVisible() const;
+
+	/** True when the main enemy tag column (name/gauge/state/status) is visible (false in -MordecaiMarketingShowCritWindow). */
+	bool IsTagColumnVisible() const;
 
 	/** Sub-widgets for bridge geometry inspection & tests. */
 	UWidget* GetCriticalBracketsWidget() const { return CriticalBrackets; }
@@ -183,7 +192,7 @@ private:
 	void UpdateHealthDisplay(bool bSnapTrail = false);
 	void UpdatePostureDisplay();
 	void UpdateCriticalWindowVisibility();
-	void ApplyCriticalWindowBounds(const FBox2D& EnemyBoundsRelativeToAnchor);
+	void ApplyCriticalWindowBounds(const FBox2D& EnemyBoundsRelativeToAnchor, float PaddingLocalPx = CriticalBracketsPaddingPx);
 	void UpdateProjectedCriticalBounds(const FGeometry& MyGeometry);
 	void RefreshCriticalBracketsBrush(const FVector2D& BracketsSizePx);
 	bool IsCriticalWindowActive() const;
@@ -255,6 +264,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBorder> GaugeWellBorder;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> HealthLaneBorder;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> PostureLaneBorder;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> StateMultiplierText;
 
 	UPROPERTY()
 	TObjectPtr<UProgressBar> HealthTrailBar;

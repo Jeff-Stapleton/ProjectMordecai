@@ -91,13 +91,13 @@ namespace MordecaiPickupLabelPrivate
 			return;
 		}
 		UTexture2D* Atlas = LoadObject<UTexture2D>(nullptr, TallyAtlasPath);
-		const float IconH = bFar ? 12.f : 14.f;
+		const float IconH = bFar ? 16.f : 18.f;
 
 		TArray<FSlateBrush> BundleFrames;
 		BundleFrames.SetNum(6);
 		// Frame 0 (Common): hollow circle ring in White so UMordecaiTallyWidget tints it to RarityCommon.
 		{
-			const float RingPx = bFar ? 10.f : 12.f;
+			const float RingPx = bFar ? 14.f : 16.f;
 			FSlateBrush CommonRing;
 			CommonRing.DrawAs = ESlateBrushDrawType::RoundedBox;
 			CommonRing.TintColor = FSlateColor(FLinearColor::Transparent);
@@ -105,17 +105,17 @@ namespace MordecaiPickupLabelPrivate
 			CommonRing.OutlineSettings.CornerRadii = FVector4(RingPx * 0.5f, RingPx * 0.5f, RingPx * 0.5f, RingPx * 0.5f);
 			CommonRing.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
 			CommonRing.OutlineSettings.Color = FSlateColor(FLinearColor::White);
-			CommonRing.OutlineSettings.Width = 2.f;
+			CommonRing.OutlineSettings.Width = 2.5f;
 			CommonRing.OutlineSettings.bUseBrushTransparency = false;
 			BundleFrames[0] = CommonRing;
 		}
 		struct FTightStrokeCrop { float LocalX0; float LocalX1; float WidthScale; };
 		static const FTightStrokeCrop Crops[5] = {
-			{ 5.f, 19.f, 0.26f }, // 1 stroke centered at x=12 (~4px)
-			{ 6.f, 30.f, 0.50f }, // 2 strokes x=12,24 (~7px)
-			{ 6.f, 42.f, 0.78f }, // 3 strokes x=12,24,36 (~11px)
-			{ 6.f, 54.f, 1.07f }, // 4 strokes x=12,24,36,48 (~15px)
-			{ 2.f, 62.f, 1.32f }, // 5 crossed strokes x=3..61 (~18px)
+			{ 7.f, 17.f, 0.34f }, // 1 stroke centered at x=12 (~5-6px wide)
+			{ 7.f, 29.f, 0.68f }, // 2 strokes x=12,24 (~11-12px wide)
+			{ 7.f, 41.f, 1.00f }, // 3 strokes x=12,24,36 (~16-18px wide)
+			{ 7.f, 53.f, 1.32f }, // 4 strokes x=12,24,36,48 (~21-24px wide)
+			{ 2.f, 62.f, 1.62f }, // 5 crossed strokes x=3..61 (~26-29px wide)
 		};
 		for (int32 Frame = 1; Frame <= 5; ++Frame)
 		{
@@ -126,8 +126,8 @@ namespace MordecaiPickupLabelPrivate
 			Slice.DrawAs = ESlateBrushDrawType::Image;
 			Slice.ImageSize = FVector2D(FMath::RoundToFloat(IconH * C.WidthScale), IconH);
 			Slice.SetUVRegion(FBox2D(
-				FVector2D((CellLeft + C.LocalX0) / 384.f, 8.f / 128.f),
-				FVector2D((CellLeft + C.LocalX1) / 384.f, 120.f / 128.f)));
+				FVector2D((CellLeft + C.LocalX0) / 384.f, 12.f / 128.f),
+				FVector2D((CellLeft + C.LocalX1) / 384.f, 116.f / 128.f)));
 			BundleFrames[Frame] = Slice;
 		}
 
@@ -136,9 +136,11 @@ namespace MordecaiPickupLabelPrivate
 		for (FSlateBrush& Ghost : GhostFrames)
 		{
 			Ghost.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Ghost.ImageSize = FVector2D::ZeroVector;
 		}
 		FSlateBrush NoCapDot;
 		NoCapDot.DrawAs = ESlateBrushDrawType::NoDrawType;
+		NoCapDot.ImageSize = FVector2D::ZeroVector;
 
 		Tally->SetFrameBrushes(BundleFrames, GhostFrames, NoCapDot);
 	}
@@ -296,6 +298,10 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 	}
 
 	// 2. Dark Ink rarity chip wrapping the rarity tally socket (D1 allow-list: RarityBadge)
+	RarityChipSizeBox = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox::StaticClass(), TEXT("RarityChipSizeBox"));
+	RarityChipSizeBox->SetMinDesiredWidth(26.f);
+	RarityChipSizeBox->SetMinDesiredHeight(26.f);
 	RarityChipBorder = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("RarityChipBorder"));
 	RarityChipBorder->SetPadding(FMargin(4.f, 3.f));
@@ -312,7 +318,8 @@ void UMordecaiPickupLabelWidget::BuildDefaultContent()
 		MordecaiPickupLabelPrivate::ConfigureRarityTallyBrushes(RaritySocket, /*bFar=*/false);
 		RarityChipBorder->SetContent(RaritySocket);
 	}
-	if (UHorizontalBoxSlot* SockSlot = ContentRow->AddChildToHorizontalBox(RarityChipBorder))
+	RarityChipSizeBox->SetContent(RarityChipBorder);
+	if (UHorizontalBoxSlot* SockSlot = ContentRow->AddChildToHorizontalBox(RarityChipSizeBox))
 	{
 		SockSlot->SetVerticalAlignment(VAlign_Center);
 		SockSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
@@ -465,10 +472,10 @@ void UMordecaiPickupLabelWidget::RefreshPresentation()
 	const float BandW = bFocused ? 24.f : (bFar ? 18.f : 22.f);
 	const FLinearColor RarityColor = GetRarityBandColor(CurrentRarity, CurrentColors);
 
-	// Tag dimensions per PickupLabel.css: Far 30h, Near 36h, Focused 44h
+	// Tag dimensions per PickupLabel.css: interior 30 Far / 36 Near / 44 Focused + 2*InkWidth outer ink outline
 	if (TagHeightBox)
 	{
-		TagHeightBox->SetHeightOverride(bFocused ? 44.f : (bFar ? 30.f : 36.f));
+		TagHeightBox->SetHeightOverride((bFocused ? 44.f : (bFar ? 30.f : 36.f)) + 2.f * InkWidth);
 	}
 	if (BandSizeBox)
 	{
@@ -561,22 +568,28 @@ void UMordecaiPickupLabelWidget::RefreshPresentation()
 		if (UHorizontalBoxSlot* ContentSlot = Cast<UHorizontalBoxSlot>(ContentRow->Slot))
 		{
 			ContentSlot->SetPadding(bFar
-				? FMargin(4.f, 0.f, 4.f, 0.f)
+				? FMargin(5.f, 0.f, 5.f, 0.f)
 				: (bFocused ? FMargin(8.f, 0.f, 14.f, 0.f) : FMargin(8.f, 0.f, 12.f, 0.f)));
 		}
 	}
 
+	if (RarityChipSizeBox)
+	{
+		const float MinSquarePx = bFar ? 22.f : 26.f;
+		RarityChipSizeBox->SetMinDesiredWidth(MinSquarePx);
+		RarityChipSizeBox->SetMinDesiredHeight(MinSquarePx);
+		if (UHorizontalBoxSlot* SockSlot = Cast<UHorizontalBoxSlot>(RarityChipSizeBox->Slot))
+		{
+			SockSlot->SetPadding(bFar ? FMargin(0.f) : FMargin(0.f, 0.f, 8.f, 0.f));
+		}
+	}
 	if (RarityChipBorder)
 	{
 		RarityChipBorder->SetPadding(bFar ? FMargin(3.f, 2.f) : FMargin(4.f, 3.f));
 		RarityChipBorder->SetHorizontalAlignment(HAlign_Center);
 		RarityChipBorder->SetVerticalAlignment(VAlign_Center);
-		RarityChipBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 5.f));
+		RarityChipBorder->SetBrush(MakeBoxBrush(CurrentColors.Ink, 6.f));
 		RarityChipBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
-		if (UHorizontalBoxSlot* SockSlot = Cast<UHorizontalBoxSlot>(RarityChipBorder->Slot))
-		{
-			SockSlot->SetPadding(bFar ? FMargin(0.f) : FMargin(0.f, 0.f, 8.f, 0.f));
-		}
 	}
 	if (RaritySocket)
 	{
