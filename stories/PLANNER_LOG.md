@@ -3213,3 +3213,7 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 4. **D9 — Wordmark plate dimensions (PM call, 2026-12-10):** Accept `760x368` with `44 px` right padding (card specifies `~740x310` / `48 px`) so the tagline fits cleanly.
 5. **D10 — Hint bar deferral (PM call, 2026-12-10):** Accept the `UBorder`-based hint bar for US-112 and defer replacing it with `UCommonBoundActionBar` to US-118 (`TODO(DECISION) / TODO(US-118)` at both hint-bar sites).
 6. **D11 — US-118 backlog ACs (PM call, 2026-12-10):** Explicitly name under `stories/backlog/US-118-tin-tally-front-end-content.md` ACs: AC-112.5 keyboard/gamepad navigation including dev-column Up/Down and Left/Right columns, bridge-visible labels, the `UCommonBoundActionBar` hint bar, and the real-input Tier 4 script for the front end.
+
+## 2026-12-11 — US-112 / GitHub #111 (Round 5): Front-end Keycap Size PM Call Logged (D12)
+
+1. **D12 — Front-end keycap size (PM call, 2026-12-11, decided by the coordinator for Jeff):** Follows `Design/TinTally/ds/project/components/Keycap/README.md:33`: caps are **32 px tall** in hint bars, hint pills, and button leads. Width is sized to the label, with at least **6 design px horizontal padding per side** and a **32 px minimum**, so single-letter caps (`F`) are square (`32x32`). Keep Round 4's **8 px** inter-cap gap. Replaces Round 4's `34 px` minimum and `48.4 px` tall caps.

@@ -159,21 +159,42 @@ def measure_focus_ring_pixels(png_path, rect_1080, theme, band_out=22, band_bott
         }
 
 
-def debug_color_stats_excluding_box(png_path, excluded_box):
-    """Run vmm.debug_color_stats with an intentional High Contrast focus-ring region masked out (K2)."""
+def debug_color_stats_excluding_ring(png_path, outer_box, inner_box):
+    """Run vmm.debug_color_stats with ONLY the hollow focus-ring band masked out (K2 / S8).
+
+    Masks outer_box minus inner_box (top, bottom, left, right strips) so intentional High Contrast
+    #FFFF00 focus-ring pixels are excluded while any debug green/yellow pixel inside the focused
+    card or tag (inner_box) still fails the check.
+    """
     with Image.open(png_path) as img:
         rgb = img.convert("RGB")
         raw = vmm.debug_color_stats(rgb)
         masked = rgb.copy()
         iw, ih = masked.size
-        if excluded_box and len(excluded_box) == 4:
-            ex0, ey0, ex1, ey1 = [max(0, int(v)) for v in excluded_box]
-            ex1 = min(iw, ex1)
-            ey1 = min(ih, ey1)
-            if ex1 > ex0 and ey1 > ey0:
-                masked.paste((16, 16, 16), (ex0, ey0, ex1, ey1))
+        if outer_box and len(outer_box) == 4:
+            ox0, oy0, ox1, oy1 = [max(0, int(v)) for v in outer_box]
+            ox1 = min(iw, ox1)
+            oy1 = min(ih, oy1)
+            if inner_box and len(inner_box) == 4:
+                ix0, iy0, ix1, iy1 = [int(v) for v in inner_box]
+                ix0 = max(ox0, min(ox1, ix0))
+                iy0 = max(oy0, min(oy1, iy0))
+                ix1 = max(ix0, min(ox1, ix1))
+                iy1 = max(iy0, min(oy1, iy1))
+                strips = (
+                    (ox0, oy0, ox1, iy0),
+                    (ox0, iy1, ox1, oy1),
+                    (ox0, iy0, ix0, iy1),
+                    (ix1, iy0, ox1, iy1),
+                )
+            else:
+                strips = ((ox0, oy0, ox1, oy1),)
+            for sx0, sy0, sx1, sy1 in strips:
+                if sx1 > sx0 and sy1 > sy0:
+                    masked.paste((16, 16, 16), (sx0, sy0, sx1, sy1))
         res = vmm.debug_color_stats(masked)
-        res["excluded_focus_box"] = list(excluded_box) if excluded_box else None
+        res["excluded_focus_outer_box"] = list(outer_box) if outer_box else None
+        res["excluded_focus_inner_box"] = list(inner_box) if inner_box else None
         res["intentional_focus_yellow_pixels"] = max(
             0, int(raw.get("screen_debug_yellow_pixels", 0)) - int(res.get("screen_debug_yellow_pixels", 0))
         )
@@ -181,13 +202,15 @@ def debug_color_stats_excluding_box(png_path, excluded_box):
 
 
 def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, label_rect_1080):
-    """Measure pixel clearance between keycap outer/face bounds and rendered glyph ink (K1).
+    """Measure pixel clearance between keycap face/outer bounds and rendered glyph ink (K1 / R1 / S9).
 
     Both Diorama (#FBF3E1) and High Contrast (#FFFFFF) Tin Tally keycaps render dark glyph ink
-    on a bright face framed by a dark outline (Square or Pill). Flood-filling dark/non-face
-    pixels (< 180 luma) from the keycap's outer boundary isolates the exact outline + rounded
-    corners + bottom lip; every remaining dark pixel (<= 140 luma) inside the face moat is pure
-    glyph ink, and any clipped glyph causes label_border_overlap > 0 or zero clearance.
+    (<= 140 luma) on a bright face (>= 180 luma) enclosed by a watertight dark outline (< 180 luma).
+    Flood-filling bright pixels (>= 180 luma) from the keycap center isolates the exact interior
+    face (working identically on dark plates and on rotated tags/footers sitting over bright enamel);
+    flood-filling non-face pixels from the outer AABB edges then isolates the exterior plus outline,
+    leaving only the bright face and its enclosed glyph ink. Any clipped, cramped, or off-centre
+    glyph collapses face_clear_ltrb / outer_clear_ltrb or fails vertical/horizontal centring.
     """
     if not keycap_rect_1080 or len(keycap_rect_1080) != 4:
         return {"ink_pixels": 0, "error": "missing keycap_rect"}
@@ -202,56 +225,75 @@ def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, label_rect_1080):
             return {"ink_pixels": 0, "error": "keycap_rect out of bounds"}
         px = rgb.load()
 
+        def luma(ix, iy):
+            r, g, b = px[x + ix, y + iy]
+            return 0.299 * r + 0.587 * g + 0.114 * b
+
+        # 1. Seed bright interior face near the cap center so rotated caps over bright enamel
+        #    cannot leak exterior enamel into the face mask.
+        cx0, cy0 = w // 2, h // 2
+        seed = None
+        max_rad = max(w, h) // 2
+        for rad in range(max_rad + 1):
+            for dy in range(-rad, rad + 1):
+                for dx in range(-rad, rad + 1):
+                    if abs(dx) != rad and abs(dy) != rad:
+                        continue
+                    sx, sy = cx0 + dx, cy0 + dy
+                    if 2 <= sx < w - 2 and 2 <= sy < h - 2 and luma(sx, sy) >= 180.0:
+                        seed = (sx, sy)
+                        break
+                if seed is not None:
+                    break
+            if seed is not None:
+                break
+
+        face = [[False] * w for _ in range(h)]
+        if seed is not None:
+            fq = deque([seed])
+            face[seed[1]][seed[0]] = True
+            while fq:
+                cx, cy = fq.popleft()
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < w and 0 <= ny < h and not face[ny][nx] and luma(nx, ny) >= 180.0:
+                        face[ny][nx] = True
+                        fq.append((nx, ny))
+
+        # 2. Flood-fill non-face pixels from the AABB perimeter to isolate exterior + dark outline.
         border = [[False] * w for _ in range(h)]
         q = deque()
 
-        def try_push(ix, iy):
-            if not border[iy][ix]:
-                r, g, b = px[x + ix, y + iy]
-                if 0.299 * r + 0.587 * g + 0.114 * b < 180.0:
-                    border[iy][ix] = True
-                    q.append((ix, iy))
+        def try_push_outside(ix, iy):
+            if not border[iy][ix] and not face[iy][ix]:
+                border[iy][ix] = True
+                q.append((ix, iy))
 
         for iy in range(h):
-            try_push(0, iy)
-            try_push(w - 1, iy)
+            try_push_outside(0, iy)
+            try_push_outside(w - 1, iy)
         for ix in range(w):
-            try_push(ix, 0)
-            try_push(ix, h - 1)
+            try_push_outside(ix, 0)
+            try_push_outside(ix, h - 1)
 
         while q:
             cx, cy = q.popleft()
             for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
                 if 0 <= nx < w and 0 <= ny < h:
-                    try_push(nx, ny)
+                    try_push_outside(nx, ny)
 
         xs = []
         ys = []
         for iy in range(h):
             for ix in range(w):
-                if not border[iy][ix]:
-                    r, g, b = px[x + ix, y + iy]
-                    if 0.299 * r + 0.587 * g + 0.114 * b <= 140.0:
-                        xs.append(ix)
-                        ys.append(iy)
-
-        label_border_overlap = 0
-        if label_rect_1080 and len(label_rect_1080) == 4:
-            lx0 = max(0, int(round(label_rect_1080[0])) - x)
-            ly0 = max(0, int(round(label_rect_1080[1])) - y)
-            lx1 = min(w, int(round(label_rect_1080[0] + label_rect_1080[2])) - x)
-            ly1 = min(h, int(round(label_rect_1080[1] + label_rect_1080[3])) - y)
-            for iy in range(ly0, ly1):
-                for ix in range(lx0, lx1):
-                    if border[iy][ix]:
-                        label_border_overlap += 1
+                if not border[iy][ix] and luma(ix, iy) <= 140.0:
+                    xs.append(ix)
+                    ys.append(iy)
 
         if not xs:
             return {
                 "ink_pixels": 0,
                 "outer_clear_ltrb": None,
                 "face_clear_ltrb": None,
-                "label_border_overlap": label_border_overlap,
             }
 
         min_x, max_x = min(xs), max(xs)
@@ -268,14 +310,14 @@ def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, label_rect_1080):
         return {
             "ink_pixels": len(xs),
             "ink_bbox": [x + min_x, y + min_y, x + max_x, y + max_y],
+            "face_bounds": [face_l, face_t, face_r, face_b],
             "outer_clear_ltrb": outer_clear,
             "face_clear_ltrb": face_clear,
-            "label_border_overlap": label_border_overlap,
         }
 
 
-def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, check):
-    """K1 PIXEL + geometry verification for every front-end keycap and adjacent hint-bar gaps."""
+def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, check, img_height=1080):
+    """K1 + R1 PIXEL + geometry verification for every front-end keycap and adjacent hint-bar gaps."""
     entries = geom.get("hint_keycaps")
     if not isinstance(entries, list) or len(entries) == 0:
         check(f"{component}/{theme}: hint_keycaps metadata present (K1)", False, f"hint_keycaps={entries}")
@@ -284,6 +326,9 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
     rx, ry, rw, rh = [float(v) for v in root] if (isinstance(root, list) and len(root) == 4) else (0.0, 0.0, 1920.0, 1080.0)
     sx = 1920.0 / (rw if rw > 0.0 else 1920.0)
     sy = 1080.0 / (rh if rh > 0.0 else 1080.0)
+    scale_vh = float(img_height) / 1080.0
+    expected_cap_h = 32.0 * scale_vh
+    cap_h_tol = 1.0 * scale_vh
 
     measured = []
     hint_bar_caps = []
@@ -295,9 +340,15 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
         lr = normalize_rect(entry.get("label_rect"), root)
         des = entry.get("desired_label_size")
         des_1080 = [round(float(des[0]) * sx, 1), round(float(des[1]) * sy, 1)] if (isinstance(des, list) and len(des) == 2) else None
+        ls = entry.get("local_size")
+        local_1080 = [round(float(ls[0]) * sx, 1), round(float(ls[1]) * sy, 1)] if (isinstance(ls, list) and len(ls) == 2) else None
+
+        # Use unrotated local_size when exported (needed for tilted -2.5/-1.5 deg caps); fall back to AABB keycap_rect.
+        cap_w = (local_1080[0] if local_1080 else (kr[2] if kr else 0.0)) * scale_vh
+        cap_h = (local_1080[1] if local_1080 else (kr[3] if kr else 0.0)) * scale_vh
 
         geom_clear = None
-        geom_ok = False
+        horiz_geom_ok = False
         sized_ok = False
         if kr and lr:
             pad_l = round(lr[0] - kr[0], 1)
@@ -305,30 +356,61 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
             pad_r = round((kr[0] + kr[2]) - (lr[0] + lr[2]), 1)
             pad_b = round((kr[1] + kr[3]) - (lr[1] + lr[3]), 1)
             geom_clear = [pad_l, pad_t, pad_r, pad_b]
-            geom_ok = (pad_l >= 4.0 and pad_t >= 4.0 and pad_r >= 4.0 and pad_b >= 4.0)
+            horiz_geom_ok = (pad_l >= 4.0 and pad_r >= 4.0)
             if des_1080:
-                sized_ok = (kr[2] >= des_1080[0] + 12.0)
+                sized_ok = (cap_w >= (des_1080[0] + 12.0) * scale_vh and cap_w >= expected_cap_h - cap_h_tol)
 
         pix = measure_keycap_pixel_clearance(png_path, kr, lr)
         oc = pix.get("outer_clear_ltrb")
         fc = pix.get("face_clear_ltrb")
-        pix_ok = (
+        horiz_pix_ok = (
             pix.get("ink_pixels", 0) >= 50
-            and isinstance(oc, list) and len(oc) == 4 and all(v >= 4 for v in oc)
-            and isinstance(fc, list) and len(fc) == 4 and all(v >= 4 for v in fc)
+            and isinstance(oc, list) and len(oc) == 4 and oc[0] >= 4 and oc[2] >= 4 and oc[1] >= 4 and oc[3] >= 4
+            and isinstance(fc, list) and len(fc) == 4 and fc[0] >= 4 and fc[2] >= 4 and fc[1] >= 2 and fc[3] >= 2
         )
 
         check(
-            f"{component}/{theme}: keycap '{name}' ({text}) label inside cap with >=4px clearance and >=6px/side padding (K1)",
-            geom_ok and sized_ok and pix_ok,
-            f"keycap={kr} label={lr} desired={des_1080} geom_clear_ltrb={geom_clear} pix_outer_ltrb={oc} pix_face_ltrb={fc} ink={pix.get('ink_pixels')}",
+            f"{component}/{theme}: keycap '{name}' ({text}) horizontal clearance >=4px, >=6px/side padding, >=32px min width (K1/D12)",
+            horiz_geom_ok and sized_ok and horiz_pix_ok,
+            f"cap_wh={[round(cap_w, 1), round(cap_h, 1)]} keycap={kr} label={lr} desired={des_1080} geom_clear_ltrb={geom_clear} pix_outer_ltrb={oc} pix_face_ltrb={fc} ink={pix.get('ink_pixels')}",
         )
+
+        # R1 / D12: Cap height 32 +/- 1 px at 1080p (scaled by vh/1080). For non-tilted caps, check AABB height too.
+        is_tilted = group in ("tag", "card")
+        height_ok = abs(cap_h - expected_cap_h) <= cap_h_tol
+        if not is_tilted and kr:
+            height_ok = height_ok and (abs(kr[3] * scale_vh - expected_cap_h) <= cap_h_tol)
+        check(
+            f"{component}/{theme}: keycap '{name}' ({text}) height 32 +/- 1px at 1080p scaled by vh/1080 (R1/D12)",
+            height_ok,
+            f"measured_h={round(cap_h, 1)} aabb_h={round(kr[3] * scale_vh, 1) if kr else None} expected={round(expected_cap_h, 2)} tol={round(cap_h_tol, 2)} local_1080={local_1080}",
+        )
+
+        # R1: Label vertically centred inside face: |face_clear_t - face_clear_b| <= 2 px.
+        v_diff = abs(fc[1] - fc[3]) if (isinstance(fc, list) and len(fc) == 4) else None
+        check(
+            f"{component}/{theme}: keycap '{name}' ({text}) label vertically centred inside face (|top-bottom| <= 2px) (R1)",
+            v_diff is not None and v_diff <= 2,
+            f"face_clear_ltrb={fc} v_diff={v_diff}",
+        )
+
+        # R1 / D12: Loading F cap is a 32x32 square with F centred both horizontally and vertically.
+        if name == "LoadingTipKey":
+            h_diff = abs(fc[0] - fc[2]) if (isinstance(fc, list) and len(fc) == 4) else None
+            sq_ok = abs(cap_w - expected_cap_h) <= cap_h_tol and abs(cap_h - expected_cap_h) <= cap_h_tol
+            check(
+                f"{component}/{theme}: LoadingTipKey '{text}' is 32x32 square centred both ways (R1/D12)",
+                sq_ok and (h_diff is not None and h_diff <= 2) and (v_diff is not None and v_diff <= 2),
+                f"cap_wh={[round(cap_w, 1), round(cap_h, 1)]} expected={round(expected_cap_h, 2)}+/-{round(cap_h_tol, 2)} face_clear_ltrb={fc} h_diff={h_diff} v_diff={v_diff}",
+            )
 
         rec = {
             "name": name,
             "group": group,
             "text": text,
             "keycap_rect": kr,
+            "local_size": local_1080,
+            "measured_wh": [round(cap_w, 1), round(cap_h, 1)],
             "label_rect": lr,
             "desired_label_size": des_1080,
             "geom_clear_ltrb": geom_clear,
@@ -630,6 +712,17 @@ def verify_component_geometry_and_text(component, theme, stats, check):
                 dev0_neg["count"] <= 10,
                 f"count={dev0_neg['count']} max=10 outer={dev0_neg['outer_box']} theme={theme}",
             )
+        else:
+            check(
+                f"ExpeditionSelect/{theme}: dev_card_0 and dev_card_1 rects present (S10)",
+                False,
+                f"expected >=2 dev_card_rects, got {len(devs)}: {devs}",
+            )
+            check(
+                f"ExpeditionSelect/{theme}: unfocused dev_card_0 has ~0 focus ring pixels (S4/S10 negative control)",
+                False,
+                f"cannot run negative control: fewer than 2 dev_card_rects reported (got {len(devs)})",
+            )
 
     elif component == "LoadingScreen":
         expected_texts = [
@@ -671,8 +764,8 @@ def verify_component_geometry_and_text(component, theme, stats, check):
         else:
             check(f"LoadingScreen/{theme}: tip bottom edge near y=984", False, "missing tip_border_rect")
 
-    # K1: PIXEL + geometry verification for every front-end keycap and adjacent hint-bar gaps
-    verify_hint_keycaps(component, theme, stats["path"], geom, root, normalized, check)
+    # K1 / R1: PIXEL + geometry verification for every front-end keycap and adjacent hint-bar gaps
+    verify_hint_keycaps(component, theme, stats["path"], geom, root, normalized, check, img_height=stats.get("height", 1080))
 
     return {"normalized_boxes_1080p": normalized, "texts": texts}
 
@@ -736,11 +829,29 @@ def write_marketing_bundle(report, marketing_dir):
     return {"manifest": os.path.abspath(manifest_path), "stills": copied, "video": video_note}
 
 
+def load_existing_gallery_sheet(src_dir, component, theme):
+    """Load an existing gallery capture PNG + JSON sidecar without launching the game (for --verify-existing)."""
+    out_png = os.path.join(src_dir, "gallery", component, f"{component}_{theme}.png")
+    out_json = os.path.splitext(out_png)[0] + ".json"
+    if not os.path.isfile(out_png):
+        return {"error": f"existing gallery output missing for {component}/{theme}", "path": out_png}
+    stats = image_stats(out_png)
+    if os.path.isfile(out_json):
+        with open(out_json, encoding="utf-8") as fh:
+            stats["metadata"] = json.load(fh)
+    return stats
+
+
 def main():
     parser = argparse.ArgumentParser(description="Capture and verify US-112 front-end gallery fixtures.")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--commit", default="unknown")
     parser.add_argument("--marketing-dir", default=None)
+    parser.add_argument(
+        "--verify-existing",
+        default=None,
+        help="Verify existing gallery PNG+JSON captures in this directory instead of launching the game.",
+    )
     args = parser.parse_args()
 
     dpi_info = capture_dpi.make_dpi_aware()
@@ -750,6 +861,7 @@ def main():
     exe = pb.DEFAULT_EXE
     report = {
         "commit": args.commit,
+        "verified_existing_dir": os.path.abspath(args.verify_existing) if args.verify_existing else None,
         "dpi": dpi_info,
         "gallery": {},
         "gallery_diffs": {},
@@ -767,8 +879,12 @@ def main():
         report["gallery"][comp] = {}
         report["geometry_and_text"][comp] = {}
         for theme in THEMES:
-            print(f"[US-112 Capture] Capturing {comp} ({theme})...")
-            st = capture_gallery_sheet(exe, args.out_dir, comp, theme, args.commit)
+            if args.verify_existing:
+                print(f"[US-112 Capture] Verifying existing {comp} ({theme}) from {args.verify_existing}...")
+                st = load_existing_gallery_sheet(args.verify_existing, comp, theme)
+            else:
+                print(f"[US-112 Capture] Capturing {comp} ({theme})...")
+                st = capture_gallery_sheet(exe, args.out_dir, comp, theme, args.commit)
             report["gallery"][comp][theme] = st
             ok = "error" not in st and bool(st.get("non_blank"))
             check(
@@ -783,12 +899,17 @@ def main():
                 geom_res = {}
 
             if theme == "high-contrast" and comp in ("TitleScreen", "ExpeditionSelect") and "error" not in st:
-                # K2: High Contrast Colors.Focus is intentional #FFFF00 around the focused control;
-                # exclude only that focus-ring bounding box from debug_colors so 0 stray pixels elsewhere is a real pass.
+                # K2 / S8: High Contrast Colors.Focus is intentional #FFFF00 around the focused control;
+                # mask ONLY the hollow ring band (outer_box minus inner_box) so debug colors inside
+                # the focused card/tag or anywhere else on the sheet still fail.
                 norm_boxes = (geom_res.get("normalized_boxes_1080p") or {})
                 focus_key = "play_focus_ring_pixels" if comp == "TitleScreen" else "primary_card_0_focus_ring_pixels"
-                excl_box = (norm_boxes.get(focus_key) or {}).get("outer_box")
-                st["debug_colors"] = debug_color_stats_excluding_box(st["path"], excl_box)
+                focus_info = norm_boxes.get(focus_key) or {}
+                st["debug_colors"] = debug_color_stats_excluding_ring(
+                    st["path"],
+                    focus_info.get("outer_box"),
+                    focus_info.get("inner_box"),
+                )
 
             dbg = st.get("debug_colors") if isinstance(st.get("debug_colors"), dict) else {}
             check(

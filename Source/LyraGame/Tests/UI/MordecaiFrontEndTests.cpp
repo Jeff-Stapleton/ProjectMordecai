@@ -930,34 +930,38 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 		TestTrue(*FString::Printf(TEXT("%s opts into front-end centered padding (K1)"), Name),
 			Cap->UsesCenteredFrontEndPadding());
 
-		if (USizeBox* Box = Cast<USizeBox>(Cap->GetParent()))
+		USizeBox* Box = Cast<USizeBox>(Cap->GetParent());
+		if (TestNotNull(*FString::Printf(TEXT("%s has parent USizeBox enforcing D12 32px height (R1/D12)"), Name), Box))
 		{
-			// Must auto-size to label + padding rather than clamping to a fixed WidthOverride / cramped HeightOverride
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox does not clamp WidthOverride (got %.1f) (K1)"), Name, Box->GetWidthOverride()),
+			// D12 / R1: auto-sized width (>= 32px min), fixed 32px height per Keycap/README.md:33
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox does not clamp WidthOverride (got %.1f) (D12)"), Name, Box->GetWidthOverride()),
 				Box->GetWidthOverride() <= 0.f);
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox does not clamp HeightOverride (got %.1f) (K1)"), Name, Box->GetHeightOverride()),
-				Box->GetHeightOverride() <= 0.f);
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredWidth >= 34 (got %.1f) (K1)"), Name, Box->GetMinDesiredWidth()),
-				Box->GetMinDesiredWidth() >= 34.f);
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredHeight >= 34 (got %.1f) (K1)"), Name, Box->GetMinDesiredHeight()),
-				Box->GetMinDesiredHeight() >= 34.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox HeightOverride == 32 (got %.1f) (R1/D12)"), Name, Box->GetHeightOverride()),
+				FMath::IsNearlyEqual(Box->GetHeightOverride(), 32.f, 0.5f));
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredWidth == 32 (got %.1f) (D12)"), Name, Box->GetMinDesiredWidth()),
+				FMath::IsNearlyEqual(Box->GetMinDesiredWidth(), 32.f, 0.5f));
 		}
 
 		UTextBlock* Lbl = Cap->GetKeycapLabelWidget();
 		if (TestNotNull(*FString::Printf(TEXT("%s has KeycapLabel (K1)"), Name), Lbl))
 		{
+			if (const FFloatProperty* LineHeightProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("LineHeightPercentage")))
+			{
+				const float LineHeightPct = LineHeightProp->GetPropertyValue_InContainer(Lbl);
+				TestTrue(*FString::Printf(TEXT("%s Label LineHeightPercentage <= 1.05 for 32px vertical centring (got %.2f) (R1)"), Name, LineHeightPct),
+					LineHeightPct <= 1.05f);
+			}
 			if (const UOverlaySlot* Slot = Cast<UOverlaySlot>(Lbl->Slot))
 			{
 				const FMargin Pad = Slot->GetPadding();
-				// >= 9px total horizontal padding per side guarantees >= 6 design px clearance even inside the 3px HC outline
-				TestTrue(*FString::Printf(TEXT("%s LabelSlot Left padding >= 9px (got %.1f) (K1)"), Name, Pad.Left),
+				// >= 9px total horizontal padding per side guarantees >= 6 design px clearance even inside the 3px HC outline,
+				// while keeping single-letter F (14px + 18px) at 32px square per D12.
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Left padding >= 9px (got %.1f) (D12)"), Name, Pad.Left),
 					Pad.Left >= 9.f);
-				TestTrue(*FString::Printf(TEXT("%s LabelSlot Right padding >= 9px (got %.1f) (K1)"), Name, Pad.Right),
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot Right padding >= 9px (got %.1f) (D12)"), Name, Pad.Right),
 					Pad.Right >= 9.f);
-				TestTrue(*FString::Printf(TEXT("%s LabelSlot Top padding >= 4px (got %.1f) (K1)"), Name, Pad.Top),
-					Pad.Top >= 4.f);
-				TestTrue(*FString::Printf(TEXT("%s LabelSlot Bottom padding >= 5px (got %.1f) (K1)"), Name, Pad.Bottom),
-					Pad.Bottom >= 5.f);
+				TestTrue(*FString::Printf(TEXT("%s LabelSlot vertical padding fits 32px cap (top=%.1f, bot=%.1f) (R1/D12)"), Name, Pad.Top, Pad.Bottom),
+					Pad.Top >= 0.f && Pad.Bottom >= Pad.Top && (Pad.Top + Pad.Bottom) <= 5.f);
 			}
 		}
 	};
