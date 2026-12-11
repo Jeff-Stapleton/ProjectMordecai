@@ -69,7 +69,7 @@ Native widget classes, fallback trees, filtering/actions, and automation tests o
 - [x] Full Tier 4 sweep on that package has no baseline PASS to FAIL; no front-end input AC is claimed before US-118
 - [ ] Every gameplay screenshot is opened/described; code-only completion states `NOT YET PLAYABLE — pending US-118` _(builder verified numerically per 2026-11-26 media-viewing decision; coordinator visual review pending; `NOT YET PLAYABLE — pending US-118`)_
 - [x] Evidence run dirs appear in Completion Notes and closing `[US-112]` commit body; closing commit touches only `stories/`
-- [x] Pushed; story status and PR reflect Rounds 1–4 PM calls D1–D11 and polish K1/K2/S1–S7 (`Part of #111`)
+- [x] Pushed; story status and PR reflect Rounds 1–5 PM calls D1–D12, Round 4 polish K1/K2/S1–S7, and Round 5 R1/R2/S8–S12 (`Part of #111`)
 
 ## Completion Notes
 
@@ -97,6 +97,7 @@ Only items actually logged as PM calls in `stories/PLANNER_LOG.md` are listed he
 18. **Round 3 D9 — Wordmark plate `760x368` with `44px` right padding (2026-12-10):** Accepted as a PM call (card says `~740x310` / `48px`) so the tagline fits cleanly inside the riveted enamel plate.
 19. **Round 3 D10 — `UBorder` hint bars accepted for US-112 (2026-12-10):** `UCommonBoundActionBar` replacement deferred to US-118; `TODO(DECISION) / TODO(US-118)` logged at both hint-bar construction sites (`MordecaiTitleScreenWidget.cpp`, `MordecaiExpeditionSelectScreen.cpp`).
 20. **Round 3 D11 — Explicit US-118 deferred ACs (2026-12-10):** Added `AC-118.7` to `stories/backlog/US-118-tin-tally-front-end-content.md` explicitly naming AC-112.5 keyboard/gamepad navigation (including dev-column `Up`/`Down` and `Left`/`Right` columns), bridge-visible labels, `UCommonBoundActionBar` hint bars, and the real-input Tier 4 front-end script (`Scripts/playtests/us118_front_end.py`).
+21. **Round 5 D12 — Front-end keycap size (2026-12-11):** Follows the Keycap card (`Design/TinTally/ds/project/components/Keycap/README.md:33`): front-end caps are `32 px` tall in hint bars, hint pills, and button leads; width is sized to the label with at least `6` design px horizontal padding per side and a `32 px` minimum so single-letter caps are `32x32` squares, keeping Round 4's `8 px` inter-cap gap. Replaces Round 4's `34 px` minimum and `48.4 px` tall caps.
 
 ### Builder Calls (Not PM Calls in `PLANNER_LOG.md`)
 - **Unavailable button styling (TitleScreen Options/Credits):** Rendered via `SetUnavailable(true)` (`SetIsEnabled(false)`, `SetIsFocusable(false)`), dimmed `InkMuted` label, `OutlineSubtle` border, and `T_UI_Glyph_lock` glyph on the right; skipped by `NativeOnKeyDown` Up/Down navigation.
@@ -121,7 +122,7 @@ Only items actually logged as PM calls in `stories/PLANNER_LOG.md` are listed he
 - **AC-112.4 (`MordecaiLoadingScreenWidget.h/.cpp`, `MordecaiTallyWidget.h/.cpp`, `MordecaiUITheme.h`, `MordecaiLoadingScreenTests.cpp`):**
   - Consumes shared `MordecaiTinTallyMotion` constants (M4); `ConfigureThrobberAtlas()` maps `LitFrames[0]` to `NoDrawType` and `GhostFrames[0..5]` to dotted atlas slice `0` and propagates explicit theme to `TallyThrobber` so unlit strokes remain dotted in high contrast (V7); `SetThrobberPausedForPreview(true)` freezes gallery frame capture deterministically at frame `3` (V9).
   - `SelectNextRandomTip()` falls back to `GetGameInstance()->GetFirstGamePlayer()` when `GetOwningLocalPlayer()` is null (`ULoadingScreenManager` creation path), tested via `Mordecai.UI.LoadingScreen.ManagerCreatedGamepadExcludesInventoryTip` (F2).
-  - `TipKey` is sized in `TipKeySizeBox` (`MinDesiredWidth=34, HeightOverride=34`, collapsed alongside `TipKey`) with opt-in `SetUseCenteredFrontEndPadding(true)` (D7-scoped).
+  - `TipKey` is sized in `TipKeySizeBox` (`MinDesiredWidth=32, HeightOverride=32` per D12/R1, forming a `32x32` square with `F` centred both ways; collapsed alongside `TipKey`) with opt-in `SetUseCenteredFrontEndPadding(true)` (D7-scoped).
   - `Mordecai.UI.LoadingScreen.UnpausedNativeTickAdvancesThrobber` verifies real unpaused `NativeTick` via `TakeWidget()->Tick(...)` advances the throbber frame (F4).
 - **AC-112.5 (`MordecaiAgentBridgeState.cpp`, `Specs/agent_bridge_v1.md` §11):**
   - Hand-written `NativeOnKeyDown` directional navigation (`Up`/`Down` on Title; `Left`/`Right` across columns and `Up`/`Down` inside DevColumn on ExpeditionSelect) + additive `title`/`expedition`/`loading` bridge state blocks. Tier 4 acceptance deferred to US-118 (D1, D11).
@@ -153,20 +154,79 @@ Only items actually logged as PM calls in `stories/PLANNER_LOG.md` are listed he
 7. **Round 3 F4 RED transparency:** In Round 3 RED (`364f132b`), `Mordecai.UI.LoadingScreen.UnpausedNativeTickAdvancesThrobber` passed immediately because `UMordecaiLoadingScreenWidget::NativeTick` was already wired to advance the throbber in Round 2; F4 closed a missing Tier 1 test-coverage gap rather than a missing implementation.
 8. **Round 3 `debug_colors` shipped `passed=false` on HC sheets (K2):** In Round 3 (`c63e47f7`), `us112_gallery_report.json` recorded `debug_colors.passed=false` for `TitleScreen/high-contrast` (`2631` yellow px) and `ExpeditionSelect/high-contrast` (`7404` yellow px) because the new yellow HC focus rings matched the unmasked detector and `debug_colors.passed` was not asserted. Round 4 masks only the intentional focus-ring box and asserts `debug_colors.passed == true` with `0` stray pixels on every sheet.
 9. **Round 3 post-RED test edit in `c63e47f7` (S3):** After Round 3 RED (`364f132b`), commit `c63e47f7` added `GetLastHostSessionRequest()` (`OnlineMode == Offline`, `bUseLobbies == false`) assertions to `NoLyraReachablePresentation` at `Source/LyraGame/Tests/UI/MordecaiFrontEndTests.cpp:573-578`.
-10. **Round 3 `20:44–21:05` ladder gap (S7):** Verified from consecutive terminal logs and zero `Saved/Logs`/`Saved/Playtests`/`Saved/TestLogs` activity in that window: Tier 1 ended at `20:44:13`, `04_python_tests.log` started at `20:44:33` and ran 58 minutes until `21:42:55`, and Tier 2 PIE started at `21:05:24` while the background Python suite continued running; no failed or restarted steps occurred during that interval.
-11. **Round 4 RED compile error (`34827de8` -> `944fdab9`) & gallery pixel-classifier refinement (`d0783b9e` -> `057e1cb0`):** Commit `34827de8` failed to compile (`SetTipData` typo instead of `SetTip` and deprecated `USizeBox::bOverride_*` access); commit `944fdab9` corrected compilation before running Tier 1 RED (`03_red_tier1_k1.log`). At `d0783b9e`, `capture_us112_front_end.py`'s initial keycap pixel classifier assumed black HC faces and rectangular borders (missing white HC faces and Pill rounded corners); commit `057e1cb0` switched to BFS face-moat clearance (works identically for Square/Pill and Diorama/High Contrast) and refined opt-in vertical padding to `7/9px`, after which the entire ladder re-ran from scratch at `057e1cb0`.
-12. **Exact gallery commands (Round 4 `@ 057e1cb0`):**
-   - `py Scripts/capture_us112_front_end.py --out-dir ... --commit 057e1cb090a42bf1c0e7a90a5ce87f2db1fdb7f6 --marketing-dir ...`
+10. **Round 3 `20:44–21:05` ladder gap (S7, clarified in Round 5 S12):** Tier 1 ended at `20:44:13`, `04_python_tests.log` started at `20:44:33` and ran 58 minutes until `21:42:55`, and Tier 2 PIE started at `21:05:24`; no failed or restarted steps occurred in `Saved/Logs`, `Saved/Playtests`, or `Saved/TestLogs` during that window, and **the cause of the 21-minute wait before Tier 2 PIE started is unknown**.
+11. **Round 4 RED provenance correction (Round 5 R2) & compile/classifier history:**
+    - *K1+K2 gallery RED provenance (R2):* Round 4's K1+K2 gallery RED (`01_red_k1_k2_at_c41e33dc.log`) did **not** run a committed script at `c41e33dc`; it ran a temporary uncommitted script (`check_red_c41e33dc.py` from a Temp folder) over Round 3's `c41e33dc`/`c63e47f7` gallery captures, and the K1/K2 gallery assertions were only committed later in `d0783b9e`. From Round 5 onward, all RED check scripts are committed to the branch before running.
+    - *Round 4 compile error (`34827de8` -> `944fdab9`) & pixel-classifier refinement (`d0783b9e` -> `057e1cb0`):* Commit `34827de8` failed to compile (`SetTipData` typo instead of `SetTip` and deprecated `USizeBox::bOverride_*` access); commit `944fdab9` corrected compilation before running Tier 1 RED (`03_red_tier1_k1.log`). At `d0783b9e`, `capture_us112_front_end.py`'s initial keycap pixel classifier assumed black HC faces and rectangular borders (missing white HC faces and Pill rounded corners); commit `057e1cb0` switched to BFS face-moat clearance and refined opt-in vertical padding to `7/9px`, after which the entire ladder re-ran from scratch at `057e1cb0`.
+12. **Round 5 errored run & solo reruns (`01:06–02:04` -> `04:18–04:49` MT):**
+    - Both laptop/cloud workers went offline at ~`01:50 AM MT` (and a `01:53 AM` resume failed while offline). Prior to the disconnect, steps `01`–`08` (`01_dev_build`, `02_shipping_build`, `03_tier1_full`, `04_python_tests`, `05_playtest_lint`, `06_content_guard`, `07_tier2_pie_run1`, `08_tier2_pie_run2`) finished cleanly at `401d52d1` (`dirty=false`).
+    - Two steps in the `01:06–01:43` window were tainted and archived under `ladder/earlier_attempts/`: (a) `09_package_attempt1_double_spawn.log` suffered an accidental double-spawn of `package_playtest.py` (`011752` collided on `.body` with `011501` before `011501` succeeded); (b) `17_full_sweep_attempt1_overlapped_fail.log` ran concurrently with `04_python_tests.log` and failed `us079_inventory.py` (`walk_to aborted: the player is dead at (-85, 351)` on DevTestMap).
+    - Upon worker recovery at `04:15 AM MT`, stale processes were terminated and steps `09` through `17` (clean package, Tier 3 boots x3, all four galleries + refreshed marketing stills, and full sweep) were rerun completely solo and sequentially at `401d52d1` (`dirty=false`), all exiting `0` with `0` retries.
+13. **Exact gallery commands (Round 5 `@ 401d52d1`):**
+   - `py Scripts/capture_us112_front_end.py --out-dir ... --commit 401d52d1ed0657bd5a8919b7cffd19b12c406f50 --marketing-dir ...`
    - `py Scripts/tin_tally_gallery.py --run-dir ...`
-   - `py Scripts/capture_us109_menu_auxiliaries.py --skip-live --out-dir ... --commit 057e1cb090a42bf1c0e7a90a5ce87f2db1fdb7f6`
+   - `py Scripts/capture_us109_menu_auxiliaries.py --skip-live --out-dir ... --commit 401d52d1ed0657bd5a8919b7cffd19b12c406f50`
    - `py Scripts/capture_us108_pause_shell.py --out-dir ...`
 
-### Verification Evidence — Round 4 (Final Code & Package Commit `057e1cb090a42bf1c0e7a90a5ce87f2db1fdb7f6`)
-All logs carry `START`/`END`/`EXIT`/`COMMIT`/`DIRTY` headers in the Round 4 agent-store bundle (folder `us112-<head8>` named in PR #254, with `SHA256SUMS` over every file).
+### Round 5 Summary (D12, R1, R2, S8–S12)
+- **R1 / D12 (32 px keycap height, vertical centring & 32x32 Loading `F`):** Set `MinDesiredWidth(32.f)` and `HeightOverride(32.f)` on all 10 front-end keycaps (`TitleHintUp/Down/Select`, `TitlePlayConfirm` wrapped in `ConfirmKeySizeBox`, `ExpeditionHintLeft/Right/Start/Back`, `ExpeditionCardStart` primary & compact dev, `LoadingTipKey`), keeping Round 4's `8 px` inter-cap gap. In `UMordecaiKeycapWidget`'s opt-in `bUseCenteredFrontEndPadding` branch (default non-front-end branch unchanged), set `KeycapLabel->SetLineHeightPercentage(1.0f)`, `PadH = 12.f` (Pill) / `9.f` (Square), and optical descender-aware vertical padding (`NormalTop = bHasDescender ? 1.f : 2.f`, `NormalBot = bHasDescender ? 3.f : 2.f` for `g`/`j`/`p`/`q`/`y`). Exported unrotated `"local_size"` in `MordecaiTinTallyGallerySubsystem.cpp` so tilted caps (`-2.5 deg` `TitlePlayConfirm`, `-1.5 deg` `ExpeditionCardStart`) report exact unrotated `W x 32.0`. Added `--verify-existing <dir>` and interior-face connected-component BFS + R1 height (`32 +/- 1 px` at 1080p scaled by `vh/1080`) + vertical centring (`|top - bottom| <= 2 px`) + `LoadingTipKey` `32x32` square assertions to `Scripts/capture_us112_front_end.py` while keeping all Round 4 horizontal clearance and gap assertions.
+- **R2 (RED provenance):** Corrected the Round 4 K1+K2 gallery RED provenance in Disclosure 11, Round 4 Evidence below, and PR #254; committed the Round 5 RED gallery script (`813c7589`) before running it against Round 4's `057e1cb0` captures.
+- **S8 (Narrow K2 `debug_colors` ring mask):** Replaced `debug_color_stats_excluding_box` with `debug_color_stats_excluding_ring(png_path, outer_box, inner_box)` masking only the hollow focus-ring band (`outer_box` minus `inner_box`; `band_in=18` for `-2.5 deg` `PlayButton`, `band_in=14` for `-1.5 deg` `primary_card_0`), so debug colours inside the focused card or tag still fail.
+- **S9 (K1 pixel-check docstring):** Reworded `measure_keycap_pixel_clearance`'s docstring in `Scripts/capture_us112_front_end.py` to describe the interior-face BFS clearance and centring checks accurately without claiming `label_border_overlap > 0` is asserted.
+- **S10 (Dev-card negative control):** Added explicit failure assertions (`else:` branch) in `Scripts/capture_us112_front_end.py` when fewer than 2 dev rects are reported so `dev_card_0` negative control fails instead of silently skipping.
+- **S11 (PR body length):** Trimmed PR #254 body under 800 words with detailed history kept in this story.
+- **S12 (Story text):** Updated `TipKeySizeBox` above to `MinDesiredWidth=32, HeightOverride=32` (D12) and stated plainly in Disclosure 10 that the cause of the Round 3 21-minute wait before Tier 2 PIE is unknown.
+- **Merge guidance vs US-110 (#245):** Whichever of US-110 (#245) and US-112 merges second must resolve `MordecaiKeycapWidget.cpp` by keeping US-110's `KeycapGlyphScaleBox` block (including `SetVisibility` and the cast on `KeycapGlyphScaleBox->Slot`) and placing US-112's opt-in padding branch inside it (keeping a cast on `KeycapGlyph->Slot` compiles but silently drops opt-in glyph padding); `MordecaiAgentBridgeState.cpp` and decisions-log guidance remain unchanged.
+
+### Verification Evidence — Round 5 (Final Code & Package Commit `401d52d1ed0657bd5a8919b7cffd19b12c406f50`)
+All logs carry `START`/`END`/`EXIT`/`COMMIT`/`DIRTY` headers in the Round 5 agent-store bundle (`us112-<head8>` named in PR #254, with `SHA256SUMS` over every file).
+
+- **Main Merge Check:** `origin/main` fetched at `779a4744` (`0` commits ahead of `HEAD`; no new merge needed).
+- **Round 5 RED Proofs (`@ 813c7589`, `dirty=false`, committed scripts):**
+  - R1 gallery RED (`01_red_gallery_r1_vs_r4.log`): ran committed `Scripts/capture_us112_front_end.py --verify-existing` against Round 4's `057e1cb0` gallery captures (`us112-6eb4f2e3/ladder/gallery_us112`) -> exit `1`, `119 PASS, 42 FAIL out of 161` (every new R1 assertion failed: 20 height checks `48.4..53.3px`, 20 vertical centring checks `v_diff=6..10px`, 2 Loading `F` square checks `34.0x48.4`; all 119 prior assertions + S8 ring-band `debug_colors` passed).
+  - Dev Editor build (`02_red_dev_build.log`): exit `0` (`73.17s`).
+  - Tier 1 R1 RED (`03_red_tier1_r1.log`, `Mordecai.UI.FrontEnd`): exit `1`, `5 passed, 1 failed out of 6` (`HintKeycapsSizedToLabelWithClearance` failed every D12/R1 check: `HeightOverride==32 (got 0.0)`, `MinDesiredWidth==32 (got 34.0)`, `LineHeightPercentage<=1.05 (got 1.20)`, vertical padding `7.0/9.0`, `Title.PlayConfirm` missing parent `USizeBox`).
+- **Builds (`@ 401d52d1`, `dirty=false`):**
+  - Dev Editor (`01_dev_build.log`): exit `0` (real 4-action rebuild, `58.64s`).
+  - Shipping (`02_shipping_build.log`, `LyraGame-Win64-Shipping.exe`): exit `0` (real 3-action rebuild, `71.06s`).
+- **Tier 1 Headless Tests (`03_tier1_full.log`, `@ 401d52d1`):** exit `0`, **`1076 passed, 0 failed out of 1076`** (`Saved\TestLogs\tests-20261211-010849.log`).
+- **Python Full Test Suite (`04_python_tests.log`, `@ 401d52d1`):** exit `0`, **`947 run, 0 failed, 0 errors, 0 skipped`** (`3484.1s`).
+- **Playtest Lint (`05_playtest_lint.log`, `@ 401d52d1`):** exit `2` (expected per D1 — no Tier 4 script until US-118).
+- **Content Guard (`06_content_guard.log`, `@ 401d52d1`):** exit `0` (`uncommitted_content` PASS, `scripts_without_assets` PASS).
+- **Tier 2 PIE Smoke x2 (`07_tier2_pie_run1.log`, `08_tier2_pie_run2.log`, `@ 401d52d1`):** exit `0` x2, **`26/26` PASS** each (`UnrealEditor` closed).
+- **Clean Solo Development Package (`09_package.log`, `@ 401d52d1`):** exit `0`, `commit=401d52d1ed0657bd5a8919b7cffd19b12c406f50`, `dirty=false`, `source_changed_during_build=false`, UAT log `Saved\Playtests\package-20261211-041840.log` (`5.6 min`, solo rerun after earlier double-spawn archived in `earlier_attempts/`).
+- **Solo Tier 3 Packaged Boots (never `--allow-stale`, `@ 401d52d1`):**
+  - `DevTestMap` (`10_boot_devtestmap.log`): exit `0`, PASS (`Saved\Playtests\20261211-042447-boot`).
+  - `MovementTestMap` (`11_boot_movementtestmap.log`): exit `0`, PASS (`Saved\Playtests\20261211-042522-boot`).
+  - `--frontend` (`12_boot_frontend.log`): exit `0`, PASS (`Saved\Playtests\20261211-042542-boot`).
+- **All Four Galleries (solo, `@ 401d52d1`, numeric verification only; visual sign-off rests with coordinator):**
+  - **US-112 Front-End Gallery** (`13_gallery_us112.log`): exit **`0`**, **`161/161` PASS** (`us112_gallery_report.json`: all 6 `debug_colors.passed == true` with S8 ring-band-only masking and `0` stray debug pixels; S10 `dev_card_0` negative control `0`/`0`; gaps `Up->Down = 8.0px`, `Left->Right = 8.0px`; every keycap `H == 32.0px`, `|T - B| <= 1 px`; `LoadingTipKey` `32.0x32.0` square). Refreshed 3 1080p diorama marketing stills + updated `manifest.md` archived under `marketing/us112/`.
+  - **Foundation + HUD Gallery** (`14_gallery_foundation_hud.log`): exit **`0`**, **`26/26` PASS** (`passed: true`).
+  - **US-109 Menu Auxiliaries Gallery** (`15_gallery_us109.log`): exit **`0`**, **`23/23` PASS** (`passed: true`).
+  - **US-108 Pause Shell Gallery** (`16_gallery_us108.log`): exit **`0`**, **`104/104` PASS** (`passed: true`).
+- **Solo Full Tier 4 Sweep (`17_full_sweep.log`, `py Scripts/playtest_story.py --all`, `@ 401d52d1`):**
+  - exit **`0`**, PASS (`Saved\Playtests\20261211-043435-sweep`): **`7/7` Tier 3 boots PASS**, **`30/30` Tier 4 scripts PASS**, **`0` retries**, **`script_pass_to_fail: []`**, **`check_pass_to_fail: []`** vs laptop baseline `Saved\Playtests\20261208-111008-sweep` (solo rerun after overlapped Attempt 1 failure archived in `earlier_attempts/`).
+
+#### Round 5 Keycap Measurements (`us112_gallery_report.json`, 1080p, `pix_face_ltrb [L, T, R, B]`)
+| Keycap (Label) | W x H (px) | Diorama `[L, T, R, B]` (`\|T-B\|`) | High Contrast `[L, T, R, B]` (`\|T-B\|`) |
+|---|---|---|---|
+| `TitleHintUp` (`Up`) | `45.0 x 32.0` | `[8, 6, 9, 6]` (`0`) | `[7, 5, 8, 5]` (`0`) |
+| `TitleHintDown` (`Down`) | `71.0 x 32.0` | `[8, 8, 10, 7]` (`1`) | `[7, 7, 9, 6]` (`1`) |
+| `TitleHintSelect` (`Enter`) | `90.0 x 32.0` | `[12, 8, 12, 7]` (`1`) | `[11, 7, 11, 6]` (`1`) |
+| `TitlePlayConfirm` (`Enter`, `-2.5 deg`) | `90.0 x 32.0` | `[12, 6, 12, 6]` (`0`) | `[11, 5, 11, 6]` (`1`) |
+| `ExpeditionHintLeft` (`Left`) | `71.0 x 32.0` | `[9, 7, 10, 7]` (`0`) | `[8, 6, 9, 6]` (`0`) |
+| `ExpeditionHintRight` (`Right`) | `84.0 x 32.0` | `[8, 4, 10, 5]` (`1`) | `[7, 3, 9, 4]` (`1`) |
+| `ExpeditionHintStart` (`Enter`) | `90.0 x 32.0` | `[12, 8, 12, 7]` (`1`) | `[11, 7, 11, 6]` (`1`) |
+| `ExpeditionHintBack` (`Esc`) | `64.0 x 32.0` | `[12, 8, 13, 7]` (`1`) | `[11, 7, 12, 6]` (`1`) |
+| `ExpeditionCardStart` (`Enter`, `-1.5 deg`) | `90.0 x 32.0` | `[11, 7, 11, 7]` (`0`) | `[10, 6, 10, 6]` (`0`) |
+| `LoadingTipKey` (`F`) | `32.0 x 32.0` | `[9, 7, 10, 8]` (`1`) | `[8, 6, 9, 7]` (`1`) |
+
+### Prior Verification Evidence — Round 4 (`057e1cb090a42bf1c0e7a90a5ce87f2db1fdb7f6`)
+All logs carry `START`/`END`/`EXIT`/`COMMIT`/`DIRTY` headers in the Round 4 agent-store bundle (folder `us112-6eb4f2e3`, with `SHA256SUMS` over every file).
 
 - **Main Merge Check:** `origin/main` fetched at `779a4744` (`0` commits behind `HEAD`; no new merge needed).
 - **Round 4 RED Proofs (`dirty=false`):**
-  - K1 + K2 gallery RED directly at `c41e33dc` (`01_red_k1_k2_at_c41e33dc.log`): exit `1`, `18` failures — K2 `TitleScreen/high-contrast` (`2631` yellow px, `passed=false`) and `ExpeditionSelect/high-contrast` (`7404` yellow px, `passed=false`); K1 `ExpeditionSelect` `Left`/`Right` clipped (`clear=(L=0,R=0)`) and `4px` inter-cap gap (`< 6px`).
+  - K1 + K2 gallery RED (`01_red_k1_k2_at_c41e33dc.log`, provenance corrected per Round 5 R2): ran a temporary uncommitted script (`check_red_c41e33dc.py` from a Temp folder) over Round 3's `c41e33dc`/`c63e47f7` gallery captures (the K1/K2 gallery assertions were only committed in `d0783b9e`) -> exit `1`, `18` failures — K2 `TitleScreen/high-contrast` (`2631` yellow px, `passed=false`) and `ExpeditionSelect/high-contrast` (`7404` yellow px, `passed=false`); K1 `ExpeditionSelect` `Left`/`Right` clipped (`clear=(L=0,R=0)`) and `4px` inter-cap gap (`< 6px`).
   - Tier 1 K1 RED (`03_red_tier1_k1.log` `@ 944fdab9`, after `34827de8` compile correction): exit `1`, `5 passed, 1 failed out of 6` (`HintKeycapsSizedToLabelWithClearance` failed every K1 SizeBox/padding/gap check while S1 frame-parity checks passed).
 - **Builds (`@ 057e1cb0`, `dirty=false`):**
   - Dev Editor (`01_dev_build.log`): exit `0` (real 4-action rebuild of `Module.LyraGame.9.cpp` + link, 60.50s; prior `d0783b9e` rebuild was 8 actions).
