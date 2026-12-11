@@ -662,7 +662,7 @@ bool FMordecai_UI_FrontEnd_ExpeditionSelectFallbackAndFiltering::RunTest(const F
 		if (UPanelWidget* InnerPanel = Cast<UPanelWidget>(LockedBorder->GetContent()))
 		{
 			UButton* ProbeBtn = Screen->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ProbeFocusableBtn"));
-			ProbeBtn->SetIsFocusable(true);
+			ProbeBtn->IsFocusable = true;
 			InnerPanel->AddChild(ProbeBtn);
 			TestTrue("IsLockedSlotFocusable detects a real focusable button inside LockedSlot", Screen->IsLockedSlotFocusable());
 			ProbeBtn->RemoveFromParent();
