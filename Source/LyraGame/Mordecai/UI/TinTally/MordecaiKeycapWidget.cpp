@@ -426,9 +426,17 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 					// 32px square minimum (single-letter F: 14 + 18 = 32px), and vertically centred ink.
 					KeycapLabel->SetLineHeightPercentage(1.0f);
 					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 12.f : 9.f;
+					const FString LabelStr = CachedDisplayText.ToString();
+					const bool bHasDescender = LabelStr.Contains(TEXT("g"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("j"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("p"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("q"), ESearchCase::CaseSensitive)
+						|| LabelStr.Contains(TEXT("y"), ESearchCase::CaseSensitive);
+					const float NormalTop = bHasDescender ? 1.f : 2.f;
+					const float NormalBot = bHasDescender ? 3.f : 2.f;
 					LabelSlot->SetPadding(bPressed
-						? FMargin(PadH, 3.f, PadH, 1.f)
-						: FMargin(PadH, 2.f, PadH, 2.f));
+						? FMargin(PadH, NormalTop + 1.f, PadH, FMath::Max(0.f, NormalBot - 1.f))
+						: FMargin(PadH, NormalTop, PadH, NormalBot));
 				}
 				else
 				{
