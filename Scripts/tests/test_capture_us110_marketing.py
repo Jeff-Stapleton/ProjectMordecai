@@ -252,86 +252,68 @@ class CaptureUS110MarketingTests(unittest.TestCase):
             self.assertFalse(res["passed"], res)
 
     def test_marketing_label_proof_crit_window_requires_collapsed_tag_column_and_riposte_only(self):
-        base_hud = {"class": "UMordecaiCombatHUDWidget", "name": "CombatHUD", "visible": True, "texts": []}
-
         # Valid: critical_brackets_visible=True, tag_column_visible=False, Riposte/keycap text only
-        good_state = {
-            "actors": [],
-            "widgets": [
-                base_hud,
-                {
-                    "class": "MordecaiEnemyIndicatorWidget",
-                    "name": "EnemyTag_Attacker",
-                    "visible": True,
-                    "critical_brackets_visible": True,
-                    "tag_column_visible": False,
-                    "texts": ["Riposte"],
-                },
-            ],
-        }
+        good_state = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "tag_column_visible": False,
+                "texts": ["Riposte"],
+            },
+        ])
         ok = cm._marketing_label_proof(good_state, allow_crit_brackets=True)
         self.assertTrue(ok["passed"], ok)
 
         # Invalid: tag_column_visible=True (enemy tag column not collapsed)
-        bad_col = {
-            "actors": [],
-            "widgets": [
-                base_hud,
-                {
-                    "class": "MordecaiEnemyIndicatorWidget",
-                    "name": "EnemyTag_Attacker",
-                    "visible": True,
-                    "critical_brackets_visible": True,
-                    "tag_column_visible": True,
-                    "texts": ["Riposte"],
-                },
-            ],
-        }
+        bad_col = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "tag_column_visible": True,
+                "texts": ["Riposte"],
+            },
+        ])
         res_col = cm._marketing_label_proof(bad_col, allow_crit_brackets=True)
         self.assertFalse(res_col["passed"], res_col)
 
         # Invalid: non-Riposte text leaked (enemy name / Broken x1.5 / overflow)
         for leaked in ("Frontliner", "Broken \u00d71.5", "Down \u00d72.0", "+2"):
-            bad_txt = {
-                "actors": [],
-                "widgets": [
-                    base_hud,
-                    {
-                        "class": "MordecaiEnemyIndicatorWidget",
-                        "name": "EnemyTag_Attacker",
-                        "visible": True,
-                        "critical_brackets_visible": True,
-                        "tag_column_visible": False,
-                        "texts": ["Riposte", leaked],
-                    },
-                ],
-            }
-            res_txt = cm._marketing_label_proof(bad_txt, allow_crit_brackets=True)
-            self.assertFalse(res_txt["passed"], f"leaked text {leaked!r} should fail: {res_txt}")
-
-        # Invalid: another visible EnemyIndicatorWidget without critical brackets
-        bad_extra = {
-            "actors": [],
-            "widgets": [
-                base_hud,
+            bad_txt = _clean_marketing_state(widgets=[
                 {
                     "class": "MordecaiEnemyIndicatorWidget",
                     "name": "EnemyTag_Attacker",
                     "visible": True,
                     "critical_brackets_visible": True,
                     "tag_column_visible": False,
-                    "texts": ["Riposte"],
+                    "texts": ["Riposte", leaked],
                 },
-                {
-                    "class": "MordecaiEnemyIndicatorWidget",
-                    "name": "EnemyTag_Dummy",
-                    "visible": True,
-                    "critical_brackets_visible": False,
-                    "tag_column_visible": True,
-                    "texts": ["Test Dummy"],
-                },
-            ],
-        }
+            ])
+            res_txt = cm._marketing_label_proof(bad_txt, allow_crit_brackets=True)
+            self.assertFalse(res_txt["passed"], f"leaked text {leaked!r} should fail: {res_txt}")
+
+        # Invalid: another visible EnemyIndicatorWidget without critical brackets
+        bad_extra = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "tag_column_visible": False,
+                "texts": ["Riposte"],
+            },
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Dummy",
+                "visible": True,
+                "critical_brackets_visible": False,
+                "tag_column_visible": True,
+                "texts": ["Test Dummy"],
+            },
+        ])
         res_extra = cm._marketing_label_proof(bad_extra, allow_crit_brackets=True)
         self.assertFalse(res_extra["passed"], res_extra)
 
