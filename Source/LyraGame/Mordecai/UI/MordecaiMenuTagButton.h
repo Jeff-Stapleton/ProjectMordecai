@@ -12,6 +12,7 @@ class UBorder;
 class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
+class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
 class UOverlay;
@@ -111,7 +112,7 @@ private:
 	TObjectPtr<UBorder> PressedSunkLip;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBorder> PerforationDivider;
+	TObjectPtr<UMordecaiDashedLineWidget> PerforationDivider;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> GrommetOuterRing;

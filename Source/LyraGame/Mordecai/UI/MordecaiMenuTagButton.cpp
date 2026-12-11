@@ -15,6 +15,7 @@
 #include "Components/SizeBox.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
+#include "Mordecai/UI/MordecaiFrontEndPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
@@ -53,6 +54,7 @@ UMordecaiMenuTagButton::UMordecaiMenuTagButton(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	SetIsFocusable(true);
+	Style = UMordecaiTransparentButtonStyle::StaticClass();
 }
 
 bool UMordecaiMenuTagButton::Initialize()
@@ -292,13 +294,14 @@ void UMordecaiMenuTagButton::BuildDefaultLayout()
 		ThreadSlot->SetSize(FVector2D(6.f, 26.f));
 	}
 
-	// Perforation divider at x = 44
-	PerforationDivider = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PerforationDivider"));
+	// Dashed perforation divider at x = 44 (6px dash / 5px gap per TitleScreen/README.md, V4)
+	PerforationDivider = WidgetTree->ConstructWidget<UMordecaiDashedLineWidget>(
+		UMordecaiDashedLineWidget::StaticClass(), TEXT("PerforationDivider"));
+	PerforationDivider->ConfigureDash(EMordecaiDashShape::VerticalLine, CurrentThemeColors.InkMuted, 2.f, 6.f, 5.f);
 	if (UCanvasPanelSlot* PerfSlot = FaceCanvas->AddChildToCanvas(PerforationDivider))
 	{
 		PerfSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 1.f));
-		PerfSlot->SetOffsets(FMargin(44.f, 8.f, 2.f, 8.f));
-		PerfSlot->SetSize(FVector2D(2.f, 48.f));
+		PerfSlot->SetOffsets(FMargin(44.f, 10.f, 2.f, 10.f));
 	}
 
 	// Content row from x = 60: ConfirmKey BEFORE LabelText, optional LockGlyph on unavailable tags
@@ -431,7 +434,7 @@ void UMordecaiMenuTagButton::RefreshVisualState()
 	}
 	if (PerforationDivider)
 	{
-		PerforationDivider->SetBrushColor(bIsUnavailable ? CurrentThemeColors.Lip : CurrentThemeColors.InkMuted);
+		PerforationDivider->SetDashColor(bIsUnavailable ? CurrentThemeColors.Lip : CurrentThemeColors.InkMuted);
 	}
 	if (LabelText)
 	{

@@ -86,6 +86,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
 	void AdvanceThrobber(float DeltaSeconds);
 
+	/** Freeze NativeTick throbber advancement for deterministic gallery frame captures. */
+	UFUNCTION(BlueprintCallable, Category = "Mordecai|UI")
+	void SetThrobberPausedForPreview(bool bPaused) { bThrobberPausedForPreview = bPaused; }
+
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|UI")
 	int32 GetThrobberFrameIndex() const { return ThrobberFrameIndex; }
 
@@ -148,7 +152,7 @@ private:
 
 	float ThrobberElapsedSeconds = 0.f;
 	int32 ThrobberFrameIndex = 0;
-	int32 LastTipIndex = INDEX_NONE;
+	bool bThrobberPausedForPreview = false;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;

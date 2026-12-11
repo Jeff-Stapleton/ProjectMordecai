@@ -14,6 +14,7 @@ class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
 class ULyraUserFacingExperienceDefinition;
+class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
 class UOverlay;
@@ -204,7 +205,7 @@ private:
 	TObjectPtr<UBorder> StubBand;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UBorder> PerforationRule;
+	TObjectPtr<UMordecaiDashedLineWidget> PerforationRule;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> ThumbnailFrame;

@@ -194,6 +194,9 @@ private:
 	TObjectPtr<UOverlay> WordmarkPlateOverlay;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> PlateRivets;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> SealDiscBorder;
 
 	UPROPERTY(Transient)

@@ -2294,11 +2294,6 @@ namespace
 			Screen->SetSuppressDefaultSessionStart(true);
 			Screen->SetExpeditionsDirect(PreviewDescriptors, true);
 			Screen->ApplyExplicitTheme(Theme, Colors);
-			const TArray<UMordecaiExpeditionCard*> Cards = Screen->GetExpeditionCards();
-			if (Cards.Num() > 0 && Cards[0])
-			{
-				Cards[0]->SetVisualFocusForPreview(true);
-			}
 		}
 	}
 
@@ -2316,11 +2311,28 @@ namespace
 		{
 			Loading->ApplyExplicitTheme(Theme, Colors);
 			Loading->AdvanceThrobber(0.35f); // Frame 3: three lit strokes over dotted ghost
+			Loading->SetThrobberPausedForPreview(true); // V9: freeze tick during deterministic gallery settle
 			Loading->SetTip(
 				FText::FromString(TEXT("Pick up items. You can carry everything you find.")),
 				EKeys::F,
 				EKeys::Gamepad_FaceButton_Left);
 		}
+	}
+
+	// V8: Walk the full ancestor visibility chain inside the owning WidgetTree scope; treat Collapsed/Hidden ancestors as invisible.
+	bool IsWidgetVisibleInTree(const UWidget* Widget)
+	{
+		const UWidget* Cur = Widget;
+		while (Cur)
+		{
+			const ESlateVisibility Vis = Cur->GetVisibility();
+			if (Vis == ESlateVisibility::Collapsed || Vis == ESlateVisibility::Hidden)
+			{
+				return false;
+			}
+			Cur = Cur->GetParent();
+		}
+		return true;
 	}
 
 	void CollectWidgetTextsRecursive(const UUserWidget* RootWidget, TArray<TSharedPtr<FJsonValue>>& OutTexts)
@@ -2329,9 +2341,14 @@ namespace
 		{
 			return;
 		}
+		if (RootWidget->GetVisibility() == ESlateVisibility::Collapsed
+			|| RootWidget->GetVisibility() == ESlateVisibility::Hidden)
+		{
+			return;
+		}
 		RootWidget->WidgetTree->ForEachWidget([&OutTexts](UWidget* Child)
 		{
-			if (!Child || Child->GetVisibility() == ESlateVisibility::Collapsed || Child->GetVisibility() == ESlateVisibility::Hidden)
+			if (!Child || !IsWidgetVisibleInTree(Child))
 			{
 				return;
 			}
@@ -2385,7 +2402,12 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	WidgetTree->RootWidget = Canvas;
 	UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("GalleryBackdrop"));
-	Backdrop->SetBrushColor(Colors.WorldNight);
+	// V6: Keep backdrop world-night invariant across themes on front-end screens.
+	Backdrop->SetBrushColor(
+		(Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
+			|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase))
+			? FMordecaiUIThemeColors::MakeDiorama().WorldNight
+			: Colors.WorldNight);
 	if (UCanvasPanelSlot* BackdropSlot = Canvas->AddChildToCanvas(Backdrop))
 	{
 		BackdropSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -2856,6 +2878,8 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				};
 				SetIf(TEXT("root_rect"), Title);
 				SetIf(TEXT("wordmark_plate_rect"), Title->GetWordmarkPlateWidget());
+				SetIf(TEXT("title_text_rect"), Title->GetTitleTextWidget());
+				SetIf(TEXT("tagline_text_rect"), Title->GetTaglineTextWidget());
 				SetIf(TEXT("rail_rect"), Title->GetRailImageWidget());
 				SetIf(TEXT("cord_rect"), Title->GetCordImageWidget());
 				SetIf(TEXT("cord_knot_rect"), Title->GetCordKnotImageWidget());
@@ -2887,6 +2911,12 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 				SetIf(TEXT("action_bar_rect"), Screen->GetActionBarWidget());
 				GalleryGeom->SetBoolField(TEXT("empty_state_visible"), Screen->IsEmptyStateVisible());
 				GalleryGeom->SetBoolField(TEXT("dev_column_visible"), Screen->IsDevColumnVisible());
+				const UMordecaiExpeditionCard* Focused = Screen->GetFocusedCard();
+				GalleryGeom->SetBoolField(TEXT("default_card_focused"), Focused != nullptr && Focused->HasVisualFocus());
+				if (Focused && Focused->GetStartHintWidget())
+				{
+					SetIf(TEXT("focused_start_hint_rect"), Focused->GetStartHintWidget());
+				}
 				TArray<TSharedPtr<FJsonValue>> PrimaryRects;
 				for (const UMordecaiExpeditionCard* Card : Screen->GetExpeditionCards())
 				{

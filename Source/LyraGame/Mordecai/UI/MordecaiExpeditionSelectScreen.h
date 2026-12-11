@@ -16,6 +16,7 @@ class UCommonTextBlock;
 class UHorizontalBox;
 class UImage;
 class ULyraUserFacingExperienceDefinition;
+class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
 class UOverlay;
@@ -186,14 +187,28 @@ protected:
 private:
 	void BuildDefaultLayout();
 	void RebuildCards();
+	void RebuildFrontCords();
+	void SetFocusedCard(UMordecaiExpeditionCard* Target);
 	void ApplyTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
 	TArray<UMordecaiExpeditionCard*> GetAllFocusableCards() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> RootCanvas;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> VeilBackground;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> HeaderTagBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> HeaderGrommetOuter;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> HeaderGrommetHole;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiDashedLineWidget> HeaderPerforation;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> HeaderCordImage;
@@ -206,6 +221,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> RailCapRight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> LockedFrontCordImage;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> PrimaryFrontCords;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> DevCordImage;
@@ -223,7 +244,25 @@ private:
 	TObjectPtr<UBorder> LockedSlotBorder;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiDashedLineWidget> LockedSlotDashedFrame;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> LockedStubBand;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LockedGrommetOuter;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LockedGrommetHole;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiDashedLineWidget> LockedStubPerforation;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> LockedWellBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMordecaiDashedLineWidget> LockedWellDashedFrame;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonTextBlock> LockedKickerText;
@@ -281,6 +320,8 @@ private:
 
 	TArray<FMordecaiExpeditionDescriptor> DisplayedExpeditions;
 	FMordecaiExpeditionDescriptor LastStartedDescriptor;
+	TWeakObjectPtr<UMordecaiExpeditionCard> FocusedCard;
+	int32 LastFocusedDevIndex = 0;
 	bool bHasStartedExpedition = false;
 	bool bSuppressDefaultSessionStart = false;
 	bool bDefaultSessionStartAttempted = false;

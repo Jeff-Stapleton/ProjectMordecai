@@ -10,6 +10,7 @@
 #include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
 #include "Mordecai/UI/TinTally/MordecaiUITypography.h"
 
@@ -375,15 +376,17 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 		{
 			FSlateBrush DisplayBrush = StockBrush;
 			DisplayBrush.DrawAs = ESlateBrushDrawType::Image;
-			DisplayBrush.ImageSize = FVector2D(24.f, 24.f);
+			const bool bIsArrowGlyph = CachedGlyphAssetPath.Contains(TEXT("T_UI_Glyph_arrow_"));
+			DisplayBrush.ImageSize = bIsArrowGlyph ? FVector2D(18.f, 18.f) : FVector2D(24.f, 24.f);
 			DisplayBrush.TintColor = FSlateColor(ForegroundTint);
 			KeycapGlyph->SetBrush(DisplayBrush);
 			KeycapGlyph->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UOverlaySlot* GlyphSlot = Cast<UOverlaySlot>(KeycapGlyph->Slot))
 			{
+				// Face sits inside [Outline, Height - (Outline + 4)]: shift glyph up 2px to center inside the enamel face.
 				GlyphSlot->SetPadding(bPressed
-					? FMargin(4.f, 5.f, 4.f, 4.f)
-					: FMargin(4.f, 3.f, 4.f, 6.f));
+					? FMargin(4.f, 5.f, 4.f, 3.f)
+					: FMargin(4.f, 3.f, 4.f, 7.f));
 			}
 		}
 		else
@@ -405,9 +408,10 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			KeycapLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (UOverlaySlot* LabelSlot = Cast<UOverlaySlot>(KeycapLabel->Slot))
 			{
+				// Center cap-height visually inside the top enamel face (accounting for 4px bottom lip + font descender).
 				LabelSlot->SetPadding(bPressed
-					? FMargin(4.f, 3.f, 4.f, 3.f)
-					: FMargin(4.f, 1.f, 4.f, 5.f));
+					? FMargin(4.f, 5.f, 4.f, 2.f)
+					: FMargin(4.f, 3.f, 4.f, 5.f));
 			}
 		}
 		else
@@ -638,6 +642,26 @@ bool UMordecaiKeycapWidget::TryResolveStockInputBrush(
 				ControllerClass->GetDefaultObject<UCommonInputBaseControllerData>())
 			{
 				bFound = CDO->TryGetInputBrush(OutBrush, Key);
+			}
+		}
+	}
+
+	if (!bFound && Family == EMordecaiKeycapDeviceFamily::KeyboardMouse)
+	{
+		const TCHAR* ArrowGlyphPath = nullptr;
+		if (Key == EKeys::Up) { ArrowGlyphPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_up.T_UI_Glyph_arrow_up"); }
+		else if (Key == EKeys::Down) { ArrowGlyphPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_down.T_UI_Glyph_arrow_down"); }
+		else if (Key == EKeys::Left) { ArrowGlyphPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_left.T_UI_Glyph_arrow_left"); }
+		else if (Key == EKeys::Right) { ArrowGlyphPath = TEXT("/MordecaiCore/UI/TinTally/Textures/Glyphs/T_UI_Glyph_arrow_right.T_UI_Glyph_arrow_right"); }
+		if (ArrowGlyphPath)
+		{
+			if (UTexture2D* ArrowTex = LoadObject<UTexture2D>(nullptr, ArrowGlyphPath))
+			{
+				OutBrush.SetResourceObject(ArrowTex);
+				OutBrush.DrawAs = ESlateBrushDrawType::Image;
+				OutBrush.ImageSize = FVector2D(18.f, 18.f);
+				OutAssetPath = ArrowTex->GetPathName();
+				return true;
 			}
 		}
 	}

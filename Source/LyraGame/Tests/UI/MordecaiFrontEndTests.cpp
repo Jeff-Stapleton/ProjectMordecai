@@ -464,14 +464,15 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 	// Broadcasting Options/Credits pushes NOTHING to MenuStack or ModalStack
 	OptionsBtn->OnClicked().Broadcast();
 	CreditsBtn->OnClicked().Broadcast();
-	TestNull("Options click pushes nothing to MenuStack", Env.MenuStack->GetActiveWidget());
-	TestNull("Options/Credits click pushes nothing to ModalStack", Env.ModalStack->GetActiveWidget());
+	TestEqual("Options/Credits click pushes nothing to MenuStack", Env.MenuStack->GetWidgetList().Num(), 0);
+	TestEqual("Options/Credits click pushes nothing to ModalStack", Env.ModalStack->GetWidgetList().Num(), 0);
 
 	// 3. Clicking Play pushes actual UMordecaiExpeditionSelectScreen onto UI.Layer.Menu
 	PlayBtn->OnClicked().Broadcast();
-	UCommonActivatableWidget* PushedMenuWidget = Env.MenuStack->GetActiveWidget();
-	if (TestNotNull("Play click pushed widget to UI.Layer.Menu", PushedMenuWidget))
+	const TArray<UCommonActivatableWidget*>& MenuList = Env.MenuStack->GetWidgetList();
+	if (TestEqual("Play click pushed 1 widget to UI.Layer.Menu", MenuList.Num(), 1))
 	{
+		UCommonActivatableWidget* PushedMenuWidget = MenuList.Last();
 		TestTrue("Play pushed UMordecaiExpeditionSelectScreen class",
 			PushedMenuWidget->GetClass()->IsChildOf(UMordecaiExpeditionSelectScreen::StaticClass()));
 		TestFalse("Play pushed class is not Lyra",
@@ -483,10 +484,12 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 	}
 
 	// 4. Clicking Quit pushes actual UMordecaiConfirmationDialog onto UI.Layer.Modal
+	const int32 ModalBeforeQuit = Env.ModalStack->GetWidgetList().Num();
 	QuitBtn->OnClicked().Broadcast();
-	UCommonActivatableWidget* PushedQuitModal = Env.ModalStack->GetActiveWidget();
-	if (TestNotNull("Quit click pushed widget to UI.Layer.Modal", PushedQuitModal))
+	const TArray<UCommonActivatableWidget*>& ModalAfterQuit = Env.ModalStack->GetWidgetList();
+	if (TestEqual("Quit click pushed 1 widget to UI.Layer.Modal", ModalAfterQuit.Num(), ModalBeforeQuit + 1))
 	{
+		UCommonActivatableWidget* PushedQuitModal = ModalAfterQuit.Last();
 		TestTrue("Quit pushed UMordecaiConfirmationDialog class",
 			PushedQuitModal->GetClass()->IsChildOf(UMordecaiConfirmationDialog::StaticClass()));
 		TestFalse("Quit pushed class is not Lyra",
@@ -498,10 +501,12 @@ bool FMordecai_UI_FrontEnd_NoLyraReachablePresentation::RunTest(const FString& P
 	}
 
 	// Back on Title also pushes UMordecaiConfirmationDialog onto UI.Layer.Modal
+	const int32 ModalBeforeBack = Env.ModalStack->GetWidgetList().Num();
 	Title->TriggerBackAction();
-	UCommonActivatableWidget* PushedBackModal = Env.ModalStack->GetActiveWidget();
-	if (TestNotNull("Back on Title pushed widget to UI.Layer.Modal", PushedBackModal))
+	const TArray<UCommonActivatableWidget*>& ModalAfterBack = Env.ModalStack->GetWidgetList();
+	if (TestEqual("Back on Title pushed 1 widget to UI.Layer.Modal", ModalAfterBack.Num(), ModalBeforeBack + 1))
 	{
+		UCommonActivatableWidget* PushedBackModal = ModalAfterBack.Last();
 		TestTrue("Back pushed UMordecaiConfirmationDialog class",
 			PushedBackModal->GetClass()->IsChildOf(UMordecaiConfirmationDialog::StaticClass()));
 		if (UMordecaiConfirmationDialog* Dialog = Cast<UMordecaiConfirmationDialog>(PushedBackModal))
@@ -662,7 +667,6 @@ bool FMordecai_UI_FrontEnd_ExpeditionSelectFallbackAndFiltering::RunTest(const F
 		if (UPanelWidget* InnerPanel = Cast<UPanelWidget>(LockedBorder->GetContent()))
 		{
 			UButton* ProbeBtn = Screen->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ProbeFocusableBtn"));
-			ProbeBtn->IsFocusable = true;
 			InnerPanel->AddChild(ProbeBtn);
 			TestTrue("IsLockedSlotFocusable detects a real focusable button inside LockedSlot", Screen->IsLockedSlotFocusable());
 			ProbeBtn->RemoveFromParent();

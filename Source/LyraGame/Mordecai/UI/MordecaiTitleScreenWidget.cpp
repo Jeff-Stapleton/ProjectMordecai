@@ -368,6 +368,10 @@ UMordecaiExpeditionSelectScreen* UMordecaiTitleScreenWidget::OpenExpeditionSelec
 		{
 			Opened = Cast<UMordecaiExpeditionSelectScreen>(
 				UUserWidget::CreateWidgetInstance(*GI, ScreenClass, NAME_None));
+			if (Opened && GI->GetGameViewportClient())
+			{
+				Opened->AddToViewport(100);
+			}
 		}
 	}
 
@@ -382,6 +386,12 @@ UMordecaiExpeditionSelectScreen* UMordecaiTitleScreenWidget::OpenExpeditionSelec
 
 UMordecaiConfirmationDialog* UMordecaiTitleScreenWidget::OpenQuitConfirmationDialog()
 {
+	// M4: guard against opening a second quit dialog while one is already open.
+	if (ActiveQuitDialog.IsValid())
+	{
+		return ActiveQuitDialog.Get();
+	}
+
 	UClass* DialogClass = QuitDialogClass
 		? QuitDialogClass.Get()
 		: UMordecaiConfirmationDialog::StaticClass();
@@ -418,6 +428,10 @@ UMordecaiConfirmationDialog* UMordecaiTitleScreenWidget::OpenQuitConfirmationDia
 			if (Dialog)
 			{
 				Dialog->SetupDialog(Descriptor, ResultCallback);
+				if (GI->GetGameViewportClient())
+				{
+					Dialog->AddToViewport(200);
+				}
 			}
 		}
 	}
@@ -483,14 +497,14 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TitleRootCanvas"));
 	WidgetTree->RootWidget = Root;
 
-	// 1. Wordmark plate at (160, 120), ~740 x 310 with 4 corner rivets
+	// 1. Wordmark plate at (160, 120), 760 x 368 with 4 corner rivets (V1: fits 2-line display + rule + tagline with full padding)
 	const FMordecaiUIPrimitiveSpec PlateSpec = FMordecaiUIPrimitiveBuilder::Plate(
 		CurrentThemeColors, EMordecaiUIPrintDepth::Menu, CurrentTheme);
 	WordmarkPlateOverlay = FMordecaiUIPrimitiveBuilder::Build(WidgetTree, PlateSpec, TEXT("WordmarkPlate"));
 	if (UCanvasPanelSlot* PlateSlot = Root->AddChildToCanvas(WordmarkPlateOverlay))
 	{
 		PlateSlot->SetPosition(FVector2D(160.f, 120.f));
-		PlateSlot->SetSize(FVector2D(740.f, 310.f));
+		PlateSlot->SetSize(FVector2D(760.f, 368.f));
 	}
 
 	UCanvasPanel* PlateCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("WordmarkPlateCanvas"));
@@ -501,6 +515,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	}
 
 	// Four 12px corner rivets (allowed on front-end menu plate)
+	PlateRivets.Reset();
 	const FVector2D RivetAnchors[4] = {
 		FVector2D(0.f, 0.f), FVector2D(1.f, 0.f),
 		FVector2D(0.f, 1.f), FVector2D(1.f, 1.f)
@@ -514,6 +529,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		UBorder* Rivet = WidgetTree->ConstructWidget<UBorder>(
 			UBorder::StaticClass(), FName(*FString::Printf(TEXT("PlateRivet_%d"), i)));
 		Rivet->SetBrush(MakeTitleRoundedBrush(CurrentThemeColors.RimShade, 6.f, CurrentThemeColors.Ink, 2.f));
+		PlateRivets.Add(Rivet);
 		if (UCanvasPanelSlot* RSlot = PlateCanvas->AddChildToCanvas(Rivet))
 		{
 			RSlot->SetAnchors(FAnchors(RivetAnchors[i].X, RivetAnchors[i].Y, RivetAnchors[i].X, RivetAnchors[i].Y));
@@ -527,7 +543,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	if (UCanvasPanelSlot* RowSlot = PlateCanvas->AddChildToCanvas(PlateRow))
 	{
 		RowSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
-		RowSlot->SetOffsets(FMargin(36.f, 36.f, 36.f, 34.f));
+		RowSlot->SetOffsets(FMargin(36.f, 36.f, 44.f, 34.f));
 	}
 
 	// Seal medallion (136x136 enamel disc rotated -8 deg, inner ring, 64px seal glyph)
@@ -575,6 +591,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	TitleText->SetTextTransformPolicy(ETextTransformPolicy::ToUpper);
 	TitleText->SetAutoWrapText(true);
 	TitleText->SetWrapTextAt(500.f);
+	TitleText->SetLineHeightPercentage(0.95f);
 	TitleText->SetShadowOffset(FVector2D(0.f, 5.f));
 	WordCol->AddChildToVerticalBox(TitleText);
 
@@ -699,21 +716,30 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 	UHorizontalBox* HintRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintRow"));
 	HintBarPlate->AddChild(HintRow);
 
-	HintMoveUpKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintMoveUpKey"));
-	HintMoveUpKey->SetKeyBindings(EKeys::Up, EKeys::Gamepad_DPad_Up);
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintMoveUpKey))
+	auto AddSizedHintKey = [this, HintRow](
+		TObjectPtr<UMordecaiKeycapWidget>& OutKey,
+		FName KeyName,
+		FName BoxName,
+		FKey KBM,
+		FKey Pad,
+		float Width,
+		float RightPad)
 	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
-	}
+		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
+		OutKey->SetKeyBindings(KBM, Pad);
+		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
+		KeyBox->SetWidthOverride(Width);
+		KeyBox->SetHeightOverride(32.f);
+		KeyBox->AddChild(OutKey);
+		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+			S->SetPadding(FMargin(0.f, 0.f, RightPad, 0.f));
+		}
+	};
 
-	HintMoveDownKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintMoveDownKey"));
-	HintMoveDownKey->SetKeyBindings(EKeys::Down, EKeys::Gamepad_DPad_Down);
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintMoveDownKey))
-	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
-	}
+	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 32.f, 4.f);
+	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 32.f, 8.f);
 
 	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
 	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
@@ -724,13 +750,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
 	}
 
-	HintSelectKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), TEXT("HintSelectKey"));
-	HintSelectKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintSelectKey))
-	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
-	}
+	AddSizedHintKey(HintSelectKey, TEXT("HintSelectKey"), TEXT("HintSelectBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 74.f, 8.f);
 
 	HintSelectLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintSelectLabel"));
 	MordecaiUITypography::Apply(HintSelectLabel, TEXT("ui_label"));
@@ -779,6 +799,13 @@ void UMordecaiTitleScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMorde
 		FMordecaiUIPrimitiveBuilder::Apply(
 			WordmarkPlateOverlay,
 			FMordecaiUIPrimitiveBuilder::Plate(Colors, EMordecaiUIPrintDepth::Menu, Theme));
+	}
+	for (UBorder* Rivet : PlateRivets)
+	{
+		if (Rivet)
+		{
+			Rivet->SetBrush(MakeTitleRoundedBrush(Colors.RimShade, 6.f, Colors.Ink, 2.f));
+		}
 	}
 	if (SealDiscBorder)
 	{

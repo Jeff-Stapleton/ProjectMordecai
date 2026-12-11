@@ -3,6 +3,7 @@
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonInputSubsystem.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -10,7 +11,9 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
+#include "Misc/PackageName.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -27,33 +30,30 @@ DEFINE_LOG_CATEGORY_STATIC(LogMordecaiLoadingScreen, Log, All);
 
 namespace MordecaiLoadingScreen
 {
-	// Brand book Motion table — Throbber row:
-	// Frames: 1, 2, 3, 4 (160 ms each), 5 slash (400 ms), 0 blank (160 ms) => 1200 ms loop.
-	static constexpr float StrokeStepSeconds = 0.160f;
-	static constexpr float SlashHoldSeconds = 0.400f;
-	static constexpr float BlankStepSeconds = 0.160f;
-	static constexpr float LoopDurationSeconds = 4.f * StrokeStepSeconds + SlashHoldSeconds + BlankStepSeconds;
+	// Persists across loading-screen instances so consecutive loads never repeat the previous tip (D5).
+	static FString GLastLoadingTipText;
 
 	static int32 FrameForElapsed(float Elapsed)
 	{
-		const float Wrapped = FMath::Fmod(FMath::Max(0.f, Elapsed), LoopDurationSeconds);
-		if (Wrapped < StrokeStepSeconds)
+		using namespace MordecaiTinTallyMotion;
+		const float Wrapped = FMath::Fmod(FMath::Max(0.f, Elapsed), ThrobberLoopDurationSeconds);
+		if (Wrapped < ThrobberStrokeStepSeconds)
 		{
 			return 1;
 		}
-		if (Wrapped < 2.f * StrokeStepSeconds)
+		if (Wrapped < 2.f * ThrobberStrokeStepSeconds)
 		{
 			return 2;
 		}
-		if (Wrapped < 3.f * StrokeStepSeconds)
+		if (Wrapped < 3.f * ThrobberStrokeStepSeconds)
 		{
 			return 3;
 		}
-		if (Wrapped < 4.f * StrokeStepSeconds)
+		if (Wrapped < 4.f * ThrobberStrokeStepSeconds)
 		{
 			return 4;
 		}
-		if (Wrapped < 4.f * StrokeStepSeconds + SlashHoldSeconds)
+		if (Wrapped < 4.f * ThrobberStrokeStepSeconds + ThrobberSlashHoldSeconds)
 		{
 			return 5;
 		}
@@ -122,7 +122,8 @@ TArray<FMordecaiLoadingTipRow> UMordecaiLoadingScreenWidget::GetDefaultLoadingTi
 	{
 		FMordecaiLoadingTipRow& Row = Tips.AddDefaulted_GetRef();
 		Row.KBMKey = EKeys::I;
-		Row.GamepadKey = EKeys::Gamepad_Special_Right;
+		// Keyboard-only binding ("Press I again"); excluded from random selection when Gamepad is active (D5).
+		Row.GamepadKey = FKey();
 		Row.TipText = LOCTEXT("Tip_Inventory", "Open your Inventory. Press I again to close it.");
 	}
 	{
@@ -189,7 +190,10 @@ void UMordecaiLoadingScreenWidget::NativeDestruct()
 void UMordecaiLoadingScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	AdvanceThrobber(InDeltaTime);
+	if (!bThrobberPausedForPreview)
+	{
+		AdvanceThrobber(InDeltaTime);
+	}
 }
 
 void UMordecaiLoadingScreenWidget::SetTip(const FText& InTipText, FKey InKBMKey, FKey InGamepadKey)
@@ -240,7 +244,22 @@ void UMordecaiLoadingScreenWidget::ClearTip()
 
 void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
 {
-	TArray<FMordecaiLoadingTipRow> Pool;
+	EMordecaiKeycapDeviceFamily ActiveFamily = EMordecaiKeycapDeviceFamily::KeyboardMouse;
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		if (const UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
+		{
+			ActiveFamily = UMordecaiKeycapWidget::ResolveDeviceFamily(
+				CommonInput->GetCurrentInputType(),
+				CommonInput->GetCurrentGamepadName());
+		}
+	}
+	SelectNextRandomTipForDevice(ActiveFamily);
+}
+
+void UMordecaiLoadingScreenWidget::SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily DeviceFamily)
+{
+	TArray<FMordecaiLoadingTipRow> RawPool;
 	if (LoadingTipsTable)
 	{
 		TArray<FMordecaiLoadingTipRow*> Rows;
@@ -249,38 +268,52 @@ void UMordecaiLoadingScreenWidget::SelectNextRandomTip()
 		{
 			if (Row && !Row->TipText.IsEmpty())
 			{
-				Pool.Add(*Row);
+				RawPool.Add(*Row);
 			}
 		}
 	}
-	if (Pool.Num() == 0)
+	if (RawPool.Num() == 0)
 	{
-		Pool = GetDefaultLoadingTips();
+		RawPool = GetDefaultLoadingTips();
 	}
-	if (Pool.Num() == 0)
+
+	const bool bIsGamepad = (DeviceFamily != EMordecaiKeycapDeviceFamily::KeyboardMouse);
+	TArray<FMordecaiLoadingTipRow> EligiblePool;
+	EligiblePool.Reserve(RawPool.Num());
+	for (const FMordecaiLoadingTipRow& Row : RawPool)
+	{
+		// Exclude KBM-only tips (such as "Press I again") when the active input mode is Gamepad (D5).
+		if (bIsGamepad && Row.KBMKey.IsValid() && !Row.GamepadKey.IsValid())
+		{
+			continue;
+		}
+		EligiblePool.Add(Row);
+	}
+	if (EligiblePool.Num() == 0)
 	{
 		ClearTip();
 		return;
 	}
 
-	int32 ChosenIndex = 0;
-	if (Pool.Num() > 1)
+	// Build candidate indices excluding the previous load's tip whenever another tip is available (D5).
+	TArray<int32> CandidateIndices;
+	CandidateIndices.Reserve(EligiblePool.Num());
+	for (int32 i = 0; i < EligiblePool.Num(); ++i)
 	{
-		ChosenIndex = FMath::RandRange(0, Pool.Num() - 1);
-		if (ChosenIndex == LastTipIndex)
+		if (EligiblePool.Num() == 1 || EligiblePool[i].TipText.ToString() != MordecaiLoadingScreen::GLastLoadingTipText)
 		{
-			ChosenIndex = (ChosenIndex + 1) % Pool.Num();
+			CandidateIndices.Add(i);
 		}
 	}
-	LastTipIndex = ChosenIndex;
-	const FMordecaiLoadingTipRow& Chosen = Pool[ChosenIndex];
-	SetTip(Chosen.TipText, Chosen.KBMKey, Chosen.GamepadKey);
-}
+	if (CandidateIndices.Num() == 0)
+	{
+		CandidateIndices.Add(0);
+	}
 
-void UMordecaiLoadingScreenWidget::SelectNextRandomTipForDevice(EMordecaiKeycapDeviceFamily DeviceFamily)
-{
-	(void)DeviceFamily;
-	SelectNextRandomTip();
+	const int32 PickedIdx = CandidateIndices[FMath::RandRange(0, CandidateIndices.Num() - 1)];
+	const FMordecaiLoadingTipRow& Chosen = EligiblePool[PickedIdx];
+	MordecaiLoadingScreen::GLastLoadingTipText = Chosen.TipText.ToString();
+	SetTip(Chosen.TipText, Chosen.KBMKey, Chosen.GamepadKey);
 }
 
 void UMordecaiLoadingScreenWidget::SetLoadingTipsTable(UDataTable* InTable)
@@ -290,6 +323,7 @@ void UMordecaiLoadingScreenWidget::SetLoadingTipsTable(UDataTable* InTable)
 
 void UMordecaiLoadingScreenWidget::ResetLastTipForTest()
 {
+	MordecaiLoadingScreen::GLastLoadingTipText.Reset();
 }
 
 void UMordecaiLoadingScreenWidget::AdvanceThrobber(float DeltaSeconds)
@@ -442,13 +476,16 @@ void UMordecaiLoadingScreenWidget::BuildDefaultContent()
 	CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	ApplyTheme(CurrentTheme, CurrentThemeColors);
 
-	// Select initial curated tip (plain voice, default first tip deterministic when headless)
-	const TArray<FMordecaiLoadingTipRow> DefaultTips = GetDefaultLoadingTips();
-	if (DefaultTips.Num() > 0)
+	// Try optional cooked DT_LoadingTips if no explicit table was assigned; pick a random non-repeating tip (D5).
+	if (!LoadingTipsTable)
 	{
-		LastTipIndex = 0;
-		SetTip(DefaultTips[0].TipText, DefaultTips[0].KBMKey, DefaultTips[0].GamepadKey);
+		LoadingTipsTable = FindObject<UDataTable>(nullptr, TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips.DT_LoadingTips"));
+		if (!LoadingTipsTable && FPackageName::DoesPackageExist(TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips")))
+		{
+			LoadingTipsTable = LoadObject<UDataTable>(nullptr, TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips.DT_LoadingTips"));
+		}
 	}
+	SelectNextRandomTip();
 }
 
 void UMordecaiLoadingScreenWidget::ConfigureThrobberAtlas()
@@ -472,9 +509,15 @@ void UMordecaiLoadingScreenWidget::ConfigureThrobberAtlas()
 	GhostFrames.Reserve(6);
 	for (int32 Frame = 0; Frame < 6; ++Frame)
 	{
-		LitFrames.Add(MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, Frame, BundleSize));
-		// Ghost keeps the 5-stroke bundle silhouette visible underneath in lip tint
-		GhostFrames.Add(MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, 5, BundleSize));
+		FSlateBrush LitBrush = MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, Frame, BundleSize);
+		if (Frame == 0)
+		{
+			// Blank frame draws no lit strokes so only the dotted capacity ghost underneath is visible (V7).
+			LitBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+		}
+		LitFrames.Add(LitBrush);
+		// Frame 0 in T_UI_TallyAtlas is the dotted 5-stroke capacity ghost (keeps unlit strokes dotted in High Contrast, V7).
+		GhostFrames.Add(MordecaiLoadingScreen::MakeTallyAtlasSlice(Atlas, 0, BundleSize));
 	}
 	FSlateBrush CapDot;
 	CapDot.DrawAs = ESlateBrushDrawType::NoDrawType;
@@ -532,6 +575,10 @@ void UMordecaiLoadingScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMor
 	if (TipKey)
 	{
 		TipKey->ApplyExplicitTheme(Theme, Colors);
+	}
+	if (TallyThrobber)
+	{
+		TallyThrobber->ApplyExplicitTheme(Theme, Colors);
 	}
 }
 

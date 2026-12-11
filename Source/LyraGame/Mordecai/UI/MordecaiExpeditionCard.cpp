@@ -17,6 +17,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
+#include "Mordecai/UI/MordecaiFrontEndPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
@@ -50,6 +51,7 @@ UMordecaiExpeditionCard::UMordecaiExpeditionCard(const FObjectInitializer& Objec
 	: Super(ObjectInitializer)
 {
 	SetIsFocusable(true);
+	Style = UMordecaiTransparentButtonStyle::StaticClass();
 }
 
 bool UMordecaiExpeditionCard::Initialize()
@@ -297,7 +299,10 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		GrommetHole = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("GrommetHole"));
 		GrommetOuterRing->AddChild(GrommetHole);
 
-		PerforationRule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PerforationRule"));
+		// Horizontal dashed perforation under the 56px stub (7px dash / 6px gap, V4)
+		PerforationRule = WidgetTree->ConstructWidget<UMordecaiDashedLineWidget>(
+			UMordecaiDashedLineWidget::StaticClass(), TEXT("PerforationRule"));
+		PerforationRule->ConfigureDash(EMordecaiDashShape::HorizontalLine, CurrentThemeColors.InkMuted, 2.f, 7.f, 6.f, 12.f);
 		USizeBox* PerfSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PerfSize"));
 		PerfSize->SetHeightOverride(2.f);
 		PerfSize->AddChild(PerforationRule);
@@ -359,7 +364,11 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 			UMordecaiKeycapWidget::StaticClass(), TEXT("StartHintKey"));
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
-		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(StartHintKey))
+		USizeBox* StartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("StartHintKeyBox"));
+		StartKeyBox->SetWidthOverride(74.f);
+		StartKeyBox->SetHeightOverride(32.f);
+		StartKeyBox->AddChild(StartHintKey);
+		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(StartKeyBox))
 		{
 			KeySlot->SetVerticalAlignment(VAlign_Center);
 			KeySlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
@@ -402,12 +411,14 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 			TSlot->SetSize(FVector2D(6.f, 128.f));
 		}
 
-		PerforationRule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PerforationRule"));
+		// Vertical dashed perforation at x = 44 (7px dash / 6px gap, V4)
+		PerforationRule = WidgetTree->ConstructWidget<UMordecaiDashedLineWidget>(
+			UMordecaiDashedLineWidget::StaticClass(), TEXT("PerforationRule"));
+		PerforationRule->ConfigureDash(EMordecaiDashShape::VerticalLine, CurrentThemeColors.InkMuted, 2.f, 7.f, 6.f);
 		if (UCanvasPanelSlot* PSlot = DevCanvas->AddChildToCanvas(PerforationRule))
 		{
 			PSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 1.f));
 			PSlot->SetOffsets(FMargin(44.f, 12.f, 2.f, 12.f));
-			PSlot->SetSize(FVector2D(2.f, 248.f));
 		}
 
 		UHorizontalBox* DevRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DevRow"));
@@ -487,7 +498,11 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(
 			UMordecaiKeycapWidget::StaticClass(), TEXT("StartHintKey"));
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
-		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(StartHintKey))
+		USizeBox* DevStartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DevStartHintKeyBox"));
+		DevStartKeyBox->SetWidthOverride(74.f);
+		DevStartKeyBox->SetHeightOverride(32.f);
+		DevStartKeyBox->AddChild(StartHintKey);
+		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(DevStartKeyBox))
 		{
 			KeySlot->SetVerticalAlignment(VAlign_Center);
 			KeySlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
@@ -536,10 +551,10 @@ void UMordecaiExpeditionCard::RebuildCardContent()
 		}
 		else
 		{
-			// Theme-invariant world stand-in blockout fill (High Contrast never recolours thumbnails)
+			// Theme-invariant world stand-in blockout fill (High Contrast never recolours thumbnails, V6)
 			const FMordecaiUIThemeColors WorldPalette = FMordecaiUIThemeColors::MakeDiorama();
 			FSlateBrush StandInBrush = MakeCardRoundedBrush(
-				WorldPalette.WorldGrass,
+				WorldPalette.WorldBlockout,
 				6.f,
 				WorldPalette.WorldBlockoutLine,
 				2.f);
@@ -596,7 +611,7 @@ void UMordecaiExpeditionCard::RefreshVisualState()
 	}
 	if (PerforationRule)
 	{
-		PerforationRule->SetBrushColor(CurrentThemeColors.InkMuted);
+		PerforationRule->SetDashColor(CurrentThemeColors.InkMuted);
 	}
 	if (ThumbnailFrame)
 	{

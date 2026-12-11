@@ -91,6 +91,25 @@ def image_diff(path_a, path_b):
         }
 
 
+def region_diff(path_a, path_b, box):
+    """Compare two PNGs restricted to (left, top, right, bottom) to verify theme-invariant backdrop/art (V6)."""
+    with Image.open(path_a) as ia, Image.open(path_b) as ib:
+        a = ia.convert("RGB").crop(box)
+        b = ib.convert("RGB").crop(box)
+        diff = ImageChops.difference(a, b)
+        stat = ImageStat.Stat(diff)
+        gray = diff.convert("L")
+        hist = gray.histogram()
+        total = float(sum(hist)) or 1.0
+        changed = sum(hist[2:])
+        return {
+            "box": list(box),
+            "rms_rgb": [round(v, 3) for v in stat.rms],
+            "changed_pixel_pct": round(100.0 * changed / total, 3),
+            "invariant": changed == 0,
+        }
+
+
 def normalize_rect(rect, root_rect):
     if not (isinstance(rect, list) and len(rect) == 4 and isinstance(root_rect, list) and len(root_rect) == 4):
         return None
@@ -205,15 +224,27 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             "Select",
         ]
         missing = [t for t in expected_texts if t not in texts]
-        check(f"TitleScreen/{theme}: required copy present", len(missing) == 0, f"missing={missing} texts={texts}")
+        check(f"TitleScreen/{theme}: required copy present (visible only)", len(missing) == 0, f"missing={missing} texts={texts}")
+        # V8: Collapsed version stamp text must NOT leak into visible texts
+        check(
+            f"TitleScreen/{theme}: collapsed Dev version stamp not in visible texts (V8)",
+            "Dev" not in texts,
+            f"texts={texts}",
+        )
+        # V3: Arrow keycaps must render glyph textures, not text 'Up'/'Down'
+        check(
+            f"TitleScreen/{theme}: arrow keycaps use glyphs not text Up/Down (V3)",
+            "Up" not in texts and "Down" not in texts,
+            f"texts={texts}",
+        )
         check(
             f"TitleScreen/{theme}: version stamp hidden",
             geom.get("version_stamp_visible") is False,
             f"version_stamp_visible={geom.get('version_stamp_visible')}",
         )
-        # Documented 1920x1080 boxes from TitleScreen/README.md
+        # Documented 1920x1080 boxes from TitleScreen/README.md (plate height 368 keeps 48px clear of rail y=536)
         boxes = {
-            "wordmark_plate_rect": (160, 120, 740, 310),
+            "wordmark_plate_rect": (160, 120, 760, 368),
             "rail_rect": (136, 536, 408, 20),
             "play_button_rect": (160, 600, 360, 64),
             "options_button_rect": (160, 692, 360, 64),
@@ -225,6 +256,30 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             normalized[key] = norm
             ok, detail = check_box(norm, exp, tol=24.0)
             check(f"TitleScreen/{theme}: {key} matches card box", ok, detail)
+
+        # V1: Title & tagline must sit fully inside wordmark plate with padding on all four sides
+        plate = normalized.get("wordmark_plate_rect")
+        title_r = normalize_rect(geom.get("title_text_rect"), root)
+        tag_r = normalize_rect(geom.get("tagline_text_rect"), root)
+        normalized["title_text_rect"] = title_r
+        normalized["tagline_text_rect"] = tag_r
+        if plate and tag_r:
+            pad_l = round(tag_r[0] - plate[0], 1)
+            pad_t = round(tag_r[1] - plate[1], 1)
+            pad_r = round((plate[0] + plate[2]) - (tag_r[0] + tag_r[2]), 1)
+            pad_b = round((plate[1] + plate[3]) - (tag_r[1] + tag_r[3]), 1)
+            inside = pad_l >= 16.0 and pad_t >= 16.0 and pad_r >= 16.0 and pad_b >= 16.0
+            check(
+                f"TitleScreen/{theme}: tagline sits fully inside wordmark plate with >=16px padding (V1)",
+                inside,
+                f"plate={plate} tagline={tag_r} pads=(L={pad_l},T={pad_t},R={pad_r},B={pad_b})",
+            )
+        else:
+            check(
+                f"TitleScreen/{theme}: tagline sits fully inside wordmark plate with >=16px padding (V1)",
+                False,
+                f"plate={plate} tagline={tag_r}",
+            )
 
     elif component == "ExpeditionSelect":
         expected_texts = [
@@ -241,7 +296,26 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             "Back",
         ]
         missing = [t for t in expected_texts if t not in texts]
-        check(f"ExpeditionSelect/{theme}: required copy present", len(missing) == 0, f"missing={missing} texts={texts}")
+        check(f"ExpeditionSelect/{theme}: required copy present (visible only)", len(missing) == 0, f"missing={missing} texts={texts}")
+        # V3: Arrow keycaps use glyph textures, not text 'Left'/'Right'
+        check(
+            f"ExpeditionSelect/{theme}: arrow keycaps use glyphs not text Left/Right (V3)",
+            "Left" not in texts and "Right" not in texts,
+            f"texts={texts}",
+        )
+        # V5: Primary playlist card has default focus on open with visible Start hint
+        check(
+            f"ExpeditionSelect/{theme}: default card focused on open (V5)",
+            geom.get("default_card_focused") is True,
+            f"default_card_focused={geom.get('default_card_focused')}",
+        )
+        start_hint_norm = normalize_rect(geom.get("focused_start_hint_rect"), root)
+        normalized["focused_start_hint_rect"] = start_hint_norm
+        check(
+            f"ExpeditionSelect/{theme}: focused card Start hint has positive geometry (V5)",
+            start_hint_norm is not None and start_hint_norm[2] > 10.0 and start_hint_norm[3] > 10.0,
+            f"focused_start_hint_rect={start_hint_norm}",
+        )
         check(
             f"ExpeditionSelect/{theme}: empty state hidden when playlist present",
             geom.get("empty_state_visible") is False,
@@ -321,15 +395,19 @@ def write_marketing_bundle(report, marketing_dir):
     os.makedirs(marketing_dir, exist_ok=True)
     stills = [
         ("TitleScreen", "us112_title_screen_diorama_1080p.png",
-         "Title screen showing the riveted wordmark plate with 'PROJECT MORDECAI' and 'Everything counts. Nothing lasts.', "
-         "the teal rail and threaded enamel tags (Play focused with Enter keycap, Options and Credits locked, Quit below), "
-         "and the bottom-right Move/Select hint bar."),
+         "Tin Tally title screen over a diorama stand-in island backdrop: riveted enamel wordmark plate containing "
+         "'Project Mordecai' and 'Everything counts. Nothing lasts.' with inset padding, teal rail with four "
+         "perforated enamel tags (Play focused with Enter keycap, Options and Credits disabled with lock glyphs, "
+         "Quit below), and a bottom-right Move/Select hint bar with arrow glyphs."),
         ("ExpeditionSelect", "us112_expedition_select_diorama_1080p.png",
-         "Expedition Select screen showing the 'Choose an Expedition' hanging header tag, wide rail, focused 'Mordecai Arena' "
-         "card with Start hint, locked Continue/New Game slot with 'Coming Soon' tag, and Move/Start/Back hint bar."),
+         "Tin Tally expedition select screen over a veiled diorama backdrop: 'Choose an Expedition' hanging header "
+         "tag with grommet eyelet and front cord, wide teal rail, default-focused 'Mordecai Arena' card with front "
+         "cord and Start Enter hint, dashed locked 'SAVE' slot showing 'Continue', 'New Game', and an enamel 'Coming "
+         "Soon' tag, right-hand dev test cards ('MovementTestMap' and 'CombatTestMap'), and a Move/Start/Back hint bar."),
         ("LoadingScreen", "us112_loading_screen_diorama_1080p.png",
-         "Opaque loading screen showing 'PROJECT MORDECAI' centered over the dark slate ground, the tally-mark throbber "
-         "beside 'Loading...', and the bottom 'Tip' strip with the F keycap and pickup tip."),
+         "Opaque Tin Tally loading screen on dark slate ground: 'Project Mordecai' wordmark centered above the "
+         "tally-mark throbber (three lit strokes over dotted ghost strokes) beside 'Loading...', and a bottom 'Tip' "
+         "strip showing the F keycap and 'Pick up items. You can carry everything you find.'."),
     ]
     copied = []
     for comp, fname, look_for in stills:
@@ -340,6 +418,12 @@ def write_marketing_bundle(report, marketing_dir):
             st = image_stats(dst)
             copied.append({"component": comp, "file": fname, "path": os.path.abspath(dst), "look_for": look_for, "stats": st})
 
+    video_note = (
+        "NOT CAPTURED (two blockers): (1) Title -> ExpeditionSelect -> Back is not yet player-reachable in the "
+        "packaged front end until US-118 wires L_LyraFrontEnd / B_LyraFrontEnd_Experience; (2) the Agent Bridge "
+        "(FMordecaiAgentBridgeServer::HandleScreenshot) captures one synchronous FScreenshotRequest PNG per RPC "
+        "and cannot record a real 30 fps video sequence."
+    )
     lines = [
         "# US-112 Marketing Media Manifest",
         "",
@@ -350,18 +434,18 @@ def write_marketing_bundle(report, marketing_dir):
         st = item["stats"]
         lines.append(f"### `{item['file']}`")
         lines.append(f"- Dimensions: {st['width']}x{st['height']} (max_stddev={st['max_stddev']}, debug_colors_passed={st['debug_colors']['passed']})")
-        lines.append(f"- Look for: {item['look_for']}")
+        lines.append(f"- Caption: {item['look_for']}")
         lines.append("")
     lines += [
         "## Video Clip",
         "",
-        "NOT ON CAMERA: not player-reachable until wiring",
+        video_note,
         "",
     ]
     manifest_path = os.path.join(marketing_dir, "manifest.md")
     with open(manifest_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
-    return {"manifest": os.path.abspath(manifest_path), "stills": copied, "video": "NOT ON CAMERA: not player-reachable until wiring"}
+    return {"manifest": os.path.abspath(manifest_path), "stills": copied, "video": video_note}
 
 
 def main():
@@ -423,6 +507,37 @@ def main():
                 diff["distinct"],
                 f"changed={diff['changed_pixel_pct']}% psnr={diff['psnr_db']}dB",
             )
+            # V6: Backdrop & stand-in level art must NOT change colour in high contrast
+            if comp == "TitleScreen":
+                standin = region_diff(sa["path"], sb["path"], (1060, 260, 1740, 820))
+                backdrop = region_diff(sa["path"], sb["path"], (1800, 80, 1900, 180))
+                diff["v6_standin"] = standin
+                diff["v6_backdrop"] = backdrop
+                check(
+                    "gallery_diff/TitleScreen: stand-in level art unchanged in high-contrast (V6)",
+                    standin["invariant"],
+                    f"changed={standin['changed_pixel_pct']}% rms={standin['rms_rgb']}",
+                )
+                check(
+                    "gallery_diff/TitleScreen: backdrop unchanged in high-contrast (V6)",
+                    backdrop["invariant"],
+                    f"changed={backdrop['changed_pixel_pct']}% rms={backdrop['rms_rgb']}",
+                )
+            elif comp == "ExpeditionSelect":
+                backdrop = region_diff(sa["path"], sb["path"], (20, 920, 140, 1060))
+                standin = region_diff(sa["path"], sb["path"], (1800, 300, 1900, 700))
+                diff["v6_backdrop"] = backdrop
+                diff["v6_standin"] = standin
+                check(
+                    "gallery_diff/ExpeditionSelect: veiled backdrop unchanged in high-contrast (V6)",
+                    backdrop["invariant"],
+                    f"changed={backdrop['changed_pixel_pct']}% rms={backdrop['rms_rgb']}",
+                )
+                check(
+                    "gallery_diff/ExpeditionSelect: veiled stand-in unchanged in high-contrast (V6)",
+                    standin["invariant"],
+                    f"changed={standin['changed_pixel_pct']}% rms={standin['rms_rgb']}",
+                )
 
     if args.marketing_dir:
         report["marketing"] = write_marketing_bundle(report, args.marketing_dir)
