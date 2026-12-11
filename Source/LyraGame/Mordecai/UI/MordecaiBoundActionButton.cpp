@@ -8,6 +8,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Engine/DataTable.h"
 #include "Input/UIActionBinding.h"
 #include "Mordecai/UI/MordecaiFrontEndPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
@@ -131,6 +132,10 @@ void UMordecaiBoundActionButton::ConfigureDirectHint(
 
 	RepresentedActionName = InActionName;
 	CachedLabel = InDisplayLabel;
+	CachedKbmPrimary = InKbmPrimary;
+	CachedPadPrimary = InPadPrimary;
+	CachedKbmSecondary = InKbmSecondary;
+	CachedPadSecondary = InPadSecondary;
 	bHasSecondaryKey = InKbmSecondary.IsValid() || InPadSecondary.IsValid();
 
 	if (PrimaryKeycap)
@@ -251,19 +256,27 @@ void UMordecaiBoundActionButton::RefreshFromBinding(FUIActionBindingHandle InBin
 		return;
 	}
 
-	FKey KbmPrimary;
-	FKey PadPrimary;
-	if (const FCommonInputActionDataBase* LegacyData = Binding->GetLegacyInputActionData())
+	FKey KbmPrimary = CachedKbmPrimary;
+	FKey PadPrimary = CachedPadPrimary;
+	if (IsValid(Binding->LegacyActionTableRow.DataTable))
 	{
-		KbmPrimary = LegacyData->GetInputTypeInfo(ECommonInputType::MouseAndKeyboard, NAME_None).GetKey();
-		PadPrimary = LegacyData->GetDefaultGamepadInputTypeInfo().GetKey();
+		if (const FCommonInputActionDataBase* LegacyData = Binding->GetLegacyInputActionData())
+		{
+			KbmPrimary = LegacyData->GetInputTypeInfo(ECommonInputType::MouseAndKeyboard, NAME_None).GetKey();
+			PadPrimary = LegacyData->GetDefaultGamepadInputTypeInfo().GetKey();
+		}
 	}
 
-	FKey KbmSecondary;
-	FKey PadSecondary;
-	ResolvePairedSecondaryKeys(Binding->ActionName, KbmPrimary, PadPrimary, KbmSecondary, PadSecondary);
+	FKey KbmSecondary = CachedKbmSecondary;
+	FKey PadSecondary = CachedPadSecondary;
+	if (KbmPrimary.IsValid() || PadPrimary.IsValid())
+	{
+		ResolvePairedSecondaryKeys(Binding->ActionName, KbmPrimary, PadPrimary, KbmSecondary, PadSecondary);
+	}
 
-	const FText ActionLabel = InBindingHandle.GetDisplayName();
+	const FText ActionLabel = InBindingHandle.GetDisplayName().IsEmpty()
+		? CachedLabel
+		: InBindingHandle.GetDisplayName();
 
 	ConfigureDirectHint(
 		Binding->ActionName,

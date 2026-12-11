@@ -12,6 +12,7 @@
 
 class UBorder;
 class UCommonTextBlock;
+class UDataTable;
 class UHorizontalBox;
 class UImage;
 class UMordecaiBoundActionBar;
@@ -235,6 +236,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMordecaiBoundActionBar> BoundActionBar;
+
+	/** Strong UPROPERTY reference keeping DT_MordecaiFrontEndActions alive while FUIActionBinding handles reference it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> FrontEndActionsTable;
 
 	TWeakObjectPtr<UPrimaryGameLayout> TestPrimaryLayout;
 	TWeakObjectPtr<UMordecaiExpeditionSelectScreen> ActiveExpeditionScreen;

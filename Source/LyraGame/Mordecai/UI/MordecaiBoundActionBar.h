@@ -69,4 +69,8 @@ private:
 	TArray<FMordecaiBoundActionHintSpec> FallbackHints;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
+
+	/** Keeps the loaded DT_MordecaiFrontEndActions asset rooted against GC while bindings reference it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> RetainedActionsTable;
 };

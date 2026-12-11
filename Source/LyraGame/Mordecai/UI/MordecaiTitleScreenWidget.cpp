@@ -15,6 +15,7 @@
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "GameplayTagContainer.h"
@@ -846,6 +847,7 @@ void UMordecaiTitleScreenWidget::RegisterFrontEndUIActions()
 	{
 		return;
 	}
+	FrontEndActionsTable = ActionTable;
 	bUIActionsRegistered = true;
 
 	auto RegisterRow = [this, ActionTable](FName RowName, bool bDisplayInBar, const FText& Label, FSimpleDelegate Callback)

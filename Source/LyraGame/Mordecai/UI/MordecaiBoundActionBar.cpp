@@ -95,6 +95,10 @@ UDataTable* UMordecaiBoundActionBar::GetFrontEndActionsDataTable()
 
 void UMordecaiBoundActionBar::SetFallbackHints(const TArray<FMordecaiBoundActionHintSpec>& InHints)
 {
+	if (!RetainedActionsTable)
+	{
+		RetainedActionsTable = GetFrontEndActionsDataTable();
+	}
 	FallbackHints = InHints;
 	EnsureFallbackEntriesPopulated();
 }
@@ -149,6 +153,10 @@ void UMordecaiBoundActionBar::NativeOnActionButtonCreated(
 	ICommonBoundActionButtonInterface* ActionButton,
 	const FUIActionBindingHandle& RepresentedAction)
 {
+	if (!RetainedActionsTable)
+	{
+		RetainedActionsTable = GetFrontEndActionsDataTable();
+	}
 	Super::NativeOnActionButtonCreated(ActionButton, RepresentedAction);
 	if (UMordecaiBoundActionButton* MordecaiBtn = Cast<UMordecaiBoundActionButton>(ActionButton))
 	{

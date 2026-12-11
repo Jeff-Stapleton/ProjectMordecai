@@ -12,6 +12,7 @@
 #include "GameFeatureAction.h"
 #include "GameModes/LyraExperienceDefinition.h"
 #include "Input/CommonBoundActionBar.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -1331,9 +1332,20 @@ bool FMordecaiFrontEndBoundActionBarAndQuitFocusTest::RunTest(const FString& Par
 		return Found;
 	};
 
-	// P6 / AC-118.7: both screens use a real UCommonBoundActionBar
-	TestNotNull("TitleScreen contains a UCommonBoundActionBar (P6/AC-118.7)", FindBoundActionBar(Title));
-	TestNotNull("ExpeditionSelect contains a UCommonBoundActionBar (P6/AC-118.7)", FindBoundActionBar(Expedition));
+	// P6 / AC-118.7: both screens use a real UCommonBoundActionBar and retain DT_MordecaiFrontEndActions across GC
+	UCommonBoundActionBar* TitleBar = FindBoundActionBar(Title);
+	UCommonBoundActionBar* ExpeditionBar = FindBoundActionBar(Expedition);
+	TestNotNull("TitleScreen contains a UCommonBoundActionBar (P6/AC-118.7)", TitleBar);
+	TestNotNull("ExpeditionSelect contains a UCommonBoundActionBar (P6/AC-118.7)", ExpeditionBar);
+
+	TWeakObjectPtr<UDataTable> ActionsTableWeak = UMordecaiBoundActionBar::GetFrontEndActionsDataTable();
+	TestTrue("FrontEnd actions DataTable is valid before GC", ActionsTableWeak.IsValid());
+	Title->AddToRoot();
+	Expedition->AddToRoot();
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestTrue("FrontEnd actions DataTable survives GC while Title/Expedition screens hold bindings", ActionsTableWeak.IsValid());
+	Title->RemoveFromRoot();
+	Expedition->RemoveFromRoot();
 
 	// AC-118.5: Quit dialog cancel returns focus to whichever tag opened it (Play AND non-default Quit)
 	Title->TriggerBackAction();

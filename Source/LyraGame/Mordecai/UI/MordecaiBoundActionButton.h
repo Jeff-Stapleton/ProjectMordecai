@@ -80,6 +80,10 @@ private:
 	FUIActionBindingHandle CachedBindingHandle;
 	FName RepresentedActionName = NAME_None;
 	FText CachedLabel;
+	FKey CachedKbmPrimary;
+	FKey CachedPadPrimary;
+	FKey CachedKbmSecondary;
+	FKey CachedPadSecondary;
 	bool bHasSecondaryKey = false;
 
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
