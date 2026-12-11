@@ -317,6 +317,34 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         res_extra = cm._marketing_label_proof(bad_extra, allow_crit_brackets=True)
         self.assertFalse(res_extra["passed"], res_extra)
 
+        # Collapsed zero-footprint non-crit enemy indicator alongside live crit indicator passes
+        with_collapsed_dummy = _clean_marketing_state(extra_widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "MordecaiEnemyIndicatorWidget_Dummy",
+                "actor": "BP_MordecaiEnemy_TestDummy_C_1",
+                "visible": True,
+                "critical_brackets_visible": False,
+                "riposte_visible": False,
+                "tag_column_visible": False,
+                "rect": [2157.4, 564.2, 0, 0],
+                "texts": [],
+            },
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "MordecaiEnemyIndicatorWidget_Attacker",
+                "actor": "BP_MordecaiEnemy_TestAttacker_C_1",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "riposte_visible": True,
+                "tag_column_visible": False,
+                "rect": [960, 276.6, 0, 0],
+                "texts": ["Riposte"],
+            },
+        ])
+        res_collapsed = cm._marketing_label_proof(with_collapsed_dummy, allow_crit_brackets=True)
+        self.assertTrue(res_collapsed["passed"], res_collapsed)
+
     def test_starburst_overlaps_bracket_corner_detects_corner_hit_and_clear_space(self):
         brackets = [900, 400, 120, 160]
         # Overlaps top-left corner [900..924, 400..424]

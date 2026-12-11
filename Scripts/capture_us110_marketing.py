@@ -146,10 +146,24 @@ def _marketing_label_proof(state, allow_crit_brackets=False):
         for w in all_enemy_widgets:
             texts = [str(t).strip() for t in (w.get("texts") or []) if str(t).strip()]
             bad_texts = [t for t in texts if t.lower() not in allowed_crit_texts]
+            rect = w.get("rect")
+            zero_rect = (
+                isinstance(rect, list)
+                and len(rect) == 4
+                and float(rect[2]) <= 0.0
+                and float(rect[3]) <= 0.0
+            )
             if (w.get("critical_brackets_visible") is True
                     and w.get("tag_column_visible") is False
                     and not bad_texts):
                 crit_widgets.append(w)
+            elif (w.get("critical_brackets_visible") is False
+                    and w.get("riposte_visible") is False
+                    and w.get("tag_column_visible") is False
+                    and not texts
+                    and zero_rect):
+                # Collapsed zero-footprint non-crit enemy indicator (nothing rendered on screen).
+                continue
             else:
                 crit_violations.append({
                     "name": w.get("name"),
@@ -893,20 +907,22 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                 if crit_spawn_t is None:
                     crit_spawn_t = time.monotonic()
                 elapsed = time.monotonic() - crit_spawn_t
-                # Wait until the starburst clears TestAttacker's projected bounds (plus the 36px ring margin)
-                # AND does not overlap any corner of CriticalBrackets (still full opacity under PopLifespanSec=1.5s).
+                # Wait until the starburst clears TestAttacker's projected bounds AND has >= 6px
+                # daylight from every CriticalBrackets corner (still alive under PopLifespanSec=1.5s).
                 clear_of_enemy = False
                 if (isinstance(crit_pop_rect, list) and len(crit_pop_rect) == 4
                         and isinstance(enemy_bounds, list) and len(enemy_bounds) == 4):
                     px0, py0, pw, ph = crit_pop_rect
                     ex0, ey0, ew, eh = enemy_bounds
                     clear_of_enemy = (
-                        (px0 + pw + 36.0 <= ex0)
-                        or (px0 - 36.0 >= ex0 + ew)
-                        or (py0 + ph + 36.0 <= ey0)
+                        (px0 + pw <= ex0)
+                        or (px0 >= ex0 + ew)
+                        or (py0 + ph <= ey0)
                     )
-                clear_of_corners = not _starburst_overlaps_bracket_corner(crit_pop_rect, brackets_rect)
-                if (clear_of_enemy and clear_of_corners) or elapsed >= 1.15:
+                clear_of_corners = not _starburst_overlaps_bracket_corner(
+                    crit_pop_rect, brackets_rect, pad=6.0
+                )
+                if (clear_of_enemy and clear_of_corners) or elapsed >= 1.35:
                     break
             bridge.wait(0.03)
         s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
