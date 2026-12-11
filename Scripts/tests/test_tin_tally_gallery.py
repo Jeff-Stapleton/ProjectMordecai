@@ -680,6 +680,47 @@ class TestWorldLabelGalleryHardening(TempImageCase):
         self.assertEqual(diff.get("current"), "Saved/Playtests/20261210-120000-sweep")
         self.assertEqual(diff.get("commit"), "abc1234")
 
+    def test_compare_sweeps_reads_checks_from_tier4_run_dir_report_json(self):
+        base_run = os.path.join(self.tmp, "base-us110")
+        curr_run = os.path.join(self.tmp, "curr-us110")
+        os.makedirs(base_run, exist_ok=True)
+        os.makedirs(curr_run, exist_ok=True)
+        with open(os.path.join(base_run, "report.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "checks": [
+                    {"name": "hud_ready", "status": "PASS"},
+                    {"name": "crit_pop_on_posture_break", "status": "PASS"},
+                    {"name": "already_known", "status": "FAIL"},
+                ]
+            }, f)
+        with open(os.path.join(curr_run, "report.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "checks": [
+                    {"name": "hud_ready", "status": "PASS"},
+                    {"name": "crit_pop_on_posture_break", "status": "FAIL"},
+                    {"name": "already_known", "status": "FAIL"},
+                ]
+            }, f)
+        script = "Scripts/playtests/us110_world_labels_combat.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [{"script": script, "result": "PASS"}],
+            "tier4": [{"script": script, "run_dir": base_run, "result": "PASS"}],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "build": {"commit": "deadbeef"},
+            "rows": [{"script": script, "result": "FAIL"}],
+            "tier4": [{"script": script, "run_dir": curr_run, "result": "FAIL"}],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], [script])
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            [f"{script}:crit_pop_on_posture_break"],
+            diff,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

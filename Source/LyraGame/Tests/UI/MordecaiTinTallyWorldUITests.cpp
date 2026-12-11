@@ -18,6 +18,7 @@
 #include "Components/Overlay.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
@@ -28,7 +29,9 @@
 #include "Dom/JsonValue.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Input/HittestGrid.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
@@ -49,11 +52,16 @@
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTallyWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiTinTallyGallerySubsystem.h"
+#include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
+#include "Mordecai/UI/TinTally/MordecaiUITypography.h"
+#include "Rendering/DrawElements.h"
 #include "Tests/Recovery/MordecaiRecoveryTestEnv.h"
+#include "Types/PaintArgs.h"
 #include "UI/IndicatorSystem/IndicatorDescriptor.h"
 #include "UI/IndicatorSystem/LyraIndicatorManagerComponent.h"
 #include "UObject/UnrealType.h"
+#include "Widgets/SVirtualWindow.h"
 
 namespace MordecaiWorldUITestHelpers
 {
@@ -2480,7 +2488,7 @@ bool FMordecai_UI_EnemyTag_GalleryCritColumnRealWidgetAndCaption::RunTest(const 
 }
 
 // ===========================================================================
-// 33. Mordecai.UI.EnemyTag.BridgeEmitsCriticalGeometry (Round 6 #1)
+// 33. Mordecai.UI.EnemyTag.BridgeEmitsCriticalGeometry (Round 6 #1, Round 7 W5/W6)
 // ===========================================================================
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry,
 	"Mordecai.UI.EnemyTag.BridgeEmitsCriticalGeometry",
@@ -2497,19 +2505,92 @@ bool FMordecai_UI_EnemyTag_BridgeEmitsCriticalGeometry::RunTest(const FString& P
 		return true;
 	}
 
+	const FVector2D ViewportSize(1280.f, 720.f);
+	const float Scale = ViewportSize.Y / 1080.f; // 0.666667
 	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
 	Tag->ConfigurePreviewState(
 		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
 		0.40f, 0.40f, 0.55f, /*bBroken=*/true, /*bKnockedDown=*/false,
 		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
 
+	const FBox2D PreviewEnemyRel(FVector2D(-45.f, 18.f), FVector2D(45.f, 138.f));
+	Tag->SetPreviewEnemyBounds(PreviewEnemyRel);
+
+	// Paint the widget at 720p DPI scale so Slate populates real CachedGeometry for brackets and Riposte.
+	Tag->TakeWidget();
+	TSharedRef<SWidget> SlateRoot = Tag->WidgetTree->RootWidget->TakeWidget();
+	const FVector2D LocalTagSize(220.f, 140.f);
+	const FVector2D TagTopLeftViewport(530.f, 120.f);
+	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(ViewportSize);
+	Window->SetContent(SlateRoot);
+	Window->Resize(ViewportSize);
+	Tag->ForceLayoutPrepass();
+	SlateRoot->SlatePrepass(Scale);
+
+	const FGeometry RootGeo = FGeometry::MakeRoot(
+		LocalTagSize, FSlateLayoutTransform(Scale, TagTopLeftViewport));
+	const FSlateRect CullingRect(0.f, 0.f, ViewportSize.X, ViewportSize.Y);
+	FHittestGrid HitTestGrid;
+	HitTestGrid.SetHittestArea(CullingRect.GetTopLeft(), CullingRect.GetSize());
+	FSlateWindowElementList DrawElements(Window);
+	const FPaintArgs PaintArgs(
+		nullptr, HitTestGrid, FVector2D::ZeroVector, FApp::GetCurrentTime(), 0.f);
+	SlateRoot->Paint(PaintArgs, RootGeo, CullingRect, DrawElements, 0, FWidgetStyle(), true);
+
 	FMordecaiAgentBridgeViewportTransform Transform;
+	Transform.bValid = true;
+	Transform.AbsolutePosition = FVector2D::ZeroVector;
+	Transform.AbsoluteSize = ViewportSize;
 	Transform.ViewportSize = FIntPoint(1280, 720);
 	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, Transform);
 
-	TestTrue("Bridge entry emits critical_brackets_rect field", Entry->HasField(TEXT("critical_brackets_rect")));
-	TestTrue("Bridge entry emits riposte_rect field", Entry->HasField(TEXT("riposte_rect")));
-	TestTrue("Bridge entry emits enemy_projected_bounds field", Entry->HasField(TEXT("enemy_projected_bounds")));
+	bool bTagColVisible = false;
+	TestTrue("Bridge entry emits tag_column_visible=true normally",
+		Entry->TryGetBoolField(TEXT("tag_column_visible"), bTagColVisible) && bTagColVisible);
+
+	auto ReadRect = [&](const TCHAR* Field, FVector4& Out) -> bool
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+		if (!Entry->TryGetArrayField(Field, Arr) || !Arr || Arr->Num() != 4)
+		{
+			return false;
+		}
+		Out.X = static_cast<float>((*Arr)[0]->AsNumber());
+		Out.Y = static_cast<float>((*Arr)[1]->AsNumber());
+		Out.Z = static_cast<float>((*Arr)[2]->AsNumber());
+		Out.W = static_cast<float>((*Arr)[3]->AsNumber());
+		return Out.Z > 1.f && Out.W > 1.f;
+	};
+
+	FVector4 BracketsRect(0.f), RiposteRect(0.f), EnemyBounds(0.f);
+	const bool bHasBrackets = ReadRect(TEXT("critical_brackets_rect"), BracketsRect);
+	const bool bHasRiposte = ReadRect(TEXT("riposte_rect"), RiposteRect);
+	const bool bHasBounds = ReadRect(TEXT("enemy_projected_bounds"), EnemyBounds);
+	TestTrue("critical_brackets_rect is a non-null positive [x,y,w,h]", bHasBrackets);
+	TestTrue("riposte_rect is a non-null positive [x,y,w,h]", bHasRiposte);
+	TestTrue("enemy_projected_bounds is a non-null positive [x,y,w,h]", bHasBounds);
+
+	if (bHasBrackets && bHasBounds)
+	{
+		const float ExpectedPad = UMordecaiEnemyIndicatorWidget::CriticalBracketsPaddingPx * (ViewportSize.Y / 1080.f);
+		const float PadLeft = EnemyBounds.X - BracketsRect.X;
+		const float PadTop = EnemyBounds.Y - BracketsRect.Y;
+		const float PadRight = (BracketsRect.X + BracketsRect.Z) - (EnemyBounds.X + EnemyBounds.Z);
+		const float PadBottom = (BracketsRect.Y + BracketsRect.W) - (EnemyBounds.Y + EnemyBounds.W);
+		TestEqual("brackets left padding equals 12 * (vh/1080)", PadLeft, ExpectedPad, 0.5f);
+		TestEqual("brackets top padding equals 12 * (vh/1080)", PadTop, ExpectedPad, 0.5f);
+		TestEqual("brackets right padding equals 12 * (vh/1080)", PadRight, ExpectedPad, 0.5f);
+		TestEqual("brackets bottom padding equals 12 * (vh/1080)", PadBottom, ExpectedPad, 0.5f);
+	}
+	if (bHasBrackets && bHasRiposte)
+	{
+		const float BracketsRight = BracketsRect.X + BracketsRect.Z;
+		const float BracketsCenterY = BracketsRect.Y + BracketsRect.W * 0.5f;
+		const float RiposteCenterY = RiposteRect.Y + RiposteRect.W * 0.5f;
+		TestTrue("riposte_rect sits to the right of critical_brackets_rect", RiposteRect.X >= BracketsRight - 0.5f);
+		TestTrue("riposte_rect is vertically centred on critical_brackets_rect",
+			FMath::Abs(RiposteCenterY - BracketsCenterY) <= 2.0f);
+	}
 
 	Env.TeardownWithController();
 	return true;
@@ -2563,6 +2644,322 @@ bool FMordecai_UI_Gallery_AddPatternSetsBrushImageSize::RunTest(const FString& P
 			}
 		}
 		TestTrue("Found at least one AddPattern image in HUDLayout sheet", CheckedPatterns >= 1);
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 35. Mordecai.UI.PickupLabel.CompactSocketSquareNoGhostInflation (Round 7 W1)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupLabel_CompactSocketSquareNoGhostInflation,
+	"Mordecai.UI.PickupLabel.CompactSocketSquareNoGhostInflation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupLabel_CompactSocketSquareNoGhostInflation::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	const FMordecaiUIThemeColors HC = FMordecaiUIThemeColors::MakeHighContrast();
+	UMordecaiPickupLabelWidget* Label = Env.MakeWidget<UMordecaiPickupLabelWidget>();
+
+	for (int32 ThemeIdx = 0; ThemeIdx < 2; ++ThemeIdx)
+	{
+		const EMordecaiUITheme Theme = (ThemeIdx == 0) ? EMordecaiUITheme::Diorama : EMordecaiUITheme::HighContrast;
+		const FMordecaiUIThemeColors& Colors = (ThemeIdx == 0) ? Diorama : HC;
+		const float InkWidth = (Theme == EMordecaiUITheme::HighContrast) ? 4.f : 3.f;
+		Label->ApplyTheme(Theme, Colors);
+		Label->ConfigureItem(FText::FromString(TEXT("Upgrade Key")), EMordecaiItemRarity::Blue, false);
+
+		// Far state: compact ink square socket (no 32px GhostImage inflation, full vertical cream frame)
+		Label->SetLabelState(EMordecaiPickupLabelState::Far);
+		UMordecaiTallyWidget* Socket = Label->GetRaritySocket();
+		if (TestNotNull("RaritySocket exists", Socket) && Socket->WidgetTree)
+		{
+			UImage* Ghost = Socket->WidgetTree->FindWidget<UImage>(TEXT("TallyGhost_0"));
+			if (TestNotNull("TallyGhost_0 exists", Ghost))
+			{
+				TestEqual("Unused TallyGhost_0 is Collapsed so it never inflates socket to 32px",
+					Ghost->GetVisibility(), ESlateVisibility::Collapsed);
+			}
+			const TArray<FSlateBrush>& Frames = Socket->GetBundleFrames();
+			if (TestTrue("Socket has 6 frames", Frames.Num() >= 6))
+			{
+				TestEqual("Far tally badge height is 16px per PickupLabel card", Frames[2].ImageSize.Y, 16.f, 0.5f);
+				TestTrue("Far Blue 2-stroke badge width is thick and compact (9..14px)",
+					Frames[2].ImageSize.X >= 9.f && Frames[2].ImageSize.X <= 14.f);
+			}
+		}
+
+		USizeBox* ChipSizeBox = Label->WidgetTree ? Label->WidgetTree->FindWidget<USizeBox>(TEXT("RarityChipSizeBox")) : nullptr;
+		if (TestNotNull("RarityChipSizeBox exists for compact square socket", ChipSizeBox))
+		{
+			TestTrue("Far RarityChipSizeBox MinDesiredWidth is compact square (20..24px)",
+				ChipSizeBox->GetMinDesiredWidth() >= 20.f && ChipSizeBox->GetMinDesiredWidth() <= 24.f);
+			TestTrue("Far RarityChipSizeBox MinDesiredHeight is compact square (20..24px)",
+				ChipSizeBox->GetMinDesiredHeight() >= 20.f && ChipSizeBox->GetMinDesiredHeight() <= 24.f);
+		}
+		UBorder* ChipBorder = Label->WidgetTree ? Label->WidgetTree->FindWidget<UBorder>(TEXT("RarityChipBorder")) : nullptr;
+		if (TestNotNull("RarityChipBorder exists", ChipBorder))
+		{
+			TestEqual("RarityChipBorder uses radius 6 per .tt-socket",
+				ChipBorder->Background.OutlineSettings.CornerRadii, FVector4(6.f, 6.f, 6.f, 6.f));
+		}
+		USizeBox* TagHeightBox = Label->WidgetTree ? Label->WidgetTree->FindWidget<USizeBox>(TEXT("TagHeightBox")) : nullptr;
+		if (TestNotNull("TagHeightBox exists", TagHeightBox))
+		{
+			// Enamel interior is 30px (Far) + 2*InkWidth outer ink outline so top/bottom cream frames chip cleanly
+			TestEqual("Far TagHeightBox height includes outer ink outline (30 + 2*InkWidth)",
+				TagHeightBox->GetHeightOverride(), 30.f + 2.f * InkWidth, 0.5f);
+		}
+
+		// Near state: 18px badge, 36 + 2*InkWidth total height
+		Label->SetLabelState(EMordecaiPickupLabelState::Near);
+		if (Socket)
+		{
+			const TArray<FSlateBrush>& Frames = Socket->GetBundleFrames();
+			if (Frames.Num() >= 6)
+			{
+				TestEqual("Near tally badge height is 18px per PickupLabel card", Frames[2].ImageSize.Y, 18.f, 0.5f);
+			}
+		}
+		if (TagHeightBox)
+		{
+			TestEqual("Near TagHeightBox height includes outer ink outline (36 + 2*InkWidth)",
+				TagHeightBox->GetHeightOverride(), 36.f + 2.f * InkWidth, 0.5f);
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 36. Mordecai.UI.EnemyTag.RipostePlainTagAndUnclippedMouseKeycap (Round 7 W2)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_RipostePlainTagAndUnclippedMouseKeycap,
+	"Mordecai.UI.EnemyTag.RipostePlainTagAndUnclippedMouseKeycap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_RipostePlainTagAndUnclippedMouseKeycap::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.0f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+
+	UBorder* RiposteTag = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("RiposteTag")) : nullptr;
+	if (TestNotNull("RiposteTag exists", RiposteTag))
+	{
+		TestEqual("RiposteTag uses FixedRadius rounded-rect tag (NOT full-pill HalfHeightRadius)",
+			RiposteTag->Background.OutlineSettings.RoundingType.GetValue(), ESlateBrushRoundingType::FixedRadius);
+		TestEqual("RiposteTag uses plain tag asymmetric corner radii (4, 10, 10, 4)",
+			RiposteTag->Background.OutlineSettings.CornerRadii, FVector4(4.f, 10.f, 10.f, 4.f));
+	}
+
+	// Mouse keycap primitive must be a rounded square (radius 8 outer / 6 inner), NOT near-circular (10,10,12,12)
+	const FMordecaiUIPrimitiveSpec MouseSpec = FMordecaiUIPrimitiveBuilder::Keycap(
+		Diorama, EMordecaiKeycapShape::Mouse, EMordecaiKeycapState::Idle, EMordecaiUITheme::Diorama);
+	if (TestTrue("Mouse keycap spec has lip and face layers", MouseSpec.Layers.Num() >= 2))
+	{
+		TestEqual("Mouse keycap outer frame is a rounded square (radius 8)",
+			MouseSpec.Layers[0].Brush.OutlineSettings.CornerRadii, FVector4(8.f, 8.f, 8.f, 8.f));
+		TestEqual("Mouse keycap inner face is a rounded square (radius 6)",
+			MouseSpec.Layers[1].Brush.OutlineSettings.CornerRadii, FVector4(6.f, 6.f, 6.f, 6.f));
+	}
+
+	// RiposteKeycap mouse glyph inside 32x32 RiposteKeyBox must be scaled down / fit without vertical clipping
+	UMordecaiKeycapWidget* RiposteKeycap = Tag->WidgetTree
+		? Tag->WidgetTree->FindWidget<UMordecaiKeycapWidget>(TEXT("RiposteKeycap")) : nullptr;
+	if (TestNotNull("RiposteKeycap exists", RiposteKeycap) && RiposteKeycap->WidgetTree)
+	{
+		UImage* Glyph = RiposteKeycap->WidgetTree->FindWidget<UImage>(TEXT("KeycapGlyph"));
+		if (TestNotNull("KeycapGlyph exists", Glyph))
+		{
+			UScaleBox* GlyphScale = Cast<UScaleBox>(Glyph->GetParent());
+			TestNotNull("KeycapGlyph is wrapped in UScaleBox so 32x32 RiposteKeyBox never clips mouse glyph", GlyphScale);
+			if (GlyphScale)
+			{
+				TestEqual("GlyphScale uses ScaleToFit", GlyphScale->GetStretch(), EStretch::ScaleToFit);
+				TestEqual("GlyphScale uses DownOnly so 40px caps stay 1:1", GlyphScale->GetStretchDirection(), EStretchDirection::DownOnly);
+			}
+		}
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 37. Mordecai.UI.EnemyTag.GaugeLaneLipOutlinesAndMonospaceMultiplier (Round 7 W3/W4)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_GaugeLaneLipOutlinesAndMonospaceMultiplier,
+	"Mordecai.UI.EnemyTag.GaugeLaneLipOutlinesAndMonospaceMultiplier",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_GaugeLaneLipOutlinesAndMonospaceMultiplier::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.0f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+
+	// W3: GaugeWellBorder is Ink gap; HealthLaneBorder & PostureLaneBorder have Well fill + Lip outlines
+	UBorder* GaugeWell = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("GaugeWellBorder")) : nullptr;
+	UBorder* HealthLane = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("HealthLaneBorder")) : nullptr;
+	UBorder* PostureLane = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UBorder>(TEXT("PostureLaneBorder")) : nullptr;
+	if (TestNotNull("GaugeWellBorder exists", GaugeWell))
+	{
+		TestTrue("GaugeWellBorder uses Ink fill between lanes",
+			GaugeWell->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Ink, 0.02f));
+	}
+	if (TestNotNull("HealthLaneBorder exists (W3 inner well/lip outline)", HealthLane))
+	{
+		TestTrue("HealthLaneBorder fill is Well",
+			HealthLane->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Well, 0.02f));
+		TestTrue("HealthLaneBorder outline is Lip",
+			HealthLane->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Lip, 0.02f));
+		TestEqual("HealthLaneBorder outline width is 2px",
+			HealthLane->Background.OutlineSettings.Width, 2.f, 0.05f);
+	}
+	if (TestNotNull("PostureLaneBorder exists (W3 inner well/lip outline)", PostureLane))
+	{
+		TestTrue("PostureLaneBorder fill is Well",
+			PostureLane->Background.TintColor.GetSpecifiedColor().Equals(Diorama.Well, 0.02f));
+		TestTrue("PostureLaneBorder outline is Lip",
+			PostureLane->Background.OutlineSettings.Color.GetSpecifiedColor().Equals(Diorama.Lip, 0.02f));
+		TestEqual("PostureLaneBorder outline width is 1px",
+			PostureLane->Background.OutlineSettings.Width, 1.f, 0.05f);
+	}
+
+	// W4: Broken / Down multiplier ("×1.5", "×2.0") uses monospace font (num_s)
+	UTextBlock* StateText = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("StateText")) : nullptr;
+	UTextBlock* MultText = Tag->WidgetTree ? Tag->WidgetTree->FindWidget<UTextBlock>(TEXT("StateMultiplierText")) : nullptr;
+	if (TestNotNull("StateText exists", StateText) && TestNotNull("StateMultiplierText exists (W4 monospace multiplier)", MultText))
+	{
+		TestEqual("Broken StateText is 'Broken'", StateText->GetText().ToString(), FString(TEXT("Broken")));
+		TestEqual("Broken StateMultiplierText is '×1.5'", MultText->GetText().ToString(), FString(TEXT("\u00D71.5")));
+
+		UTextBlock* RefMono = Tag->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("RefMonoProbe"));
+		MordecaiUITypography::Apply(RefMono, TEXT("num_s"));
+		TestEqual("StateMultiplierText uses num_s monospace font object",
+			MultText->GetFont().FontObject.Get(), RefMono->GetFont().FontObject.Get());
+		TestNotEqual("StateMultiplierText font differs from ui_label sans font",
+			MultText->GetFont().FontObject.Get(), StateText->GetFont().FontObject.Get());
+
+		Tag->ConfigurePreviewState(
+			EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+			0.40f, 0.40f, 0.0f, /*bBroken=*/false, /*bKnockedDown=*/true,
+			{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+		TestEqual("Down StateText is 'Down'", StateText->GetText().ToString(), FString(TEXT("Down")));
+		TestEqual("Down StateMultiplierText is '×2.0'", MultText->GetText().ToString(), FString(TEXT("\u00D72.0")));
+	}
+
+	Env.TeardownWithController();
+	return true;
+}
+
+// ===========================================================================
+// 38. Mordecai.UI.EnemyTag.CritPaddingExactAndMarketingCritWindowOnly (Round 7 W5/W6)
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_EnemyTag_CritPaddingExactAndMarketingCritWindowOnly,
+	"Mordecai.UI.EnemyTag.CritPaddingExactAndMarketingCritWindowOnly",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_EnemyTag_CritPaddingExactAndMarketingCritWindowOnly::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiWorldUITestHelpers;
+
+	FRecoveryControlledTestEnv Env;
+	if (!TestTrue("controlled world setup", Env.SetupWithController()))
+	{
+		Env.TeardownWithController();
+		return true;
+	}
+
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeWidget<UMordecaiEnemyIndicatorWidget>();
+	Tag->ConfigurePreviewState(
+		EMordecaiEnemyTier::Basic, FText::FromString(TEXT("Frontliner")),
+		0.40f, 0.40f, 0.0f, /*bBroken=*/true, /*bKnockedDown=*/false,
+		{}, /*bFar=*/false, EMordecaiUITheme::Diorama, /*bShowCritWindow=*/true);
+
+	// W5: exact +12 design px padding per side in design space
+	const FBox2D Bounds(FVector2D(-40.f, 20.f), FVector2D(40.f, 140.f));
+	Tag->SetPreviewEnemyBounds(Bounds);
+	if (UWidget* Brackets = Tag->GetCriticalBracketsWidget())
+	{
+		if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Brackets->Slot))
+		{
+			const FVector2D Pos = Slot->GetPosition();
+			const FVector2D Size = Slot->GetSize();
+			TestEqual("Design-space bracket left = Bounds.Min.X - 12", Pos.X, Bounds.Min.X - 12.f, 0.01f);
+			TestEqual("Design-space bracket top = Bounds.Min.Y - 12", Pos.Y, Bounds.Min.Y - 12.f, 0.01f);
+			TestEqual("Design-space bracket width = Bounds.W + 24", Size.X, Bounds.GetSize().X + 24.f, 0.01f);
+			TestEqual("Design-space bracket height = Bounds.H + 24", Size.Y, Bounds.GetSize().Y + 24.f, 0.01f);
+		}
+	}
+
+	// W6: SetMarketingCritWindowOnly(true) collapses TagColumn, sets tag_column_visible=false, and emits Riposte only
+	Tag->SetMarketingCritWindowOnly(true);
+	FMordecaiAgentBridgeViewportTransform Transform;
+	Transform.bValid = true;
+	Transform.ViewportSize = FIntPoint(1280, 720);
+	const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, Transform);
+
+	bool bTagColVis = true;
+	TestTrue("MarketingCritWindowOnly emits tag_column_visible=false",
+		Entry->TryGetBoolField(TEXT("tag_column_visible"), bTagColVis) && !bTagColVis);
+	bool bBracketsVis = false;
+	TestTrue("MarketingCritWindowOnly keeps critical_brackets_visible=true",
+		Entry->TryGetBoolField(TEXT("critical_brackets_visible"), bBracketsVis) && bBracketsVis);
+	const TArray<TSharedPtr<FJsonValue>>* Texts = nullptr;
+	if (TestTrue("Entry has texts array", Entry->TryGetArrayField(TEXT("texts"), Texts) && Texts))
+	{
+		bool bSawRiposte = false;
+		for (const TSharedPtr<FJsonValue>& Val : *Texts)
+		{
+			const FString S = Val->AsString();
+			if (S == TEXT("Riposte"))
+			{
+				bSawRiposte = true;
+			}
+			else
+			{
+				TestFalse(*FString::Printf(TEXT("MarketingCritWindowOnly leaked non-Riposte text '%s'"), *S), true);
+			}
+		}
+		TestTrue("MarketingCritWindowOnly includes 'Riposte'", bSawRiposte);
 	}
 
 	Env.TeardownWithController();

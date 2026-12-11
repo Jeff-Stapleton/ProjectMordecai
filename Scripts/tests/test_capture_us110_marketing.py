@@ -228,6 +228,113 @@ class CaptureUS110MarketingTests(unittest.TestCase):
             res_bad = cm._check_starburst_non_yellow_background(yellow_bg)
             self.assertFalse(res_bad["passed"], res_bad)
 
+    def test_check_starburst_non_yellow_background_enforces_008_inside_threshold(self):
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 100x100 starburst region (10000 px): 4000 gold + 540 yellow (~9.0% of 6000 non-gold) + 5460 grey.
+            # Must FAIL under tightened inside_yellow_bg_ratio <= 0.08 (would have passed at 0.10).
+            p = os.path.join(tmp, "inside_009.png")
+            img = Image.new("RGB", (600, 400), (170, 165, 158))
+            px = img.load()
+            for dy in range(100):
+                for dx in range(100):
+                    x, y = 220 + dx, 140 + dy
+                    if dy < 40:
+                        px[x, y] = (242, 201, 76)  # gold
+                    elif dy == 40 and dx < 100 or (41 <= dy <= 44 and dx < 100) or (dy == 45 and dx < 40):
+                        px[x, y] = (255, 239, 156)  # yellow bg: 540 / 6000 = 0.09
+            img.save(p)
+            res = cm._check_starburst_non_yellow_background(p, starburst_rect=[220, 140, 100, 100])
+            self.assertGreater(res["inside_yellow_bg_ratio"], 0.08, res)
+            self.assertLess(res["inside_yellow_bg_ratio"], 0.10, res)
+            self.assertFalse(res["passed"], res)
+
+    def test_marketing_label_proof_crit_window_requires_collapsed_tag_column_and_riposte_only(self):
+        base_hud = {"class": "UMordecaiCombatHUDWidget", "name": "CombatHUD", "visible": True, "texts": []}
+
+        # Valid: critical_brackets_visible=True, tag_column_visible=False, Riposte/keycap text only
+        good_state = {
+            "actors": [],
+            "widgets": [
+                base_hud,
+                {
+                    "class": "MordecaiEnemyIndicatorWidget",
+                    "name": "EnemyTag_Attacker",
+                    "visible": True,
+                    "critical_brackets_visible": True,
+                    "tag_column_visible": False,
+                    "texts": ["Riposte"],
+                },
+            ],
+        }
+        ok = cm._marketing_label_proof(good_state, allow_crit_brackets=True)
+        self.assertTrue(ok["passed"], ok)
+
+        # Invalid: tag_column_visible=True (enemy tag column not collapsed)
+        bad_col = {
+            "actors": [],
+            "widgets": [
+                base_hud,
+                {
+                    "class": "MordecaiEnemyIndicatorWidget",
+                    "name": "EnemyTag_Attacker",
+                    "visible": True,
+                    "critical_brackets_visible": True,
+                    "tag_column_visible": True,
+                    "texts": ["Riposte"],
+                },
+            ],
+        }
+        res_col = cm._marketing_label_proof(bad_col, allow_crit_brackets=True)
+        self.assertFalse(res_col["passed"], res_col)
+
+        # Invalid: non-Riposte text leaked (enemy name / Broken x1.5 / overflow)
+        for leaked in ("Frontliner", "Broken \u00d71.5", "Down \u00d72.0", "+2"):
+            bad_txt = {
+                "actors": [],
+                "widgets": [
+                    base_hud,
+                    {
+                        "class": "MordecaiEnemyIndicatorWidget",
+                        "name": "EnemyTag_Attacker",
+                        "visible": True,
+                        "critical_brackets_visible": True,
+                        "tag_column_visible": False,
+                        "texts": ["Riposte", leaked],
+                    },
+                ],
+            }
+            res_txt = cm._marketing_label_proof(bad_txt, allow_crit_brackets=True)
+            self.assertFalse(res_txt["passed"], f"leaked text {leaked!r} should fail: {res_txt}")
+
+        # Invalid: another visible EnemyIndicatorWidget without critical brackets
+        bad_extra = {
+            "actors": [],
+            "widgets": [
+                base_hud,
+                {
+                    "class": "MordecaiEnemyIndicatorWidget",
+                    "name": "EnemyTag_Attacker",
+                    "visible": True,
+                    "critical_brackets_visible": True,
+                    "tag_column_visible": False,
+                    "texts": ["Riposte"],
+                },
+                {
+                    "class": "MordecaiEnemyIndicatorWidget",
+                    "name": "EnemyTag_Dummy",
+                    "visible": True,
+                    "critical_brackets_visible": False,
+                    "tag_column_visible": True,
+                    "texts": ["Test Dummy"],
+                },
+            ],
+        }
+        res_extra = cm._marketing_label_proof(bad_extra, allow_crit_brackets=True)
+        self.assertFalse(res_extra["passed"], res_extra)
+
 
 if __name__ == "__main__":
     unittest.main()

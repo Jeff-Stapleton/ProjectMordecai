@@ -366,12 +366,16 @@ class TestUs110Playtests(unittest.TestCase):
                         enemy_bounds = [940, 260, 70, 120]
                         if self.cfg.get("brackets_over_gauge_only", False):
                             brackets_rect = [900, 200, 150, 34]
-                        else:
+                        elif self.cfg.get("brackets_padding_wrong", False):
+                            # 12 px unscaled padding at vh=720 (expected 12*(720/1080)=8 px, off by 4 px > 2 px)
                             brackets_rect = [928, 248, 94, 144]
+                        else:
+                            # Exact 12*(720/1080)=8 px padding per side at 1280x720
+                            brackets_rect = [932, 252, 86, 136]
                         if self.cfg.get("riposte_stacked_under_chip", False):
                             riposte_rect = [915, 244, 120, 40]
                         else:
-                            riposte_rect = [1032, 300, 120, 40]
+                            riposte_rect = [1028, 300, 120, 40]
                         st["widgets"].append({
                             "class": "UMordecaiEnemyIndicatorWidget",
                             "name": "EnemyTag_Attacker",
@@ -504,6 +508,12 @@ class TestUs110Playtests(unittest.TestCase):
 
     def test_combat_script_fails_when_brackets_stay_visible_after_window_ends(self):
         code, by_name, _ = self._run_combat(keep_brackets_after_window_ends=True)
+        self.assertEqual(code, 1, by_name)
+        self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
+                         by_name.get("crit_pop_on_posture_break"))
+
+    def test_combat_script_fails_when_brackets_padding_off_by_more_than_2px(self):
+        code, by_name, _ = self._run_combat(brackets_padding_wrong=True)
         self.assertEqual(code, 1, by_name)
         self.assertEqual(by_name["crit_pop_on_posture_break"]["status"], "FAIL",
                          by_name.get("crit_pop_on_posture_break"))
