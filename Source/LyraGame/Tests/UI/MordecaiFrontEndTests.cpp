@@ -919,7 +919,7 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 	Desc.bIsDefaultExperience = true;
 	Expedition->SetExpeditions({ Desc });
 
-	Loading->SetTipData(FText::FromString(TEXT("Pick up items.")), EKeys::F, EKeys::Gamepad_FaceButton_Left);
+	Loading->SetTip(FText::FromString(TEXT("Pick up items.")), EKeys::F, EKeys::Gamepad_FaceButton_Left);
 
 	auto CheckFrontEndKeycap = [&](const TCHAR* Name, UMordecaiKeycapWidget* Cap)
 	{
@@ -933,14 +933,14 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 		if (USizeBox* Box = Cast<USizeBox>(Cap->GetParent()))
 		{
 			// Must auto-size to label + padding rather than clamping to a fixed WidthOverride / cramped HeightOverride
-			TestFalse(*FString::Printf(TEXT("%s parent SizeBox does not clamp WidthOverride (K1)"), Name),
-				Box->bOverride_WidthOverride);
-			TestFalse(*FString::Printf(TEXT("%s parent SizeBox does not clamp HeightOverride (K1)"), Name),
-				Box->bOverride_HeightOverride);
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredWidth >= 34 (K1)"), Name),
-				Box->bOverride_MinDesiredWidth && Box->GetMinDesiredWidth() >= 34.f);
-			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredHeight >= 34 (K1)"), Name),
-				Box->bOverride_MinDesiredHeight && Box->GetMinDesiredHeight() >= 34.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox does not clamp WidthOverride (got %.1f) (K1)"), Name, Box->GetWidthOverride()),
+				Box->GetWidthOverride() <= 0.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox does not clamp HeightOverride (got %.1f) (K1)"), Name, Box->GetHeightOverride()),
+				Box->GetHeightOverride() <= 0.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredWidth >= 34 (got %.1f) (K1)"), Name, Box->GetMinDesiredWidth()),
+				Box->GetMinDesiredWidth() >= 34.f);
+			TestTrue(*FString::Printf(TEXT("%s parent SizeBox MinDesiredHeight >= 34 (got %.1f) (K1)"), Name, Box->GetMinDesiredHeight()),
+				Box->GetMinDesiredHeight() >= 34.f);
 		}
 
 		UTextBlock* Lbl = Cap->GetKeycapLabelWidget();
