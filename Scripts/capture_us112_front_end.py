@@ -13,6 +13,7 @@ Optionally populates a marketing/us112/ folder with the 3 diorama 1080p stills a
 """
 
 import argparse
+from collections import deque
 import json
 import math
 import os
@@ -179,67 +180,97 @@ def debug_color_stats_excluding_box(png_path, excluded_box):
         return res
 
 
-def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, theme):
-    """Measure pixel clearance between keycap bounds/face and rendered glyph ink (K1)."""
+def measure_keycap_pixel_clearance(png_path, keycap_rect_1080, label_rect_1080):
+    """Measure pixel clearance between keycap outer/face bounds and rendered glyph ink (K1).
+
+    Both Diorama (#FBF3E1) and High Contrast (#FFFFFF) Tin Tally keycaps render dark glyph ink
+    on a bright face framed by a dark outline (Square or Pill). Flood-filling dark/non-face
+    pixels (< 180 luma) from the keycap's outer boundary isolates the exact outline + rounded
+    corners + bottom lip; every remaining dark pixel (<= 140 luma) inside the face moat is pure
+    glyph ink, and any clipped glyph causes label_border_overlap > 0 or zero clearance.
+    """
     if not keycap_rect_1080 or len(keycap_rect_1080) != 4:
         return {"ink_pixels": 0, "error": "missing keycap_rect"}
-    x, y, w, h = keycap_rect_1080
-    x0 = int(round(x))
-    y0 = int(round(y))
-    x1 = int(round(x + w))
-    y1 = int(round(y + h))
-    outline = 3 if theme == "high-contrast" else 2
-    bottom_lip = outline + 4
-    fx0 = x0 + outline
-    fy0 = y0 + outline
-    fx1 = x1 - outline
-    fy1 = y1 - bottom_lip
-    if fx1 <= fx0 or fy1 <= fy0:
-        return {"ink_pixels": 0, "error": "degenerate face box"}
+    x, y, w, h = [int(round(v)) for v in keycap_rect_1080]
+    if w <= 4 or h <= 4:
+        return {"ink_pixels": 0, "error": "degenerate keycap_rect"}
 
     with Image.open(png_path) as img:
         rgb = img.convert("RGB")
         iw, ih = rgb.size
-        fx0 = max(0, fx0)
-        fy0 = max(0, fy0)
-        fx1 = min(iw, fx1)
-        fy1 = min(ih, fy1)
+        if x < 0 or y < 0 or x + w > iw or y + h > ih:
+            return {"ink_pixels": 0, "error": "keycap_rect out of bounds"}
         px = rgb.load()
-        is_hc = (theme == "high-contrast")
-        min_x = fx1
-        min_y = fy1
-        max_x = -1
-        max_y = -1
-        ink_count = 0
-        for py in range(fy0, fy1):
-            dy = py - fy0
-            for pxx in range(fx0, fx1):
-                dx = pxx - fx0
-                # Skip the 4x4 top-left rounded inner corner arc of the keycap outline
-                if dx < 4 and dy < 4:
-                    continue
-                r, g, b = px[pxx, py]
-                luma = 0.299 * r + 0.587 * g + 0.114 * b
-                is_ink = (luma >= 140.0) if is_hc else (luma <= 140.0)
-                if is_ink:
-                    ink_count += 1
-                    if pxx < min_x:
-                        min_x = pxx
-                    if py < min_y:
-                        min_y = py
-                    if pxx > max_x:
-                        max_x = pxx
-                    if py > max_y:
-                        max_y = py
-        if ink_count == 0:
-            return {"ink_pixels": 0, "outer_clear_ltrb": None, "face_clear_ltrb": None}
-        outer_clear = [min_x - x0, min_y - y0, (x1 - 1) - max_x, (y1 - 1) - max_y]
-        face_clear = [min_x - fx0, min_y - fy0, (fx1 - 1) - max_x, (fy1 - 1) - max_y]
+
+        border = [[False] * w for _ in range(h)]
+        q = deque()
+
+        def try_push(ix, iy):
+            if not border[iy][ix]:
+                r, g, b = px[x + ix, y + iy]
+                if 0.299 * r + 0.587 * g + 0.114 * b < 180.0:
+                    border[iy][ix] = True
+                    q.append((ix, iy))
+
+        for iy in range(h):
+            try_push(0, iy)
+            try_push(w - 1, iy)
+        for ix in range(w):
+            try_push(ix, 0)
+            try_push(ix, h - 1)
+
+        while q:
+            cx, cy = q.popleft()
+            for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                if 0 <= nx < w and 0 <= ny < h:
+                    try_push(nx, ny)
+
+        xs = []
+        ys = []
+        for iy in range(h):
+            for ix in range(w):
+                if not border[iy][ix]:
+                    r, g, b = px[x + ix, y + iy]
+                    if 0.299 * r + 0.587 * g + 0.114 * b <= 140.0:
+                        xs.append(ix)
+                        ys.append(iy)
+
+        label_border_overlap = 0
+        if label_rect_1080 and len(label_rect_1080) == 4:
+            lx0 = max(0, int(round(label_rect_1080[0])) - x)
+            ly0 = max(0, int(round(label_rect_1080[1])) - y)
+            lx1 = min(w, int(round(label_rect_1080[0] + label_rect_1080[2])) - x)
+            ly1 = min(h, int(round(label_rect_1080[1] + label_rect_1080[3])) - y)
+            for iy in range(ly0, ly1):
+                for ix in range(lx0, lx1):
+                    if border[iy][ix]:
+                        label_border_overlap += 1
+
+        if not xs:
+            return {
+                "ink_pixels": 0,
+                "outer_clear_ltrb": None,
+                "face_clear_ltrb": None,
+                "label_border_overlap": label_border_overlap,
+            }
+
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        mid_y = (min_y + max_y) // 2
+        mid_x = (min_x + max_x) // 2
+        face_l = next((ix for ix in range(w) if not border[mid_y][ix]), 0)
+        face_r = next((ix for ix in range(w - 1, -1, -1) if not border[mid_y][ix]), w - 1)
+        face_t = next((iy for iy in range(h) if not border[iy][mid_x]), 0)
+        face_b = next((iy for iy in range(h - 1, -1, -1) if not border[iy][mid_x]), h - 1)
+
+        outer_clear = [min_x, min_y, (w - 1) - max_x, (h - 1) - max_y]
+        face_clear = [min_x - face_l, min_y - face_t, face_r - max_x, face_b - max_y]
         return {
-            "ink_pixels": ink_count,
-            "ink_bbox": [min_x, min_y, max_x, max_y],
+            "ink_pixels": len(xs),
+            "ink_bbox": [x + min_x, y + min_y, x + max_x, y + max_y],
             "outer_clear_ltrb": outer_clear,
             "face_clear_ltrb": face_clear,
+            "label_border_overlap": label_border_overlap,
         }
 
 
@@ -278,13 +309,13 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
             if des_1080:
                 sized_ok = (kr[2] >= des_1080[0] + 12.0)
 
-        pix = measure_keycap_pixel_clearance(png_path, kr, theme)
+        pix = measure_keycap_pixel_clearance(png_path, kr, lr)
         oc = pix.get("outer_clear_ltrb")
         fc = pix.get("face_clear_ltrb")
         pix_ok = (
-            pix.get("ink_pixels", 0) > 0
+            pix.get("ink_pixels", 0) >= 50
             and isinstance(oc, list) and len(oc) == 4 and all(v >= 4 for v in oc)
-            and isinstance(fc, list) and len(fc) == 4 and fc[0] >= 4 and fc[2] >= 4
+            and isinstance(fc, list) and len(fc) == 4 and all(v >= 4 for v in fc)
         )
 
         check(
