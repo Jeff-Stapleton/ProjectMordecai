@@ -390,8 +390,8 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* StartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("StartHintKeyBox"));
-		StartKeyBox->SetMinDesiredWidth(34.f);
-		StartKeyBox->SetMinDesiredHeight(34.f);
+		StartKeyBox->SetMinDesiredWidth(32.f);
+		StartKeyBox->SetHeightOverride(32.f);
 		StartKeyBox->AddChild(StartHintKey);
 		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(StartKeyBox))
 		{
@@ -525,8 +525,8 @@ void UMordecaiExpeditionCard::BuildDefaultLayout()
 		StartHintKey->SetUseCenteredFrontEndPadding(true);
 		StartHintKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 		USizeBox* DevStartKeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("DevStartHintKeyBox"));
-		DevStartKeyBox->SetMinDesiredWidth(34.f);
-		DevStartKeyBox->SetMinDesiredHeight(34.f);
+		DevStartKeyBox->SetMinDesiredWidth(32.f);
+		DevStartKeyBox->SetHeightOverride(32.f);
 		DevStartKeyBox->AddChild(StartHintKey);
 		if (UHorizontalBoxSlot* KeySlot = StartHintRow->AddChildToHorizontalBox(DevStartKeyBox))
 		{

@@ -422,10 +422,13 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 			{
 				if (bUseCenteredFrontEndPadding)
 				{
-					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 14.f : 10.f;
+					// D12 / R1: 32px front-end caps with >= 6 design px/side horizontal clearance,
+					// 32px square minimum (single-letter F: 14 + 18 = 32px), and vertically centred ink.
+					KeycapLabel->SetLineHeightPercentage(1.0f);
+					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 12.f : 9.f;
 					LabelSlot->SetPadding(bPressed
-						? FMargin(PadH, 9.f, PadH, 7.f)
-						: FMargin(PadH, 7.f, PadH, 9.f));
+						? FMargin(PadH, 3.f, PadH, 1.f)
+						: FMargin(PadH, 1.5f, PadH, 2.5f));
 				}
 				else
 				{

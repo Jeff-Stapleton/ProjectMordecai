@@ -483,8 +483,8 @@ void UMordecaiLoadingScreenWidget::BuildDefaultContent()
 	TipKey->SetUseCenteredFrontEndPadding(true);
 	TipKey->SetVisibility(ESlateVisibility::Collapsed);
 	TipKeySizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TipKeySizeBox"));
-	TipKeySizeBox->SetMinDesiredWidth(34.f);
-	TipKeySizeBox->SetMinDesiredHeight(34.f);
+	TipKeySizeBox->SetMinDesiredWidth(32.f);
+	TipKeySizeBox->SetHeightOverride(32.f);
 	TipKeySizeBox->SetVisibility(ESlateVisibility::Collapsed);
 	TipKeySizeBox->AddChild(TipKey);
 	if (UHorizontalBoxSlot* KSlot = TipRow->AddChildToHorizontalBox(TipKeySizeBox))

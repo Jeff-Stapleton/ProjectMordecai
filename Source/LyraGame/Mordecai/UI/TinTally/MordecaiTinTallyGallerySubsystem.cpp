@@ -2884,6 +2884,14 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 					Obj->SetStringField(TEXT("group"), Group);
 					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
 					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					{
+						const FGeometry& CapG = Cap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
 					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
 					{
 						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
@@ -2940,6 +2948,14 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 					Obj->SetStringField(TEXT("group"), Group);
 					Obj->SetStringField(TEXT("text"), Cap->GetDisplayText().ToString());
 					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(Cap));
+					{
+						const FGeometry& CapG = Cap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
 					if (const UTextBlock* Lbl = Cap->GetKeycapLabelWidget())
 					{
 						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));
@@ -3020,6 +3036,14 @@ void UMordecaiTinTallyGallerySubsystem::CaptureGallery()
 					Obj->SetStringField(TEXT("group"), TEXT("tip"));
 					Obj->SetStringField(TEXT("text"), TipCap->GetDisplayText().ToString());
 					Obj->SetArrayField(TEXT("keycap_rect"), MakeRectArray(TipCap));
+					{
+						const FGeometry& CapG = TipCap->GetCachedGeometry();
+						const FVector2D LocalScaled = FVector2D(CapG.GetLocalSize()) * CapG.GetAccumulatedLayoutTransform().GetScale();
+						Obj->SetArrayField(TEXT("local_size"), {
+							MakeShared<FJsonValueNumber>(LocalScaled.X),
+							MakeShared<FJsonValueNumber>(LocalScaled.Y)
+						});
+					}
 					if (const UTextBlock* Lbl = TipCap->GetKeycapLabelWidget())
 					{
 						Obj->SetArrayField(TEXT("label_rect"), MakeRectArray(Lbl));

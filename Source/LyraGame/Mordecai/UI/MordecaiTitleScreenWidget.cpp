@@ -748,8 +748,8 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		OutKey->SetUseCenteredFrontEndPadding(true);
 		OutKey->SetKeyBindings(KBM, Pad);
 		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
-		KeyBox->SetMinDesiredWidth(34.f);
-		KeyBox->SetMinDesiredHeight(34.f);
+		KeyBox->SetMinDesiredWidth(32.f);
+		KeyBox->SetHeightOverride(32.f);
 		KeyBox->AddChild(OutKey);
 		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
 		{

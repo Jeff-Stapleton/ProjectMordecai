@@ -16,6 +16,7 @@ class UImage;
 class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
+class USizeBox;
 
 /**
  * UMordecaiMenuTagButton
@@ -125,6 +126,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UHorizontalBox> ContentRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USizeBox> ConfirmKeySizeBox;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> LockGlyphImage;

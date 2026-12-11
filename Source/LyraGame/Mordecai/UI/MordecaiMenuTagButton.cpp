@@ -159,7 +159,10 @@ bool UMordecaiMenuTagButton::IsConfirmKeyBeforeLabel() const
 	{
 		return false;
 	}
-	const int32 KeyIndex = ContentRow->GetChildIndex(ConfirmKey);
+	const UWidget* KeyChild = ConfirmKeySizeBox
+		? static_cast<const UWidget*>(ConfirmKeySizeBox.Get())
+		: static_cast<const UWidget*>(ConfirmKey.Get());
+	const int32 KeyIndex = ContentRow->GetChildIndex(KeyChild);
 	const int32 LabelIndex = ContentRow->GetChildIndex(LabelText);
 	return KeyIndex != INDEX_NONE && LabelIndex != INDEX_NONE && KeyIndex < LabelIndex;
 }
@@ -328,7 +331,12 @@ void UMordecaiMenuTagButton::BuildDefaultLayout()
 	ConfirmKey->SetUseCenteredFrontEndPadding(true);
 	ConfirmKey->SetKeyBindings(EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom);
 	ConfirmKey->SetVisibility(ESlateVisibility::Collapsed);
-	if (UHorizontalBoxSlot* KeySlot = ContentRow->AddChildToHorizontalBox(ConfirmKey))
+	ConfirmKeySizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ConfirmKeySizeBox"));
+	ConfirmKeySizeBox->SetMinDesiredWidth(32.f);
+	ConfirmKeySizeBox->SetHeightOverride(32.f);
+	ConfirmKeySizeBox->SetVisibility(ESlateVisibility::Collapsed);
+	ConfirmKeySizeBox->AddChild(ConfirmKey);
+	if (UHorizontalBoxSlot* KeySlot = ContentRow->AddChildToHorizontalBox(ConfirmKeySizeBox))
 	{
 		KeySlot->SetVerticalAlignment(VAlign_Center);
 		KeySlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
@@ -464,7 +472,14 @@ void UMordecaiMenuTagButton::RefreshVisualState()
 	if (ConfirmKey)
 	{
 		const bool bShowConfirmKey = bHasVisualFocus && !bIsUnavailable;
-		ConfirmKey->SetVisibility(bShowConfirmKey ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		const ESlateVisibility ConfirmVis = bShowConfirmKey
+			? ESlateVisibility::SelfHitTestInvisible
+			: ESlateVisibility::Collapsed;
+		ConfirmKey->SetVisibility(ConfirmVis);
+		if (ConfirmKeySizeBox)
+		{
+			ConfirmKeySizeBox->SetVisibility(ConfirmVis);
+		}
 	}
 	if (LockGlyphImage)
 	{
