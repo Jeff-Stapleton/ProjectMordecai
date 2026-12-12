@@ -175,34 +175,44 @@ STEAM_SOCKET_RE = re.compile(
 ENGINE_INIT_RE = re.compile(r"\bLogEngine\s*:\s*Initializing Engine\.\.\.", re.IGNORECASE)
 OVERLAY_LOG_RE = re.compile(r"\bLog\w+\s*:\s*(?:Warning|Error)\s*:", re.IGNORECASE)
 # Narrow allowlist for the UE 5.7 D3D12 compute-PSO 80070057 / "Shader: <unknown>" block
-# (Refs #246). Never allowlist project categories (LogTemp, LogMordecai*, LogLyra*,
-# LogBlueprintUserMessages) or unrelated engine warnings/errors.
+# (Refs #246). Every pattern is anchored to the log category immediately following UE's
+# optional [timestamp][frame] prefixes so a project warning embedding PSO text in its
+# message body (e.g. "LogTemp: Warning: LogRHI: Error: Shader: <unknown>") cannot match.
+# Never allowlist project categories (LogTemp, LogMordecai*, LogLyra*, LogBlueprintUserMessages).
+UE_LOG_LINE_PREFIX = r"^\s*(?:\[[0-9.:-]+\])?(?:\[\s*\d+\])?\s*"
+PSO_BLOCK_MAX_LINE_GAP = 8
+PSO_BLOCK_MAX_RAW_GAP = 24
 PSO_BLOCK_START_RE = re.compile(
-    r"\bLogD3D12RHI\s*:\s*Error\s*:\s*Failed to create pipeline state with combined hash "
-    r"([0-9A-Fa-f]+),\s*error 80070057\.",
+    UE_LOG_LINE_PREFIX
+    + r"LogD3D12RHI\s*:\s*Error\s*:\s*Failed to create pipeline state with combined hash "
+    + r"([0-9A-Fa-f]+),\s*error 80070057\.\s*$",
     re.IGNORECASE,
 )
 PSO_CONT_COMPUTE_PSO_RE = re.compile(
-    r"\bLogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
-    r"0x([0-9A-Fa-f]+):",
+    UE_LOG_LINE_PREFIX
+    + r"LogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
+    + r"0x([0-9A-Fa-f]+):\s*$",
     re.IGNORECASE,
 )
 PSO_CONT_PIPELINE_RE = re.compile(
-    r"\bLogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\.",
+    UE_LOG_LINE_PREFIX
+    + r"LogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\.\s*$",
     re.IGNORECASE,
 )
 PSO_CONT_SHADER_RE = re.compile(
-    r"\bLogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>",
+    UE_LOG_LINE_PREFIX
+    + r"LogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>\s*$",
     re.IGNORECASE,
 )
 PSO_BLOCK_CONT_RE = re.compile(
-    r"(?:\bLogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
-    r"0x[0-9A-Fa-f]+:"
-    r"|\bLogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\."
-    r"|\bLogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>)",
+    UE_LOG_LINE_PREFIX
+    + r"(?:LogD3D12RHI\s*:\s*Warning\s*:\s*Failed to create compute PSO with combined hash "
+    + r"0x[0-9A-Fa-f]+:"
+    + r"|LogRHI\s*:\s*Error\s*:\s*Failed to create compute pipeline with hash [0-9A-Fa-f]+\."
+    + r"|LogRHI\s*:\s*Error\s*:\s*Shader:\s*<unknown>)\s*$",
     re.IGNORECASE,
 )
-PSO_CATEGORY_RE = re.compile(r"\b(?:LogD3D12RHI|LogRHI)\s*:", re.IGNORECASE)
+PSO_CATEGORY_RE = re.compile(UE_LOG_LINE_PREFIX + r"(?:LogD3D12RHI|LogRHI)\s*:", re.IGNORECASE)
 
 KNOWN_ISSUES = ()
 
@@ -1410,9 +1420,10 @@ def analyze_player_hygiene(image_paths, log_path=None):
             collector_active = not has_engine_init
             # Track every active PSO block (UE compiles compute PSOs across worker threads, so
             # multiple START combined-hash lines can appear before their continuations drain).
-            # Plain Log/Display/blank lines never end an active block; an interleaved non-allowlisted
-            # Warning/Error records a violation on that line only while allowing started blocks'
-            # remaining hash-matched continuations to drain without cascading false-positive violations.
+            # Continuations must arrive in strict order (compute_pso -> pipeline -> shader), each
+            # within PSO_BLOCK_MAX_LINE_GAP lines of the block's prior matched line; stale blocks
+            # expire so late orphan LogRHI errors always FAIL. Plain Log/Display/blank lines never
+            # end an active block; interleaved non-allowlisted Warnings/Errors fail on their own line.
             pso_pending_blocks = []
             for number, text in raw_lines:
                 if ENGINE_INIT_RE.search(text):
@@ -1424,45 +1435,60 @@ def analyze_player_hygiene(image_paths, log_path=None):
                     continue
                 if not collector_active:
                     continue
-                start_match = PSO_BLOCK_START_RE.search(text)
+                if pso_pending_blocks:
+                    pso_pending_blocks = [
+                        blk for blk in pso_pending_blocks
+                        if blk["non_pso_lines"] <= PSO_BLOCK_MAX_LINE_GAP
+                        and (number - blk["last_line"]) <= PSO_BLOCK_MAX_RAW_GAP
+                    ]
+                start_match = PSO_BLOCK_START_RE.match(text)
                 if start_match:
                     pso_pending_blocks.append({
                         "hash": start_match.group(1).upper(),
-                        "compute_pso": True,
-                        "pipeline": True,
-                        "shader": True,
+                        "stage": "compute_pso",
+                        "last_line": number,
+                        "non_pso_lines": 0,
                     })
                     pso_warnings.append(f"line {number}: {text}")
                     continue
                 if pso_pending_blocks:
                     consumed = False
-                    m_pso = PSO_CONT_COMPUTE_PSO_RE.search(text)
+                    m_pso = PSO_CONT_COMPUTE_PSO_RE.match(text)
                     if m_pso:
                         h = m_pso.group(1).upper()
                         for blk in pso_pending_blocks:
-                            if blk["compute_pso"] and blk["hash"] == h:
-                                blk["compute_pso"] = False
+                            if blk["stage"] == "compute_pso" and blk["hash"] == h:
+                                blk["stage"] = "pipeline"
+                                blk["last_line"] = number
+                                blk["non_pso_lines"] = 0
                                 consumed = True
                                 break
-                    elif PSO_CONT_PIPELINE_RE.search(text):
+                    elif PSO_CONT_PIPELINE_RE.match(text):
                         for blk in pso_pending_blocks:
-                            if blk["pipeline"]:
-                                blk["pipeline"] = False
+                            if blk["stage"] == "pipeline":
+                                blk["stage"] = "shader"
+                                blk["last_line"] = number
+                                blk["non_pso_lines"] = 0
                                 consumed = True
                                 break
-                    elif PSO_CONT_SHADER_RE.search(text):
+                    elif PSO_CONT_SHADER_RE.match(text):
                         for blk in pso_pending_blocks:
-                            if blk["shader"]:
-                                blk["shader"] = False
+                            if blk["stage"] == "shader":
+                                blk["stage"] = "done"
+                                blk["last_line"] = number
+                                blk["non_pso_lines"] = 0
                                 consumed = True
                                 break
                     if consumed:
                         pso_warnings.append(f"line {number}: {text}")
                         pso_pending_blocks = [
                             blk for blk in pso_pending_blocks
-                            if blk["compute_pso"] or blk["pipeline"] or blk["shader"]
+                            if blk["stage"] != "done"
                         ]
                         continue
+                if text and pso_pending_blocks:
+                    for blk in pso_pending_blocks:
+                        blk["non_pso_lines"] += 1
                 if OVERLAY_LOG_RE.search(text):
                     violations.append(f"line {number}: {text}")
         except OSError as exc:
