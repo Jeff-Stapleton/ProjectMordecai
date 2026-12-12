@@ -14,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/WidgetComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
@@ -47,6 +48,9 @@
 #include "Mordecai/Playtest/MordecaiAgentBridgeState.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/UI/TinTally/MordecaiUITheme.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
@@ -54,6 +58,7 @@
 #include "Mordecai/UI/MordecaiTabButton.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "UI/Frontend/LyraFrontendStateComponent.h"
+#include "UI/IndicatorSystem/IndicatorDescriptor.h"
 
 namespace MordecaiAgentBridgeStateTestHelpers
 {
@@ -420,41 +425,64 @@ bool FMordecai_Playtest_AgentBridge_State_PickupEntries::RunTest(const FString& 
 	TestFalse("display mesh without a mesh is not visible", Actor->GetBoolField(TEXT("has_visible_mesh")));
 	TestTrue("pickups are listed by default", MordecaiAgentBridge::State::IsInterestingActor(Pickup));
 
-	// Its in-world name label is a UTextRenderComponent: text_labels, not widgets (issue #30)
-	TestEqual("a TextRender is not a widget component", ArrayAt(Actor, TEXT("widgets")).Num(), 0);
+	// Its in-world name tag is a screen-space UWidgetComponent (NameTag): text_labels, not widgets (US-110, AC-110.5)
+	TestEqual("pickup NameTag is reported in text_labels, not widgets", ArrayAt(Actor, TEXT("widgets")).Num(), 0);
 	const TArray<TSharedPtr<FJsonValue>> Labels = ArrayAt(Actor, TEXT("text_labels"));
 	if (TestEqual("one text label", Labels.Num(), 1))
 	{
 		const TSharedPtr<FJsonObject> Label = Labels[0]->AsObject();
-		TestEqualSensitive("component", StringAt(Label, TEXT("component")), FString(TEXT("NameLabel")));
-		TestEqualSensitive("text is the rendered display name", StringAt(Label, TEXT("text")), FString(TEXT("Health Potion")));
+		TestEqualSensitive("component", StringAt(Label, TEXT("component")), FString(TEXT("NameTag")));
+		TestEqualSensitive("text is the rendered widget text", StringAt(Label, TEXT("text")), FString(TEXT("Health Potion")));
+		TestEqualSensitive("state defaults to near", StringAt(Label, TEXT("state")), FString(TEXT("near")));
+		TestEqualSensitive("screen-space widget declares space=screen", StringAt(Label, TEXT("space")), FString(TEXT("screen")));
 		TestTrue("visible", Label.IsValid() && Label->GetBoolField(TEXT("visible")));
-		TestTrue("facing is null without a camera", IsNullField(Label, TEXT("facing")));
-		TestTrue("upright is null without a camera", IsNullField(Label, TEXT("upright")));
+		TestTrue("screen-space widget omits fake facing", IsNullField(Label, TEXT("facing")));
+		TestTrue("screen-space widget omits fake upright", IsNullField(Label, TEXT("upright")));
 	}
 
-	// Measured against a view rotation: the label's face (+X) against the way back to the camera, and the
-	// way its text runs (-Y) against the camera's right. The old fixed (45, 90, 0) reads 0.542 / 0 (issue #38).
+	// Screen-space NameTag still reports space=screen and does not fabricate facing/upright even with a camera view.
 	const FRotator DioramaView(-50.0, 0.0, 0.0);
-	UTextRenderComponent* NameLabel = Pickup->GetNameLabel();
-	NameLabel->SetWorldRotation(FRotator(45.0, 90.0, 0.0));
 	TSharedPtr<FJsonObject> Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
-	TestEqual("a label turned 90 degrees: facing", Number(Measured, TEXT("facing")), 0.542, 0.001);
-	TestEqual("a label turned 90 degrees: upright", Number(Measured, TEXT("upright")), 0.0, 0.001);
-	NameLabel->SetWorldRotation(FRotator(50.0, 180.0, 0.0));
+	TestEqualSensitive("screen-space NameTag space", StringAt(Measured, TEXT("space")), FString(TEXT("screen")));
+	TestTrue("screen-space NameTag facing omitted", IsNullField(Measured, TEXT("facing")));
+	TestTrue("screen-space NameTag upright omitted", IsNullField(Measured, TEXT("upright")));
+
+	Pickup->SetLabelFocused(true);
 	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
-	TestEqual("a label square to the camera: facing", Number(Measured, TEXT("facing")), 1.0, 0.001);
-	TestEqual("a label reading left to right: upright", Number(Measured, TEXT("upright")), 1.0, 0.001);
-	NameLabel->SetWorldRotation(FRotator(-50.0, 0.0, 0.0));
+	TestEqualSensitive("focused state reported", StringAt(Measured, TEXT("state")), FString(TEXT("focused")));
+	Pickup->SetLabelFocused(false);
+
+	// Missing widget MUST honestly report visible:false and empty text (never fall back to GetItemDisplayName)
+	Pickup->GetNameTag()->SetWidget(nullptr);
 	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin, &DioramaView));
-	TestEqual("the camera sees the label's back: facing", Number(Measured, TEXT("facing")), -1.0, 0.001);
-	TestEqual("its text runs right to left: upright", Number(Measured, TEXT("upright")), -1.0, 0.001);
+	TestFalse("missing widget reports visible=false", Measured.IsValid() && Measured->GetBoolField(TEXT("visible")));
+	TestEqualSensitive("missing widget reports empty text", StringAt(Measured, TEXT("text")), FString());
+	Pickup->GetNameTag()->InitWidget();
+	Pickup->SetLabelFocused(false);
+
+	// UTextRenderComponent dot-product math remains intact for any actor that still owns a TextRender.
+	AActor* TextActor = Env.World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, FActorSpawnParameters());
+	UTextRenderComponent* TextComp = NewObject<UTextRenderComponent>(TextActor, TEXT("RawText"));
+	TextComp->RegisterComponent();
+	TextComp->SetText(FText::FromString(TEXT("Raw Label")));
+	TextComp->SetWorldRotation(FRotator(45.0, 90.0, 0.0));
+	TSharedPtr<FJsonObject> RawMeasured = MordecaiAgentBridge::State::MakeTextLabelEntry(TextComp, TextActor, &DioramaView);
+	TestEqual("a TextRender turned 90 degrees: facing", Number(RawMeasured, TEXT("facing")), 0.542, 0.001);
+	TestEqual("a TextRender turned 90 degrees: upright", Number(RawMeasured, TEXT("upright")), 0.0, 0.001);
+	TextComp->SetWorldRotation(FRotator(50.0, 180.0, 0.0));
+	RawMeasured = MordecaiAgentBridge::State::MakeTextLabelEntry(TextComp, TextActor, &DioramaView);
+	TestEqual("a TextRender square to the camera: facing", Number(RawMeasured, TEXT("facing")), 1.0, 0.001);
+	TestEqual("a TextRender reading left to right: upright", Number(RawMeasured, TEXT("upright")), 1.0, 0.001);
+	TextComp->SetWorldRotation(FRotator(-50.0, 0.0, 0.0));
+	RawMeasured = MordecaiAgentBridge::State::MakeTextLabelEntry(TextComp, TextActor, &DioramaView);
+	TestEqual("a TextRender facing away: facing", Number(RawMeasured, TEXT("facing")), -1.0, 0.001);
+	TestEqual("a TextRender right to left: upright", Number(RawMeasured, TEXT("upright")), -1.0, 0.001);
 
 	Pickup->SetActorHiddenInGame(true);
 	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin));
 	TestTrue("a hidden pickup's label is not visible", Measured.IsValid() && !Measured->GetBoolField(TEXT("visible")));
 	Pickup->SetActorHiddenInGame(false);
-	NameLabel->SetVisibility(false);
+	Pickup->GetNameTag()->SetVisibility(false);
 	Measured = FirstTextLabel(MordecaiAgentBridge::State::MakeActorEntry(Pickup, &Origin));
 	TestTrue("a hidden label is not visible", Measured.IsValid() && !Measured->GetBoolField(TEXT("visible")));
 
@@ -973,14 +1001,21 @@ bool FMordecai_Playtest_AgentBridge_State_ActorsMeasureLabelsAgainstTheLocalCame
 		Env.Teardown();
 		return true;
 	}
-	// A rotation the test controls: the old fixed label rotation, turned 90 degrees under the diorama camera
-	Pickup->GetNameLabel()->SetWorldRotation(FRotator(45.0, 90.0, 0.0));
+	Pickup->ItemDefinition = MakeDef(TEXT("TestItem_CameraCheck"), TEXT("Health Potion"), EMordecaiItemType::Consumable);
+	Pickup->DispatchBeginPlay();
+
+	// Also attach a controlled world-space UTextRenderComponent to prove GatherSection('actors')
+	// measures real dot-product facing/upright against the local PlayerCameraManager's cached view.
+	UTextRenderComponent* WorldText = NewObject<UTextRenderComponent>(Pickup, TEXT("WorldCheckText"));
+	WorldText->RegisterComponent();
+	WorldText->SetText(FText::FromString(TEXT("World Check")));
+	WorldText->SetWorldRotation(FRotator(45.0, 90.0, 0.0));
 
 	FMordecaiAgentBridgeStateContext Context;
 	Context.World = Env.World;
 	Context.PlayerController = Env.PC;
 
-	auto PickupLabel = [&Context]() -> TSharedPtr<FJsonObject>
+	auto FindLabelByComponent = [&Context](const TCHAR* ComponentName) -> TSharedPtr<FJsonObject>
 	{
 		const TSharedPtr<FJsonValue> Actors = MordecaiAgentBridge::State::GatherSection(Context, TEXT("actors"), 1500.0, false);
 		const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
@@ -991,16 +1026,27 @@ bool FMordecai_Playtest_AgentBridge_State_ActorsMeasureLabelsAgainstTheLocalCame
 				const TSharedPtr<FJsonObject> Entry = Value.IsValid() && Value->Type == EJson::Object ? Value->AsObject() : nullptr;
 				if (Entry.IsValid() && StringAt(Entry, TEXT("kind")) == TEXT("pickup"))
 				{
-					return FirstTextLabel(Entry);
+					for (const TSharedPtr<FJsonValue>& LblVal : ArrayAt(Entry, TEXT("text_labels")))
+					{
+						const TSharedPtr<FJsonObject> Lbl = LblVal.IsValid() ? LblVal->AsObject() : nullptr;
+						if (Lbl.IsValid() && StringAt(Lbl, TEXT("component")) == ComponentName)
+						{
+							return Lbl;
+						}
+					}
 				}
 			}
 		}
 		return nullptr;
 	};
 
-	// The camera has never updated: no view, so nothing is measured (never a default camera)
-	TSharedPtr<FJsonObject> Label = PickupLabel();
-	TestTrue("label reported", Label.IsValid());
+	// The camera has never updated: no view, so world-space TextRender facing/upright are null (never a default camera)
+	TSharedPtr<FJsonObject> NameTagLabel = FindLabelByComponent(TEXT("NameTag"));
+	TestTrue("NameTag reported", NameTagLabel.IsValid());
+	TestEqualSensitive("NameTag declares space=screen", StringAt(NameTagLabel, TEXT("space")), FString(TEXT("screen")));
+
+	TSharedPtr<FJsonObject> Label = FindLabelByComponent(TEXT("WorldCheckText"));
+	TestTrue("WorldCheckText label reported", Label.IsValid());
 	TestTrue("facing null before the camera's first update", IsNullField(Label, TEXT("facing")));
 	TestTrue("upright null before the camera's first update", IsNullField(Label, TEXT("upright")));
 
@@ -1009,16 +1055,15 @@ bool FMordecai_Playtest_AgentBridge_State_ActorsMeasureLabelsAgainstTheLocalCame
 	FMinimalViewInfo View;
 	View.Rotation = FRotator(-50.0, 0.0, 0.0);
 	Env.PC->PlayerCameraManager->FillCameraCache(View);
-	Label = PickupLabel();
+	Label = FindLabelByComponent(TEXT("WorldCheckText"));
 	TestEqual("facing against the local camera", Number(Label, TEXT("facing")), 0.542, 0.001);
 	TestEqual("upright against the local camera", Number(Label, TEXT("upright")), 0.0, 0.001);
 
-	// Another camera, the same label: the bridge follows the camera, not a fixed diorama default. A camera
-	// looking down along -Y (the one the old label comment assumed) sees that label square and level.
+	// Another camera, the same label: the bridge follows the real local camera, not a fixed default.
 	Env.World->TimeSeconds = 2.0;
 	View.Rotation = FRotator(-45.0, -90.0, 0.0);
 	Env.PC->PlayerCameraManager->FillCameraCache(View);
-	Label = PickupLabel();
+	Label = FindLabelByComponent(TEXT("WorldCheckText"));
 	TestEqual("facing against the moved camera", Number(Label, TEXT("facing")), 1.0, 0.001);
 	TestEqual("upright against the moved camera", Number(Label, TEXT("upright")), 1.0, 0.001);
 
@@ -1436,6 +1481,97 @@ bool FMordecai_Playtest_AgentBridge_State_KeycapWidgetOwnerName::RunTest(const F
 				MordecaiAgentBridge::State::GetWidgetOwnerName(CapC), FString(TEXT("SpellCooldownC")));
 			TestEqualSensitive("top-level HUD has no owning widget",
 				MordecaiAgentBridge::State::GetWidgetOwnerName(HUD), FString());
+		}
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_EnemyIndicatorReportsBoundActor,
+	"Mordecai.Playtest.AgentBridge.State.EnemyIndicatorReportsBoundActor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_EnemyIndicatorReportsBoundActor::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with local player", Env.Setup(/*bWithGameState*/ false)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	AMordecaiEnemyCharacter* Enemy = Env.World->SpawnActor<AMordecaiEnemyCharacter>(FVector(400.f, 0.f, 100.f), FRotator::ZeroRotator);
+	UMordecaiEnemyIndicatorWidget* Tag = Env.MakeUserWidget<UMordecaiEnemyIndicatorWidget>();
+	UIndicatorDescriptor* Descriptor = NewObject<UIndicatorDescriptor>(Env.World);
+	if (TestNotNull("enemy spawned", Enemy) && TestNotNull("tag created", Tag) && TestNotNull("descriptor created", Descriptor))
+	{
+		Descriptor->SetDataObject(Enemy);
+		Tag->BindIndicator_Implementation(Descriptor);
+
+		const FMordecaiAgentBridgeViewportTransform EmptyTransform;
+		const TSharedRef<FJsonObject> Entry = MordecaiAgentBridge::State::MakeWidgetEntry(Tag, EmptyTransform);
+		TestTrue("EnemyIndicator widget entry carries bound actor field",
+			Entry->HasTypedField<EJson::String>(TEXT("actor")));
+		FString ReportedActor;
+		if (Entry->TryGetStringField(TEXT("actor"), ReportedActor))
+		{
+			TestEqualSensitive("EnemyIndicator actor field matches bound enemy GetName()",
+				ReportedActor, Enemy->GetName());
+		}
+	}
+
+	Env.Teardown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_Playtest_AgentBridge_State_DamagePopWidgetReportsSequenceId,
+	"Mordecai.Playtest.AgentBridge.State.DamagePopWidgetReportsSequenceId",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_Playtest_AgentBridge_State_DamagePopWidgetReportsSequenceId::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiAgentBridgeStateTestHelpers;
+
+	FBridgeGameTestEnv Env;
+	if (!TestTrue("test world with local player", Env.Setup(/*bWithGameState*/ false)))
+	{
+		Env.Teardown();
+		return true;
+	}
+
+	UMordecaiDamagePopWidget* Pop = Env.MakeUserWidget<UMordecaiDamagePopWidget>();
+	if (TestNotNull("damage pop widget created", Pop))
+	{
+		const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
+		FMordecaiDamagePopEntry First;
+		First.DamageAmount = 20;
+		First.DamageTypeTag = MordecaiGameplayTags::Damage_Physical_Slash;
+		First.SequenceId = 42;
+		Pop->ApplyPopEntry(First, EMordecaiUITheme::Diorama, Diorama);
+
+		const FMordecaiAgentBridgeViewportTransform EmptyTransform;
+		const TSharedRef<FJsonObject> FirstEntry = MordecaiAgentBridge::State::MakeWidgetEntry(Pop, EmptyTransform);
+		TestTrue("DamagePop widget entry carries additive sequence_id",
+			FirstEntry->HasTypedField<EJson::Number>(TEXT("sequence_id")));
+		int32 ReportedSeq = 0;
+		if (FirstEntry->TryGetNumberField(TEXT("sequence_id"), ReportedSeq))
+		{
+			TestEqual("sequence_id matches first entry SequenceId", ReportedSeq, 42);
+		}
+
+		// Reusing the same pooled slot for a newer pop updates sequence_id
+		FMordecaiDamagePopEntry Second = First;
+		Second.SequenceId = 99;
+		Pop->ApplyPopEntry(Second, EMordecaiUITheme::Diorama, Diorama);
+		const TSharedRef<FJsonObject> SecondEntry = MordecaiAgentBridge::State::MakeWidgetEntry(Pop, EmptyTransform);
+		int32 SecondSeq = 0;
+		if (TestTrue("reused DamagePop entry still carries sequence_id",
+			SecondEntry->TryGetNumberField(TEXT("sequence_id"), SecondSeq)))
+		{
+			TestEqual("sequence_id updates on slot reuse", SecondSeq, 99);
 		}
 	}
 

@@ -961,6 +961,217 @@ class TestPlayerHygieneRegression(unittest.TestCase):
                          us001.MIN_DEBUG_COLORED_PIXELS)
         self.assertEqual(result["frames"][1]["yellow_pixels"], 0)
 
+    def test_on_screen_overlay_warning_and_error_categories_in_game_log_fail(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.09-22.05.30:567][  0]LogMoviePlayer: Warning: PassLoadingScreenWindowBackToGame failed.  No Window\n"
+            "[2026.12.09-22.05.30:567][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.09-22.05.30:971][  0]LogTemp: Warning: MORDECAI: Weapon loadout initialized — 5 weapons available\n"
+            "[2026.12.09-22.05.31:022][  0]LogRenderer: Warning: Unexpected non-PSO renderer warning\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
+        # Pre-Init LogMoviePlayer warning is before FErrorsAndWarningsCollector attaches; post-Init Warning & Error must fail.
+        self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
+        self.assertTrue(any("Weapon loadout initialized" in v for v in result["log_violations"]))
+        self.assertTrue(any("Unexpected non-PSO renderer warning" in v for v in result["log_violations"]))
+
+    def test_compute_pso_80070057_block_gives_warn_with_counts_refs_246(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:608][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.10-16.13.45:609][  0]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result.get("status"), "WARN", result)
+        self.assertEqual(result["log_violations"], [])
+        self.assertEqual(result.get("pso_warning_count"), 4)
+        self.assertEqual(len(result.get("pso_warnings") or []), 4)
+
+        # Us001Run._player_hygiene_check must report WARN (not PASS), include counts and #246
+        run = object.__new__(us001.Us001Run)
+        run.mode = "launch"
+        run.game_log = self.log
+        run.screens = [
+            {"label": "boot_earliest", "path": self.image},
+            {"label": "start", "path": self.image},
+        ]
+        status, detail, _ = run._player_hygiene_check()
+        self.assertEqual(status, "WARN", detail)
+        self.assertIn("4", detail)
+        self.assertIn("#246", detail)
+        self.assertNotIn("Fixes #246", detail)
+        self.assertNotIn("Closes #246", detail)
+
+    def test_non_pso_engine_category_warning_and_orphan_shader_unknown_fail(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:700][  0]LogD3D12RHI: Warning: Non-PSO D3D12 warning must fail\n"
+            "[2026.12.10-16.13.45:701][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
+        self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
+
+    def test_pso_block_with_interleaved_plain_log_line_gives_warn(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:608][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.10-16.13.45:608][  0]LogLoadingScreen: Loading screen showing: 0.\n"
+            "[2026.12.10-16.13.45:609][  0]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "[2026.12.10-16.13.45:609][  0]LogMordecai: Display: Benign plain log interleaved mid-PSO block\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result.get("status"), "WARN", result)
+        self.assertEqual(result["log_violations"], [], result)
+        self.assertEqual(result.get("pso_warning_count"), 4, result)
+
+    def test_pso_block_with_interleaved_real_warning_fails_on_that_line_only(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.10-16.13.45:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.10-16.13.45:608][  0]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.10-16.13.45:609][  0]LogRenderer: Warning: Genuine renderer warning interleaved mid-PSO\n"
+            "[2026.12.10-16.13.45:609][  0]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.10-16.13.45:610][  0]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result.get("status"), "FAIL", result)
+        self.assertEqual(len(result["log_violations"]), 1, result["log_violations"])
+        self.assertIn("Genuine renderer warning interleaved mid-PSO", result["log_violations"][0])
+        self.assertEqual(result.get("pso_warning_count"), 4, result)
+
+    def test_interleaved_concurrent_pso_blocks_drain_without_false_violations(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 32CF28BC815B9962, error 80070057.\n"
+            "[2026.12.11-22.05.48:684][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 3141C350BE2B1356, error 80070057.\n"
+            "[2026.12.11-22.05.48:688][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 6061A9105A03352A, error 80070057.\n"
+            "[2026.12.11-22.05.48:689][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x32CF28BC815B9962:\n"
+            "[2026.12.11-22.05.48:689][  3]LogRHI: Error: Failed to create compute pipeline with hash D8CE900E172E4017DBE1E8D348AECB575DB06935.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:691][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x3141C350BE2B1356:\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Failed to create compute pipeline with hash 71EB4FE016B1EC095C2B8CC3BD2EA93C7DB40254.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:691][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x6061A9105A03352A:\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Failed to create compute pipeline with hash 64F6116157B732869B4D821ED67ED1D81330E6F4.\n"
+            "[2026.12.11-22.05.48:691][  3]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result.get("status"), "WARN", result)
+        self.assertEqual(result["log_violations"], [], result)
+        self.assertEqual(result.get("pso_warning_count"), 12, result)
+
+    def test_spoofed_category_prefix_cannot_bypass_pso_allowlist(self):
+        self.write_frame()
+        # A project warning embedding PSO allowlist text in its message must NEVER be allowlisted.
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.11-22.05.48:682][  3]LogTemp: Warning: LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "[2026.12.11-22.05.48:683][  3]LogMordecai: Error: LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.11-22.05.48:684][  3]LogTemp: Warning: LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:685][  3]LogBlueprintUserMessages: Warning: LogD3D12RHI: Error: Failed to create pipeline state with combined hash AABBCCDDEEFF0011, error 80070057.\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result.get("status"), "FAIL", result)
+        self.assertEqual(len(result["log_violations"]), 4, result["log_violations"])
+        self.assertEqual(result.get("pso_warning_count"), 1, result)
+
+    def test_pso_block_expires_after_line_window_rejecting_late_orphan_shader_and_pipeline(self):
+        self.write_frame()
+        # Case A: START + 9 benign lines -> late orphan pipeline and shader must FAIL
+        benign = "".join(
+            f"[2026.12.11-22.05.48:70{i}][  3]LogMordecai: Display: Benign line {i}\n"
+            for i in range(9)
+        )
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            + benign
+            + "[2026.12.11-22.05.48:800][  4]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            + "[2026.12.11-22.05.48:801][  4]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result_a = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result_a["passed"], result_a)
+        self.assertEqual(result_a.get("status"), "FAIL", result_a)
+        self.assertEqual(len(result_a["log_violations"]), 2, result_a["log_violations"])
+
+        # Case B: START + compute_pso + pipeline + 9 benign lines -> late orphan Shader: <unknown> must FAIL
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.11-22.05.48:682][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "[2026.12.11-22.05.48:683][  3]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            + benign
+            + "[2026.12.11-22.05.48:801][  4]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result_b = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result_b["passed"], result_b)
+        self.assertEqual(result_b.get("status"), "FAIL", result_b)
+        self.assertEqual(len(result_b["log_violations"]), 1, result_b["log_violations"])
+        self.assertIn("Shader: <unknown>", result_b["log_violations"][0])
+
+    def test_pso_block_continuations_must_arrive_in_strict_order(self):
+        self.write_frame()
+        # Out-of-order Shader: <unknown> immediately after START (before compute_pso and pipeline) must FAIL.
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.11-22.05.48:682][  3]LogRHI: Error: Shader: <unknown>\n"
+            "[2026.12.11-22.05.48:683][  3]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result.get("status"), "FAIL", result)
+        self.assertEqual(len(result["log_violations"]), 2, result["log_violations"])
+
+    def test_project_category_warnings_inside_pso_block_fail(self):
+        self.write_frame()
+        self.write_log(
+            "[2026.12.11-22.05.48:437][  0]LogEngine: Initializing Engine...\n"
+            "[2026.12.11-22.05.48:681][  3]LogD3D12RHI: Error: Failed to create pipeline state with combined hash 1D0F58012261755D, error 80070057.\n"
+            "[2026.12.11-22.05.48:681][  3]LogTemp: Warning: Unexpected project warning\n"
+            "[2026.12.11-22.05.48:682][  3]LogD3D12RHI: Warning: Failed to create compute PSO with combined hash 0x1D0F58012261755D:\n"
+            "[2026.12.11-22.05.48:682][  3]LogMordecaiCombat: Warning: Unexpected Mordecai warning\n"
+            "[2026.12.11-22.05.48:683][  3]LogRHI: Error: Failed to create compute pipeline with hash 1AB21EC73926DD1376BA78BE86165F6713ACBBB3.\n"
+            "[2026.12.11-22.05.48:683][  3]LogBlueprintUserMessages: Warning: Unexpected BP warning\n"
+            "[2026.12.11-22.05.48:684][  3]LogRHI: Error: Shader: <unknown>\n"
+        )
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result.get("status"), "FAIL", result)
+        self.assertEqual(len(result["log_violations"]), 3, result["log_violations"])
+        self.assertEqual(result.get("pso_warning_count"), 4, result)
+
+    def test_red_text_in_collector_region_fails(self):
+        self.write_frame(
+            (40 + index, 100, (255, 0, 0))
+            for index in range(us001.MIN_DEBUG_COLORED_PIXELS)
+        )
+        self.write_log()
+        result = us001.analyze_player_hygiene(self.image, self.log)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result.get("status"), "FAIL")
+        self.assertEqual(result.get("red_pixels"), us001.MIN_DEBUG_COLORED_PIXELS)
+
 
 # ---------------------------------------------------------------------------
 # Offline: the PLAN, the AC ids, the route

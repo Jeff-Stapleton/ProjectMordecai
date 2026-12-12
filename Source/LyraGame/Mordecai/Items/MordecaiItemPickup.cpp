@@ -1,28 +1,27 @@
-// Project Mordecai — Item Pickup Actor (US-079)
+// Project Mordecai — Item Pickup Actor (US-079, US-110)
 
 #include "Mordecai/Items/MordecaiItemPickup.h"
 
-#include "Camera/PlayerCameraManager.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/TextRenderComponent.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Mordecai/Items/MordecaiInventoryComponent.h"
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemInstance.h"
 #include "Mordecai/Items/MordecaiItemLibrary.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiItemPickup)
 
 AMordecaiItemPickup::AMordecaiItemPickup()
 {
-	// Ticks only to turn the name label to the local camera: after the camera update (engine LevelTick.cpp
-	// updates cameras between TG_PostPhysics and TG_PostUpdateWork), and never on a server without one
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
-	PrimaryActorTick.bAllowTickOnDedicatedServer = false;
+	// Screen-space UWidgetComponent faces the camera automatically; no per-frame actor tick needed.
+	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -40,29 +39,48 @@ AMordecaiItemPickup::AMordecaiItemPickup()
 	DisplayMesh->SetupAttachment(Root);
 	DisplayMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	NameLabel = CreateDefaultSubobject<UTextRenderComponent>(TEXT("NameLabel"));
-	NameLabel->SetupAttachment(Root);
-	NameLabel->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
-	// A billboard: its rotation is a world rotation, whatever the actor's. Until Tick turns it to the live
-	// camera it faces the default diorama camera (pitch -50, yaw 0: ComputeNameLabelRotation of that view).
-	NameLabel->SetUsingAbsoluteRotation(true);
-	NameLabel->SetRelativeRotation(FRotator(50.f, 180.f, 0.f));
-	NameLabel->SetHorizontalAlignment(EHTA_Center);
-	NameLabel->SetWorldSize(22.f);
-	NameLabel->SetTextRenderColor(FColor::White);
+	NameTag = CreateDefaultSubobject<UWidgetComponent>(TEXT("NameTag"));
+	NameTag->SetupAttachment(Root);
+	NameTag->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
+	NameTag->SetWidgetSpace(EWidgetSpace::Screen);
+	NameTag->SetDrawAtDesiredSize(true);
+	NameTag->SetPivot(FVector2D(0.5f, 1.0f));
+	NameTag->SetWidgetClass(UMordecaiPickupLabelWidget::StaticClass());
+	NameTag->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	NameTag->SetCanEverAffectNavigation(false);
 }
 
 void AMordecaiItemPickup::BeginPlay()
 {
 	Super::BeginPlay();
 
-	RefreshNameLabel();
+	RefreshNameTag();
 
 	if (PickupTrigger)
 	{
 		PickupTrigger->OnComponentBeginOverlap.AddDynamic(this, &AMordecaiItemPickup::OnTriggerBeginOverlap);
 		PickupTrigger->OnComponentEndOverlap.AddDynamic(this, &AMordecaiItemPickup::OnTriggerEndOverlap);
 	}
+
+	if (UWorld* World = GetWorld())
+	{
+		EvaluateDistanceTimer();
+		World->GetTimerManager().SetTimer(
+			DistanceCheckTimer,
+			this,
+			&AMordecaiItemPickup::EvaluateDistanceTimer,
+			0.25f,
+			true);
+	}
+}
+
+void AMordecaiItemPickup::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DistanceCheckTimer);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 bool AMordecaiItemPickup::ExecutePickup(AActor* Collector)
@@ -78,7 +96,7 @@ bool AMordecaiItemPickup::ExecutePickup(AActor* Collector)
 		return false;
 	}
 
-	// PickupItem handles the auto-store routing (materials/town resources → ledger)
+	// PickupItem handles the auto-store routing (materials/town resources -> ledger)
 	Inventory->PickupItem(ItemDefinition, Quantity);
 
 	// Drop out of the collector's focus set before (possibly) destroying
@@ -111,9 +129,100 @@ FText AMordecaiItemPickup::GetItemDisplayName() const
 	return UMordecaiItemLibrary::GetDisplayName(Preview);
 }
 
+bool AMordecaiItemPickup::IsItemUnidentified() const
+{
+	return ItemDefinition != nullptr
+		&& ItemDefinition->UsesIdentification
+		&& ItemDefinition->DefaultIdentificationState == EMordecaiIdentificationState::Unidentified;
+}
+
+EMordecaiItemRarity AMordecaiItemPickup::GetItemRarity() const
+{
+	return ItemDefinition ? ItemDefinition->Rarity : EMordecaiItemRarity::Common;
+}
+
 float AMordecaiItemPickup::GetTriggerRadius() const
 {
 	return PickupTrigger ? PickupTrigger->GetScaledSphereRadius() : 120.0f;
+}
+
+UMordecaiPickupLabelWidget* AMordecaiItemPickup::GetPickupLabelWidget() const
+{
+	if (!NameTag)
+	{
+		return nullptr;
+	}
+	return Cast<UMordecaiPickupLabelWidget>(NameTag->GetUserWidgetObject());
+}
+
+void AMordecaiItemPickup::SetLabelFocused(bool bInFocused)
+{
+	if (bLabelFocused == bInFocused)
+	{
+		return;
+	}
+	bLabelFocused = bInFocused;
+	if (bLabelFocused)
+	{
+		LabelState = EMordecaiPickupLabelState::Focused;
+	}
+	else
+	{
+		// Re-evaluate Far vs Near when focus leaves
+		LabelState = EMordecaiPickupLabelState::Near;
+		EvaluateDistanceTimer();
+	}
+	RefreshNameTag();
+}
+
+void AMordecaiItemPickup::UpdateLabelDistance(float DistanceCm)
+{
+	if (bLabelFocused)
+	{
+		LabelState = EMordecaiPickupLabelState::Focused;
+	}
+	else
+	{
+		LabelState = (DistanceCm > PickupLabelFarThresholdCm)
+			? EMordecaiPickupLabelState::Far
+			: EMordecaiPickupLabelState::Near;
+	}
+
+	if (UMordecaiPickupLabelWidget* LabelWidget = GetPickupLabelWidget())
+	{
+		LabelWidget->SetLabelState(LabelState);
+	}
+}
+
+void AMordecaiItemPickup::EvaluateDistanceTimer()
+{
+	if (bLabelFocused)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const APawn* LocalPawn = nullptr;
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It && !LocalPawn; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		if (PC && PC->IsLocalController())
+		{
+			LocalPawn = PC->GetPawn();
+		}
+	}
+
+	if (!LocalPawn)
+	{
+		return;
+	}
+
+	const float DistCm = FVector::Dist(LocalPawn->GetActorLocation(), GetActorLocation());
+	UpdateLabelDistance(DistCm);
 }
 
 void AMordecaiItemPickup::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
@@ -142,45 +251,29 @@ void AMordecaiItemPickup::OnTriggerEndOverlap(UPrimitiveComponent* OverlappedCom
 	}
 }
 
-void AMordecaiItemPickup::Tick(float DeltaSeconds)
+void AMordecaiItemPickup::RefreshNameTag()
 {
-	Super::Tick(DeltaSeconds);
-
-	// The first local player's camera (a listen server's first controller may be a remote one)
-	const APlayerCameraManager* LocalCamera = nullptr;
-	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && !LocalCamera; ++It)
+	if (!NameTag)
 	{
-		const APlayerController* Controller = It->Get();
-		if (Controller && Controller->IsLocalController())
+		return;
+	}
+	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested())
+	{
+		NameTag->SetVisibility(false);
+		NameTag->SetHiddenInGame(true);
+		if (UMordecaiPickupLabelWidget* LabelWidget = GetPickupLabelWidget())
 		{
-			LocalCamera = Controller->PlayerCameraManager.Get();
+			LabelWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
+		return;
 	}
-	FaceNameLabelTo(LocalCamera);
-}
-
-FRotator AMordecaiItemPickup::ComputeNameLabelRotation(const FRotator& CameraRotation)
-{
-	const FRotationMatrix View(CameraRotation);
-	return FRotationMatrix::MakeFromXZ(-View.GetUnitAxis(EAxis::X), View.GetUnitAxis(EAxis::Z)).Rotator();
-}
-
-bool AMordecaiItemPickup::FaceNameLabelTo(const APlayerCameraManager* Camera)
-{
-	// A camera that never updated has no view yet (the rule APlayerController::GetPlayerViewPoint uses)
-	if (!NameLabel || !Camera || Camera->GetCameraCacheTime() <= 0.f)
+	if (!NameTag->GetUserWidgetObject() && GetWorld() && !IsRunningDedicatedServer())
 	{
-		return false;
+		NameTag->InitWidget();
 	}
-	// Absolute rotation: the relative rotation is the world rotation, and setting an unchanged one is free
-	NameLabel->SetRelativeRotation(ComputeNameLabelRotation(Camera->GetCameraRotation()));
-	return true;
-}
-
-void AMordecaiItemPickup::RefreshNameLabel()
-{
-	if (NameLabel)
+	if (UMordecaiPickupLabelWidget* LabelWidget = GetPickupLabelWidget())
 	{
-		NameLabel->SetText(GetItemDisplayName());
+		LabelWidget->ConfigureItem(GetItemDisplayName(), GetItemRarity(), IsItemUnidentified());
+		LabelWidget->SetLabelState(LabelState);
 	}
 }

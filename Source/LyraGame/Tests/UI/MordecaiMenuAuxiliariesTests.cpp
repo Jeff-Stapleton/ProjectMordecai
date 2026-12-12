@@ -613,6 +613,13 @@ bool FMordecai_UI_Dialog_SafeDefaultFocus::RunTest(const FString& Parameters)
 
 		if (DisconnectSub && CommonInput)
 		{
+			// Isolate steps 1-3 from any real physical gamepad attached to the host machine.
+			DisconnectSub->SetHardwareIdentifierResolverForTest([](FInputDeviceId)
+			{
+				return FHardwareDeviceIdentifier::Invalid;
+			});
+			ON_SCOPE_EXIT { DisconnectSub->SetHardwareIdentifierResolverForTest(nullptr); };
+
 			// 1. Without a layout, disconnect must NOT report IsDisconnectScreenShown() == true
 			DisconnectSub->SetLayoutOverrideForTest(nullptr);
 			CommonInput->OnInputMethodChangedNative.Broadcast(ECommonInputType::Gamepad);

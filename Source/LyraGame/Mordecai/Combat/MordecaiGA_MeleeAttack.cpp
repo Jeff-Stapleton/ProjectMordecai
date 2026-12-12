@@ -807,8 +807,9 @@ bool UMordecaiGA_MeleeAttack::ApplyDamageToTarget(
 		const float TakenDamage = bBlocked ? Defense.BlockedHealthDamage : UnblockedDisplayDamage;
 		int32 DisplayDamage = FMath::Abs(FMath::RoundToInt32(TakenDamage));
 		FVector PopLocation = HitLocation.IsNearlyZero() ? TargetActor->GetActorLocation() : HitLocation;
-		UMordecaiDamagePopComponent::BroadcastDamagePop(
-			TargetActor->GetWorld(), DisplayDamage, DamageTag, PopLocation, bIsCritical && !bBlocked);
+		UMordecaiDamagePopComponent::BroadcastDamagePopEx(
+			TargetActor->GetWorld(), DisplayDamage, DamageTag, PopLocation,
+			bIsCritical && !bBlocked, bBlocked, /*ResistanceSign=*/0, /*bImmune=*/false, TargetActor);
 	}
 	return true;
 }

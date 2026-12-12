@@ -788,10 +788,43 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - Clarifies item 3 above (`UMordecaiControllerDisconnectSubsystem` reconnect wording, aligned with `stories/PLANNER_LOG.md`): when `UMordecaiControllerDisconnectedScreen` is up (or pending), **any** `EInputDeviceConnectionState::Connected` event for that player's `PlatformUserId` hides the screen immediately without requiring a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which can be absent for a freshly reconnected pad). Switching to keyboard/mouse also dismisses it.
 - Source: Round 3 review call (2026-12-09, decided by the coordinator for Jeff for US-109 / issue #108 / PR #243).
 
+---
+
+## 2026-12-09 — DECIDED (coordinator for Jeff): US-110 world-label marketing suppression and critical-bracket window (issue #109, PR #245)
+
+- **Restored marketing suppression (`-MordecaiMarketingCapture`):** during marketing capture, `AMordecaiItemPickup::NameTag` (`UMordecaiPickupLabelWidget`), `UMordecaiEnemyIndicatorComponent` / `UMordecaiEnemyIndicatorWidget`, and world-space `UMordecaiDamagePopWidget` entries stay suppressed both before and after combat aggro/damage, preserving the clean marketing frame policy (`capture_us090_marketing._label_proof`).
+- **Critical brackets on the posture-break window only:** `UMordecaiEnemyIndicatorWidget::CriticalBrackets` appears only during the `State_PostureBroken` / `State_KnockedDown` vulnerable riposte window (and never merely below 25% HP), matching the `EnemyTag` card's `Critical window · riposte` band.
+- Source: PM call (2026-12-09, decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).
+
+---
+
+## 2026-12-09 — CORRECTION — DECIDED (coordinator for Jeff): US-110 marketing capture keeps damage pops visible (issue #109, PR #245)
+
+- **Correction to the 2026-12-09 marketing-suppression entry above:** Damage pops (`UMordecaiDamagePopWidget`) are **NOT** suppressed during `-MordecaiMarketingCapture`. Only enemy tags (`UMordecaiEnemyIndicatorComponent` / `UMordecaiEnemyIndicatorWidget`) and pickup/world text labels (`AMordecaiItemPickup::NameTag`) are suppressed; HUD-on marketing footage keeps floating damage pops for combat feedback.
+- Source: PM call (2026-12-09, Round 4 correction decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).
+
+---
+
 ## 2026-12-10 — DECIDED (coordinator for Jeff): US-109 dialog hint bar inside the plate (issue #108, PR #243)
 
 - Overrides `Design/TinTally/ds/project/components/Dialog/README.md` lines 19 and 62 ("centred 24 px under the plate") and `preview.html`: the Mordecai Dialog footer hint bar sits inside the dialog plate (`MordecaiConfirmationDialog.cpp`), so it never floats detached over the scene below the modal. The Dialog card and preview should be updated to match in a later design pass.
 - Source: Round 3 re-review (2026-12-10), decided by the coordinator for Jeff.
+
+---
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-110 EnemyTag critical window includes State_Parried (issue #109, PR #245)
+
+- Extends the 2026-12-09 critical-window entry (`Design/TinTally/ds/project/components/EnemyTag/README.md` lines 19–20 and 34): the four `CriticalBrackets` (framing the enemy's projected screen bounds + 12 px) and the `RiposteTag` (to the right of the brackets, vertically centred) always appear **together** as one critical window whenever the enemy holds `Mordecai.State.PostureBroken` (1.5 s), `Mordecai.State.KnockedDown` (2 s), **or `Mordecai.State.Parried`** (the 1 s riposte window after a successful parry).
+- Outside those three states, neither shows; Far LOD hides both; `UnbindFromASC` collapses both.
+- Source: Round 6 re-review (2026-12-10), decided by the coordinator for Jeff for US-110 / issue #109 / PR #245.
+
+---
+
+## 2026-12-10 — DECIDED (coordinator for Jeff): US-110 marketing crit-window exception `-MordecaiMarketingShowCritWindow` (issue #109, PR #245)
+
+- Narrow exception to the 2026-12-09 marketing-suppression rule above: when launched with `-MordecaiMarketingShowCritWindow` alongside `-MordecaiMarketingCapture` (used for the critical-strike starburst still), marketing capture may show **only** `CriticalBrackets` and `RiposteTag` on the posture-broken / parried enemy, while the rest of `UMordecaiEnemyIndicatorWidget` (`TagColumn`: name pill, tier marks, health/posture gauge, state chip, status tokens) remains collapsed (`tag_column_visible == false`).
+- All non-critical enemy indicators, pickup labels, interaction prompts, and world text labels remain suppressed, and `_marketing_label_proof(allow_crit_brackets=True)` enforces that only Riposte/keycap text appears and `tag_column_visible` is `false`.
+- Source: PM call (2026-12-10, Round 7, decided by the coordinator for Jeff for US-110 / issue #109 / PR #245).
 
 ---
 

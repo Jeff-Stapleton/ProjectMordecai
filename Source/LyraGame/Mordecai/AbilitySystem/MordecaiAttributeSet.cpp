@@ -354,7 +354,7 @@ void UMordecaiAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 
 			const UWorld* World = PopActor->GetWorld() ? PopActor->GetWorld() : GetWorld();
 			const FVector PopLocation = PopActor->GetActorLocation();
-			UMordecaiDamagePopComponent::BroadcastHealingPop(World, DisplayHeal, PopLocation);
+			UMordecaiDamagePopComponent::BroadcastHealingPopEx(World, DisplayHeal, PopLocation, PopActor);
 		}
 	}
 }

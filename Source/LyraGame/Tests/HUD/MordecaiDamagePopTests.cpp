@@ -59,18 +59,19 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamagePop_ColorMatchesPhysical,
 bool FMordecai_UI_DamagePop_ColorMatchesPhysical::RunTest(const FString& Parameters)
 {
 	UMordecaiDamagePopComponent* Comp = NewObject<UMordecaiDamagePopComponent>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
 
 	FLinearColor PhysicalColor = Comp->GetColorForDamageType(MordecaiGameplayTags::Damage_Physical);
 
-	TestEqual("Physical R", PhysicalColor.R, 1.0f);
-	TestEqual("Physical G", PhysicalColor.G, 1.0f);
-	TestEqual("Physical B", PhysicalColor.B, 1.0f);
+	TestEqual("Physical R (Tin Tally DamagePhysical)", PhysicalColor.R, Diorama.DamagePhysical.R, 1e-4f);
+	TestEqual("Physical G (Tin Tally DamagePhysical)", PhysicalColor.G, Diorama.DamagePhysical.G, 1e-4f);
+	TestEqual("Physical B (Tin Tally DamagePhysical)", PhysicalColor.B, Diorama.DamagePhysical.B, 1e-4f);
 	return true;
 }
 
 // ---------------------------------------------------------------------------
-// 4. Mordecai.UI.DamagePop.ColorMatchesFire (AC-065.5)
-// Fire damage maps to Orange color.
+// 4. Mordecai.UI.DamagePop.ColorMatchesFire (AC-065.5, AC-110.4)
+// Fire damage maps to Tin Tally DamageFire token.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamagePop_ColorMatchesFire,
 	"Mordecai.UI.DamagePop.ColorMatchesFire",
@@ -79,18 +80,19 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamagePop_ColorMatchesFire,
 bool FMordecai_UI_DamagePop_ColorMatchesFire::RunTest(const FString& Parameters)
 {
 	UMordecaiDamagePopComponent* Comp = NewObject<UMordecaiDamagePopComponent>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
 
 	FLinearColor FireColor = Comp->GetColorForDamageType(MordecaiGameplayTags::Damage_Fire);
 
-	TestEqual("Fire R", FireColor.R, 1.0f);
-	TestEqual("Fire G", FireColor.G, 0.5f);
-	TestEqual("Fire B", FireColor.B, 0.0f);
+	TestEqual("Fire R (Tin Tally DamageFire)", FireColor.R, Diorama.DamageFire.R, 1e-4f);
+	TestEqual("Fire G (Tin Tally DamageFire)", FireColor.G, Diorama.DamageFire.G, 1e-4f);
+	TestEqual("Fire B (Tin Tally DamageFire)", FireColor.B, Diorama.DamageFire.B, 1e-4f);
 	return true;
 }
 
 // ---------------------------------------------------------------------------
-// 5. Mordecai.UI.DamagePop.ColorMatchesFrost (AC-065.5)
-// Frost damage maps to Cyan color.
+// 5. Mordecai.UI.DamagePop.ColorMatchesFrost (AC-065.5, AC-110.4)
+// Frost damage maps to Tin Tally DamageFrost token.
 // ---------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamagePop_ColorMatchesFrost,
 	"Mordecai.UI.DamagePop.ColorMatchesFrost",
@@ -99,12 +101,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_DamagePop_ColorMatchesFrost,
 bool FMordecai_UI_DamagePop_ColorMatchesFrost::RunTest(const FString& Parameters)
 {
 	UMordecaiDamagePopComponent* Comp = NewObject<UMordecaiDamagePopComponent>();
+	const FMordecaiUIThemeColors Diorama = FMordecaiUIThemeColors::MakeDiorama();
 
 	FLinearColor FrostColor = Comp->GetColorForDamageType(MordecaiGameplayTags::Damage_Frost);
 
-	TestEqual("Frost R", FrostColor.R, 0.3f);
-	TestEqual("Frost G", FrostColor.G, 0.8f);
-	TestEqual("Frost B", FrostColor.B, 1.0f);
+	TestEqual("Frost R (Tin Tally DamageFrost)", FrostColor.R, Diorama.DamageFrost.R, 1e-4f);
+	TestEqual("Frost G (Tin Tally DamageFrost)", FrostColor.G, Diorama.DamageFrost.G, 1e-4f);
+	TestEqual("Frost B (Tin Tally DamageFrost)", FrostColor.B, Diorama.DamageFrost.B, 1e-4f);
 	return true;
 }
 

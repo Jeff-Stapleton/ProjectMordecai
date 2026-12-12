@@ -26,6 +26,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/Engine.h"
@@ -1412,6 +1413,85 @@ bool FMordecaiFrontEndBoundActionBarAndQuitFocusTest::RunTest(const FString& Par
 		TestFalse("Headless TitleBar reports HasActiveActionRouter == false", MordecaiTitleBar->HasActiveActionRouter());
 		TestTrue("Headless TitleBar sets IsUsingFallbackEntries == true", MordecaiTitleBar->IsUsingFallbackEntries());
 	}
+
+	return true;
+}
+
+// ===========================================================================
+// S4: Front-end centered gamepad keycap preserves 24px glyph size unpressed & pressed
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_Keycap_FrontEndGamepadGlyphSizeEqualPressedAndUnpressed,
+	"Mordecai.UI.Keycap.FrontEndGamepadGlyphSizeEqualPressedAndUnpressed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_Keycap_FrontEndGamepadGlyphSizeEqualPressedAndUnpressed::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiFrontEndTest;
+	FFrontEndTestEnv Env;
+	if (!Env.Setup(*this))
+	{
+		return false;
+	}
+
+	UMordecaiKeycapWidget* Cap = NewObject<UMordecaiKeycapWidget>(Env.WorldWrapper.GetTestWorld());
+	Cap->SetPlayerContext(FLocalPlayerContext(Env.LocalPlayer, Env.WorldWrapper.GetTestWorld()));
+	Cap->Initialize();
+	Cap->SetUseCenteredFrontEndPadding(true);
+	Cap->SetPreviewDeviceFamily(EMordecaiKeycapDeviceFamily::Xbox);
+	Cap->SetKeyBindings(EKeys::F, EKeys::Gamepad_FaceButton_Bottom);
+	Cap->ApplyExplicitTheme(EMordecaiUITheme::Diorama, FMordecaiUIThemeColors::MakeDiorama());
+
+	UImage* GlyphImg = Cap->WidgetTree ? Cast<UImage>(Cap->WidgetTree->FindWidget(TEXT("KeycapGlyph"))) : nullptr;
+	UScaleBox* GlyphScaleBox = Cap->WidgetTree ? Cast<UScaleBox>(Cap->WidgetTree->FindWidget(TEXT("KeycapGlyphScaleBox"))) : nullptr;
+	if (!TestNotNull("KeycapGlyph exists", GlyphImg) || !TestNotNull("KeycapGlyphScaleBox exists", GlyphScaleBox))
+	{
+		return false;
+	}
+	TestTrue("Xbox FaceButton_Bottom resolves a stock glyph brush", Cap->HasStockGlyphBrush());
+
+	constexpr float FrontEndCapHeight = 32.f;
+
+	// Normal (unpressed)
+	Cap->SetVisualState(EMordecaiKeycapState::Normal);
+	const UOverlaySlot* NormalSlot = Cast<UOverlaySlot>(GlyphScaleBox->Slot);
+	if (!TestNotNull("KeycapGlyphScaleBox is in an OverlaySlot", NormalSlot))
+	{
+		return false;
+	}
+	const FMargin NormalPad = NormalSlot->GetPadding();
+	const FVector2D NormalBrushSize = GlyphImg->GetBrush().ImageSize;
+	const float NormalAvailH = FrontEndCapHeight - (NormalPad.Top + NormalPad.Bottom);
+	const float NormalEffectiveGlyphH = FMath::Min(NormalBrushSize.Y, NormalAvailH);
+
+	// Pressed
+	Cap->SetVisualState(EMordecaiKeycapState::Pressed);
+	const FMargin PressedPad = NormalSlot->GetPadding();
+	const FVector2D PressedBrushSize = GlyphImg->GetBrush().ImageSize;
+	const float PressedAvailH = FrontEndCapHeight - (PressedPad.Top + PressedPad.Bottom);
+	const float PressedEffectiveGlyphH = FMath::Min(PressedBrushSize.Y, PressedAvailH);
+
+	TestTrue(
+		*FString::Printf(TEXT("Front-end vertical padding totals equal unpressed (%.1f) vs pressed (%.1f)"),
+			NormalPad.Top + NormalPad.Bottom, PressedPad.Top + PressedPad.Bottom),
+		FMath::IsNearlyEqual(NormalPad.Top + NormalPad.Bottom, PressedPad.Top + PressedPad.Bottom, 0.01f));
+
+	TestTrue(
+		*FString::Printf(TEXT("Front-end gamepad glyph restores 24px size unpressed (got %.1f)"), NormalEffectiveGlyphH),
+		FMath::IsNearlyEqual(NormalEffectiveGlyphH, 24.f, 0.01f));
+
+	TestTrue(
+		*FString::Printf(TEXT("Front-end gamepad glyph preserves 24px size pressed (got %.1f)"), PressedEffectiveGlyphH),
+		FMath::IsNearlyEqual(PressedEffectiveGlyphH, 24.f, 0.01f));
+
+	TestTrue(
+		*FString::Printf(TEXT("Front-end gamepad glyph size equal unpressed (%.1f) vs pressed (%.1f)"),
+			NormalEffectiveGlyphH, PressedEffectiveGlyphH),
+		FMath::IsNearlyEqual(NormalEffectiveGlyphH, PressedEffectiveGlyphH, 0.01f));
+
+	TestTrue(
+		*FString::Printf(TEXT("Pressed shifts glyph down cleanly (normal top=%.1f, pressed top=%.1f)"),
+			NormalPad.Top, PressedPad.Top),
+		PressedPad.Top > NormalPad.Top);
 
 	return true;
 }

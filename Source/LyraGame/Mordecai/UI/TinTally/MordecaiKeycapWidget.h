@@ -14,6 +14,7 @@
 class UCommonInputSubsystem;
 class UImage;
 class UOverlay;
+class UScaleBox;
 class UTextBlock;
 class UMordecaiUIThemeSubsystem;
 
@@ -155,6 +156,9 @@ protected:
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UOverlay> KeycapUnboundFrame;
+
+	UPROPERTY()
+	TObjectPtr<UScaleBox> KeycapGlyphScaleBox;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> KeycapGlyph;

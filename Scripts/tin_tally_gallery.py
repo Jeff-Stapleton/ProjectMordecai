@@ -26,7 +26,29 @@ HUD_COMPONENTS = (
     "StatusChip",
     "CombatCallout",
 )
-GALLERY_COMPONENTS = FOUNDATION_COMPONENTS + HUD_COMPONENTS
+WORLD_LABEL_COMPONENTS = (
+    "EnemyTag",
+    "DamageNumber",
+    "PickupLabel",
+)
+# Full-card two-slice layout inside one 1920x1080 capture so every row of each
+# world-label preview card is rendered and compared (EnemyTag 960x1266,
+# DamageNumber 960x1586, PickupLabel 960x1124). Each entry is [x, y, w, h].
+WORLD_LABEL_STITCH_RECTS = {
+    "EnemyTag": [[0, 0, 960, 686], [960, 0, 960, 580]],
+    "DamageNumber": [[0, 0, 960, 870], [960, 0, 960, 716]],
+    "PickupLabel": [[0, 0, 960, 700], [960, 0, 960, 424]],
+}
+# Real Plate pixels on each world-label sheet (no synthetic Plate cutouts):
+#   EnemyTag:     (12, 315) is the Plate caption strip between Sections 1 and 2.
+#   DamageNumber: (12, 12)  is the outer 24px Plate margin around the sheet.
+#   PickupLabel:  (12, 325) is the Plate caption strip between Scenes A and B.
+WORLD_LABEL_PLATE_PROBES = {
+    "enemytag": (12, 315),
+    "damagenumber": (12, 12),
+    "pickuplabel": (12, 325),
+}
+GALLERY_COMPONENTS = FOUNDATION_COMPONENTS + HUD_COMPONENTS + WORLD_LABEL_COMPONENTS
 THEMES = ("diorama", "high-contrast")
 CAPTURE_SIZE = (1920, 1080)
 REFERENCE_CROP_SIZE = (960, 720)
@@ -89,11 +111,51 @@ LOCALIZED_REGIONS = {
             (24, 516, 936, 548),
         ),
     },
+    "enemytag": {
+        "row1_basic": ((16, 16, 304, 272),),
+        "row1_elite": ((336, 16, 624, 272),),
+        "row1_miniboss": ((656, 16, 944, 272),),
+        "row2_summon": ((16, 359, 304, 616),),
+        "row2_night": ((336, 359, 624, 616),),
+        "row2_broken": ((656, 359, 944, 616),),
+        "row3_down": ((16, 702, 304, 970),),
+        "row3_low_hp": ((336, 702, 624, 970),),
+        "row3_far": ((656, 702, 944, 970),),
+        "specband": ((0, 1020, 960, 1266),),
+    },
+    "damagenumber": {
+        "ctx_left": ((32, 74, 472, 388),),
+        "ctx_right": ((488, 74, 928, 388),),
+        "type_c12": ((32, 530, 248, 862),),
+        "type_c34": ((256, 530, 476, 862),),
+        "type_c56": ((484, 530, 704, 862),),
+        "type_c78": ((712, 530, 928, 862),),
+        "mod_std": ((32, 918, 248, 1322),),
+        "mod_crit": ((256, 918, 476, 1322),),
+        "mod_blk": ((484, 918, 704, 1322),),
+        "mod_heal": ((712, 918, 928, 1322),),
+        "specband": ((0, 1340, 960, 1586),),
+    },
+    "pickuplabel": {
+        "light_near": ((16, 16, 472, 284),),
+        "light_focus": ((488, 16, 944, 284),),
+        "night_near": ((16, 366, 472, 634),),
+        "night_unid": ((488, 366, 944, 634),),
+        "far_b1": ((28, 712, 174, 810),),
+        "far_b2": ((178, 712, 326, 810),),
+        "far_b3": ((330, 712, 478, 810),),
+        "far_b4": ((482, 712, 630, 810),),
+        "far_b5": ((634, 712, 782, 810),),
+        "far_b6": ((786, 712, 932, 810),),
+        "specband": ((0, 874, 960, 1124),),
+    },
 }
-# Localized comparisons use 12 px density cells, then combine edge-map and
-# foreground-mask overlap. These floors are deliberately stricter than the
-# whole-sheet gates: a correct heading cannot compensate for a missing mouse,
-# tally detail, inverse glyph, or label inside the component's design region.
+# Localized comparisons use 12 px density cells combining edge-map (0.7) and
+# foreground-mask (0.3) overlap, plus an edge-similarity floor (0.5 * threshold)
+# so a blanked-out badge or missing column on a non-plate backdrop cannot pass
+# on foreground mask alone. Per-region floors are tuned per showcase area
+# (generally 0.28 for component scenes/columns, 0.20 for dense prose spec bands
+# and gamepad spacing, and 0.18 for sparse tally rarity rows).
 LOCALIZED_MIN_SCORE = {
     "tally": {
         "captions": 0.28,
@@ -110,6 +172,44 @@ LOCALIZED_MIN_SCORE = {
     "glyphs": {
         "tile_chips": 0.60,
         "labels": 0.60,
+    },
+    "enemytag": {
+        "row1_basic": 0.28,
+        "row1_elite": 0.28,
+        "row1_miniboss": 0.28,
+        "row2_summon": 0.28,
+        "row2_night": 0.28,
+        "row2_broken": 0.28,
+        "row3_down": 0.28,
+        "row3_low_hp": 0.28,
+        "row3_far": 0.28,
+        "specband": 0.20,
+    },
+    "damagenumber": {
+        "ctx_left": 0.28,
+        "ctx_right": 0.28,
+        "type_c12": 0.28,
+        "type_c34": 0.28,
+        "type_c56": 0.28,
+        "type_c78": 0.28,
+        "mod_std": 0.28,
+        "mod_crit": 0.28,
+        "mod_blk": 0.28,
+        "mod_heal": 0.28,
+        "specband": 0.20,
+    },
+    "pickuplabel": {
+        "light_near": 0.28,
+        "light_focus": 0.28,
+        "night_near": 0.28,
+        "night_unid": 0.28,
+        "far_b1": 0.28,
+        "far_b2": 0.28,
+        "far_b3": 0.28,
+        "far_b4": 0.28,
+        "far_b5": 0.28,
+        "far_b6": 0.28,
+        "specband": 0.20,
     },
 }
 
@@ -190,16 +290,17 @@ def validate_capture(
     if image.size == CAPTURE_SIZE:
         expected_plate = _theme_plate_rgb(expected_theme)
         component = (expected_component or metadata.get("component", "")).lower()
-        sample_point = (
-            (477, 107)
-            if component == "hudlayout"
-            else (CAPTURE_SIZE[0] - 490, 120 + 710)
-        )
+        if component == "hudlayout":
+            sample_point = (477, 107)
+        elif component in WORLD_LABEL_PLATE_PROBES:
+            sample_point = WORLD_LABEL_PLATE_PROBES[component]
+        else:
+            sample_point = (CAPTURE_SIZE[0] - 490, 120 + 710)
         sample = image.getpixel(sample_point)
         if max(abs(sample[index] - expected_plate[index]) for index in range(3)) > 12:
             reasons.append(
                 "sheet plate pixel does not match the resolved "
-                f"{expected_theme} plate token: got {sample}, expected {expected_plate}"
+                f"{expected_theme} plate token at {sample_point}: got {sample}, expected {expected_plate}"
             )
     return reasons
 
@@ -359,12 +460,14 @@ def _localized_region_metrics(reference_edges, capture_edges, ref_mask, cap_mask
             reference_foreground_values, capture_foreground_values
         )
         score = 0.7 * edge_similarity + 0.3 * foreground_similarity
+        min_edge = 0.5 * threshold
         results[name] = {
             "score": score,
             "edge_similarity": edge_similarity,
             "foreground_similarity": foreground_similarity,
             "threshold": threshold,
-            "passed": score >= threshold,
+            "min_edge_similarity": min_edge,
+            "passed": score >= threshold and edge_similarity >= min_edge,
         }
     return results
 
@@ -454,8 +557,9 @@ def compare_images(reference_path, capture_path, output_dir, stem):
             "thresholds": thresholds,
         }
 
-    if reference.width >= capture.width and reference.height >= capture.height:
-        reference = reference.crop((0, 0, capture.width, capture.height))
+    if component not in {c.lower() for c in WORLD_LABEL_COMPONENTS}:
+        if reference.width >= capture.width and reference.height >= capture.height:
+            reference = reference.crop((0, 0, capture.width, capture.height))
     size_matches = reference.size == capture.size
     if not size_matches:
         return {
@@ -596,8 +700,8 @@ def compare_images(reference_path, capture_path, output_dir, stem):
     }
 
 
-def compare_sweeps(baseline_summary, final_summary):
-    """Report every script/check PASS-to-FAIL transition."""
+def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None, commit=None):
+    """Report every script/check PASS-to-FAIL transition with provenance."""
     def rows(summary):
         return {
             row.get("script"): row.get("result")
@@ -609,22 +713,62 @@ def compare_sweeps(baseline_summary, final_summary):
         result = {}
         for row in summary.get("tier4", []):
             script = row.get("script")
-            for check, status in row.get("checks", {}).items():
-                result[f"{script}:{check}"] = status
+            if not script:
+                continue
+            inline = row.get("checks")
+            if isinstance(inline, dict):
+                for check, status in inline.items():
+                    result[f"{script}:{check}"] = status
+                continue
+            if isinstance(inline, list):
+                for item in inline:
+                    if isinstance(item, dict) and item.get("name"):
+                        result[f"{script}:{item['name']}"] = item.get("status")
+                continue
+            run_dir = row.get("run_dir")
+            if run_dir:
+                report_path = os.path.join(run_dir, "report.json")
+                if os.path.isfile(report_path):
+                    try:
+                        with open(report_path, encoding="utf-8") as handle:
+                            report = json.load(handle)
+                        for item in report.get("checks") or ():
+                            if isinstance(item, dict) and item.get("name"):
+                                result[f"{script}:{item['name']}"] = item.get("status")
+                    except (OSError, ValueError):
+                        pass
         return result
 
     baseline_rows, final_rows = rows(baseline_summary), rows(final_summary)
     baseline_checks, final_checks = checks(baseline_summary), checks(final_summary)
+    default_baseline = (
+        baseline_summary.get("run_dir")
+        or baseline_summary.get("summary_dir")
+        or baseline_summary.get("baseline", "")
+    )
+    default_current = (
+        final_summary.get("run_dir")
+        or final_summary.get("summary_dir")
+        or final_summary.get("current", "")
+    )
+    default_commit = (
+        final_summary.get("commit")
+        or (final_summary.get("build") or {}).get("commit", "")
+    )
+    passing_statuses = {"PASS", "WARN"}
     return {
+        "baseline": baseline if baseline is not None else default_baseline,
+        "current": current if current is not None else default_current,
+        "commit": commit if commit is not None else default_commit,
         "script_pass_to_fail": sorted(
             key
             for key, status in baseline_rows.items()
-            if status == "PASS" and final_rows.get(key) == "FAIL"
+            if status in passing_statuses and final_rows.get(key) not in passing_statuses
         ),
         "check_pass_to_fail": sorted(
             key
             for key, status in baseline_checks.items()
-            if status == "PASS" and final_checks.get(key) == "FAIL"
+            if status in passing_statuses and final_checks.get(key) not in passing_statuses
         ),
     }
 
@@ -722,6 +866,25 @@ def _load_json(path):
         return json.load(source)
 
 
+def _crop_capture(full_path, crop_path, crop_rect, stitch_rects=None):
+    """Crop a single sheet rectangle or vertically stitch multi-slice full cards."""
+    with Image.open(full_path) as image:
+        rgb = image.convert("RGB")
+        if stitch_rects:
+            width = max(int(rect[2]) for rect in stitch_rects)
+            total_height = sum(int(rect[3]) for rect in stitch_rects)
+            stitched = Image.new("RGB", (width, total_height))
+            cursor_y = 0
+            for x, y, w, h in stitch_rects:
+                x, y, w, h = int(x), int(y), int(w), int(h)
+                tile = rgb.crop((x, y, x + w, y + h))
+                stitched.paste(tile, (0, cursor_y))
+                cursor_y += h
+            stitched.save(crop_path)
+            return
+        rgb.crop(crop_rect).save(crop_path)
+
+
 def _capture_one(exe, run_dir, build_info, component, theme, state):
     stem = (
         f"{component.lower()}-{theme}"
@@ -813,13 +976,13 @@ def _capture_one(exe, run_dir, build_info, component, theme, state):
         reasons.insert(0, preflight_problem)
     crop_path = os.path.join(run_dir, f"{stem}-crop.png")
     if not reasons:
-        with Image.open(full_path) as image:
-            crop_rect = (
-                (0, 0, 1920, 1080)
-                if component == "HUDLayout"
-                else (480, 120, 1440, 840)
-            )
-            image.crop(crop_rect).save(crop_path)
+        stitch_rects = metadata.get("stitch_rects") or WORLD_LABEL_STITCH_RECTS.get(component)
+        crop_rect = (
+            (0, 0, 1920, 1080)
+            if component == "HUDLayout"
+            else (480, 120, 1440, 840)
+        )
+        _crop_capture(full_path, crop_path, crop_rect, stitch_rects=stitch_rects)
     return {
         "component": component,
         "theme": theme,
