@@ -14,10 +14,13 @@
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
+#include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -78,6 +81,15 @@ void UMordecaiPickupPromptWidget::NativeConstruct()
 		this, BoundThemeSubsystem, ThemeChangedHandle,
 		this, &UMordecaiPickupPromptWidget::ApplyTheme);
 	BindCommonInput();
+	UGameInstance* GI = GetGameInstance();
+	if (!GI && GetWorld())
+	{
+		GI = GetWorld()->GetGameInstance();
+	}
+	if (GI)
+	{
+		BindToPauseMenu(GI->GetSubsystem<UMordecaiPauseMenuSubsystem>());
+	}
 	RefreshVisuals();
 }
 
@@ -85,6 +97,7 @@ void UMordecaiPickupPromptWidget::NativeDestruct()
 {
 	Unbind();
 	UnbindCommonInput();
+	UnbindPauseMenu();
 	MordecaiUIThemeBinding::Unbind(BoundThemeSubsystem, ThemeChangedHandle);
 	Super::NativeDestruct();
 }
@@ -151,6 +164,41 @@ void UMordecaiPickupPromptWidget::UnbindCommonInput()
 	InputMethodChangedHandle.Reset();
 	GamepadChangedHandle.Reset();
 	BoundCommonInput.Reset();
+}
+
+void UMordecaiPickupPromptWidget::BindToPauseMenu(UMordecaiPauseMenuSubsystem* PauseMenuSubsystem)
+{
+	UnbindPauseMenu();
+	if (!PauseMenuSubsystem)
+	{
+		bSuppressedByPauseMenu = false;
+		RefreshVisuals();
+		return;
+	}
+	BoundPauseMenuSubsystem = PauseMenuSubsystem;
+	PauseMenuOpenChangedHandle = PauseMenuSubsystem->OnPauseMenuOpenChanged.AddUObject(
+		this, &UMordecaiPickupPromptWidget::HandlePauseMenuOpenChanged);
+	bSuppressedByPauseMenu = PauseMenuSubsystem->IsMenuOpen();
+	RefreshVisuals();
+}
+
+void UMordecaiPickupPromptWidget::UnbindPauseMenu()
+{
+	if (UMordecaiPauseMenuSubsystem* PauseSub = BoundPauseMenuSubsystem.Get())
+	{
+		if (PauseMenuOpenChangedHandle.IsValid())
+		{
+			PauseSub->OnPauseMenuOpenChanged.Remove(PauseMenuOpenChangedHandle);
+		}
+	}
+	PauseMenuOpenChangedHandle.Reset();
+	BoundPauseMenuSubsystem.Reset();
+}
+
+void UMordecaiPickupPromptWidget::HandlePauseMenuOpenChanged(bool bIsOpen)
+{
+	bSuppressedByPauseMenu = bIsOpen;
+	RefreshVisuals();
 }
 
 void UMordecaiPickupPromptWidget::HandleInputMethodChanged(ECommonInputType NewInputType)
@@ -351,6 +399,7 @@ void UMordecaiPickupPromptWidget::RefreshVisuals()
 {
 	ActiveDeviceFamily = ComputeCurrentDeviceFamily();
 	const bool bShowPickupPrompt = bPromptVisible
+		&& !bSuppressedByPauseMenu
 		&& !FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 
 	if (PromptText)

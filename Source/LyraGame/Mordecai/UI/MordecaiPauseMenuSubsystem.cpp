@@ -39,6 +39,7 @@ void UMordecaiPauseMenuSubsystem::TogglePauseMenu()
 			}
 			PushMenuWidget();
 			FlushLocalPlayerInputOnMenuOpen();
+			OnPauseMenuOpenChanged.Broadcast(true);
 		}
 		else
 		{
@@ -48,6 +49,7 @@ void UMordecaiPauseMenuSubsystem::TogglePauseMenu()
 				UGameplayStatics::SetGamePaused(this, false);
 			}
 			PopMenuWidget();
+			OnPauseMenuOpenChanged.Broadcast(false);
 		}
 	}
 }
@@ -85,6 +87,7 @@ void UMordecaiPauseMenuSubsystem::OpenPauseMenu()
 
 	PushMenuWidget();
 	FlushLocalPlayerInputOnMenuOpen();
+	OnPauseMenuOpenChanged.Broadcast(true);
 }
 
 void UMordecaiPauseMenuSubsystem::ClosePauseMenu()
@@ -107,6 +110,7 @@ void UMordecaiPauseMenuSubsystem::ClosePauseMenu()
 	}
 
 	PopMenuWidget();
+	OnPauseMenuOpenChanged.Broadcast(false);
 }
 
 bool UMordecaiPauseMenuSubsystem::IsMenuOpen() const

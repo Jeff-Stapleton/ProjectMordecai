@@ -13,6 +13,7 @@
 class AMordecaiItemPickup;
 class UCommonInputSubsystem;
 class UMordecaiKeycapWidget;
+class UMordecaiPauseMenuSubsystem;
 class UMordecaiPickupInteractionComponent;
 class UTextBlock;
 class UWidget;
@@ -67,7 +68,13 @@ public:
 	FText GetPromptText() const { return CachedPromptText; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|PickupPrompt")
-	bool IsPromptVisible() const { return bPromptVisible; }
+	bool IsPromptVisible() const { return bPromptVisible && !bSuppressedByPauseMenu; }
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|PickupPrompt")
+	bool IsSuppressedByPauseMenu() const { return bSuppressedByPauseMenu; }
+
+	void BindToPauseMenu(UMordecaiPauseMenuSubsystem* PauseMenuSubsystem);
+	void UnbindPauseMenu();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|PickupPrompt")
 	FText GetActiveInventoryHintText() const;
@@ -124,6 +131,7 @@ private:
 	void BuildDefaultLayout();
 	void BindCommonInput();
 	void UnbindCommonInput();
+	void HandlePauseMenuOpenChanged(bool bIsOpen);
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void HandleGamepadChanged(FName NewGamepadName);
 	EMordecaiKeycapDeviceFamily ComputeCurrentDeviceFamily() const;
@@ -139,13 +147,16 @@ private:
 	TWeakObjectPtr<UMordecaiPickupInteractionComponent> BoundInteraction;
 	TWeakObjectPtr<UCommonInputSubsystem> BoundCommonInput;
 	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;
+	TWeakObjectPtr<UMordecaiPauseMenuSubsystem> BoundPauseMenuSubsystem;
 	FDelegateHandle InputMethodChangedHandle;
 	FDelegateHandle GamepadChangedHandle;
 	FDelegateHandle ThemeChangedHandle;
+	FDelegateHandle PauseMenuOpenChangedHandle;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	TOptional<EMordecaiKeycapDeviceFamily> PreviewDeviceFamilyOverride;
 	EMordecaiKeycapDeviceFamily ActiveDeviceFamily = EMordecaiKeycapDeviceFamily::KeyboardMouse;
 	FText CachedPromptText;
 	bool bPromptVisible = false;
+	bool bSuppressedByPauseMenu = false;
 };

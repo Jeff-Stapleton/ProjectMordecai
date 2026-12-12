@@ -10,6 +10,7 @@
 #include "MordecaiItemPickup.generated.h"
 
 class UMordecaiItemDefinition;
+class UMordecaiPauseMenuSubsystem;
 class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
@@ -126,6 +127,13 @@ private:
 
 	void RefreshNameTag();
 	void EvaluateDistanceTimer();
+	void BindPauseMenu();
+	void UnbindPauseMenu();
+	void HandlePauseMenuOpenChanged(bool bIsOpen);
+
+	TWeakObjectPtr<UMordecaiPauseMenuSubsystem> BoundPauseMenuSubsystem;
+	FDelegateHandle PauseMenuOpenChangedHandle;
+	bool bSuppressedByPauseMenu = false;
 
 	EMordecaiPickupLabelState LabelState = EMordecaiPickupLabelState::Near;
 	bool bLabelFocused = false;

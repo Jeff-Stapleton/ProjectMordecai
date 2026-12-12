@@ -850,3 +850,12 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **Round 5 PM call (2026-12-11, D12):**
   - **D12 (Front-end keycap size):** Follows the Keycap card (`Design/TinTally/ds/project/components/Keycap/README.md:33`): front-end caps are **32 px tall** in hint bars, hint pills, and button leads. Width is sized to the label, with at least **6 design px horizontal padding per side** and a **32 px minimum**, so single-letter caps (`F`) are square (`32x32`). Keep Round 4's **8 px** inter-cap gap. Replaces Round 4's `34 px` minimum and `48.4 px` tall caps.
 - Source: PM calls (2026-12-10 Rounds 1–3; 2026-12-11 Round 5 D12, decided by the coordinator for Jeff for US-112 / issue #111 / PR #254).
+
+---
+
+## 2026-12-12 — PM Call (US-250 / issue #250): Pause veil suppresses both pickup interaction prompt and world pickup NameTag while preserving D20 Inventory hint pill
+
+- While `UMordecaiPauseMenuSubsystem::IsMenuOpen()` is true, both (a) the pickup interaction prompt (`PromptTag`, `PromptText`, `InteractKey` in `UMordecaiPickupPromptWidget`, with `IsPromptVisible() == false`) and (b) the screen-space world pickup tag (`AMordecaiItemPickup::NameTag` / `UMordecaiPickupLabelWidget`) are hidden so neither prompt nor focused `[F]` world pickup tag bleeds through under the pause veil.
+- `UMordecaiPickupPromptWidget`'s persistent `[I] Inventory` / `[Menu] Menu` `HintPill` remains visible on `UI.Layer.Game` per the Tin Tally `PauseShell` / `InteractPrompt` D20 always-visible HUD rule.
+- Both restore immediately on pause close if the player is still in range of a pickup (unless suppressed by `-MordecaiMarketingCapture`).
+- Source: PM call (2026-12-12, US-250 / issue #250).

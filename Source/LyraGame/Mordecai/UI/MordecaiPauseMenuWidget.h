@@ -22,6 +22,7 @@ class UUserWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiPauseMenuSubsystem;
 class UMordecaiTabButton;
+class UMordecaiTabChromePanel;
 class UMordecaiUIThemeSubsystem;
 struct FBindUIActionArgs;
 
@@ -262,7 +263,7 @@ private:
 	TObjectPtr<UOverlay> ContentPlateChrome;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UCanvasPanel> TabChromeLayer;
+	TObjectPtr<UMordecaiTabChromePanel> TabChromePanel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> SelectedTabJoinBridge;

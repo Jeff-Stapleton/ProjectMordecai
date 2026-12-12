@@ -10,6 +10,8 @@
 
 class UMordecaiPauseMenuWidget;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMordecaiPauseMenuOpenChanged, bool /*bIsOpen*/);
+
 /**
  * UMordecaiPauseMenuSubsystem
  *
@@ -68,6 +70,9 @@ public:
 	/** Direct access to the menu state (for tests). */
 	FMordecaiPauseMenuState& GetMenuState() { return MenuState; }
 	const FMordecaiPauseMenuState& GetMenuState() const { return MenuState; }
+
+	/** Broadcast whenever the pause menu transitions open (true) or closed (false) (US-250 / issue #250). */
+	FOnMordecaiPauseMenuOpenChanged OnPauseMenuOpenChanged;
 
 private:
 	void PushMenuWidget();

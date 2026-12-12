@@ -40,6 +40,7 @@
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiSkillTreeWidget.h"
 #include "Mordecai/UI/MordecaiTabButton.h"
+#include "Mordecai/UI/MordecaiTabChromePanel.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeBinding.h"
@@ -771,41 +772,35 @@ void UMordecaiPauseMenuWidget::EnsureDefaultLayout()
 	PrevTabKey = AddShoulderCap(TEXT("PrevTabKey"), HAlign_Left, EKeys::Gamepad_LeftShoulder);
 	NextTabKey = AddShoulderCap(TEXT("NextTabKey"), HAlign_Right, EKeys::Gamepad_RightShoulder);
 
-	TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TabBar"));
-	if (UOverlaySlot* TabBarSlot = TabBarOverlay->AddChildToOverlay(TabBar))
+	// Same-frame chrome panel hosting TabBar + active-tab enamel join bridge + open-bottom focus ring (.tt-focus--own).
+	// Arranging TabBar first inside OnArrangeChildren positions both chrome overlays in the same Slate frame (issue #251).
+	TabChromePanel = WidgetTree->ConstructWidget<UMordecaiTabChromePanel>(
+		UMordecaiTabChromePanel::StaticClass(), TEXT("TabChromePanel"));
+	TabChromePanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	TabChromePanel->SetClipping(EWidgetClipping::Inherit);
+	if (UOverlaySlot* ChromePanelSlot = TabBarOverlay->AddChildToOverlay(TabChromePanel))
 	{
-		TabBarSlot->SetHorizontalAlignment(HAlign_Center);
-		TabBarSlot->SetVerticalAlignment(VAlign_Fill);
-		TabBarSlot->SetPadding(FMargin(0.f));
+		ChromePanelSlot->SetHorizontalAlignment(HAlign_Fill);
+		ChromePanelSlot->SetVerticalAlignment(VAlign_Fill);
+		ChromePanelSlot->SetPadding(FMargin(0.f));
 	}
 
-	// Chrome overlay above TabBar for the active-tab enamel join bridge and open-bottom focus ring (.tt-focus--own).
-	TabChromeLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TabChromeLayer"));
-	TabChromeLayer->SetVisibility(ESlateVisibility::HitTestInvisible);
-	TabChromeLayer->SetClipping(EWidgetClipping::Inherit);
-	if (UOverlaySlot* ChromeLayerSlot = TabBarOverlay->AddChildToOverlay(TabChromeLayer))
-	{
-		ChromeLayerSlot->SetHorizontalAlignment(HAlign_Fill);
-		ChromeLayerSlot->SetVerticalAlignment(VAlign_Fill);
-	}
+	TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TabBar"));
+	TabChromePanel->AddChild(TabBar);
 
 	SelectedTabJoinBridge = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("SelectedTabJoinBridge"));
 	SelectedTabJoinBridge->SetVisibility(ESlateVisibility::Collapsed);
-	if (UCanvasPanelSlot* BridgeSlot = TabChromeLayer->AddChildToCanvas(SelectedTabJoinBridge))
-	{
-		BridgeSlot->SetAutoSize(false);
-	}
+	TabChromePanel->AddChild(SelectedTabJoinBridge);
 
 	// Open-bottom folder tab focus ring (.tt-focus--own): 2 px Ink keyline outside 3 px Focus stroke,
 	// clipped at the bottom edge of the tab so the fused folder join stays open.
 	TabFocusRing = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("TabFocusRing"));
 	TabFocusRing->SetVisibility(ESlateVisibility::Collapsed);
 	TabFocusRing->SetClipping(EWidgetClipping::ClipToBounds);
-	if (UCanvasPanelSlot* FocusSlot = TabChromeLayer->AddChildToCanvas(TabFocusRing))
-	{
-		FocusSlot->SetAutoSize(false);
-	}
+	TabChromePanel->AddChild(TabFocusRing);
+
+	TabChromePanel->SetChromeWidgets(TabBar, SelectedTabJoinBridge, TabFocusRing);
 
 	TabFocusRingKeyline = WidgetTree->ConstructWidget<UBorder>(
 		UBorder::StaticClass(), TEXT("TabFocusRingKeyline"));
@@ -1418,7 +1413,7 @@ bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry()
 {
 	bool bChanged = false;
 
-	auto SetSlotGeometry = [&bChanged](UWidget* Widget, bool bVisible, const FVector2D& Pos, const FVector2D& Size)
+	auto SetChromeVisibility = [&bChanged](UWidget* Widget, bool bVisible)
 	{
 		if (!Widget)
 		{
@@ -1430,101 +1425,25 @@ bool UMordecaiPauseMenuWidget::SyncTabChromeGeometry()
 			Widget->SetVisibility(DesiredVis);
 			bChanged = true;
 		}
-		if (!bVisible)
-		{
-			return;
-		}
-		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
-		{
-			const FVector2D CurrentPos = CanvasSlot->GetPosition();
-			const FVector2D CurrentSize = CanvasSlot->GetSize();
-			if (!CurrentPos.Equals(Pos, 0.25f) || !CurrentSize.Equals(Size, 0.25f))
-			{
-				CanvasSlot->SetPosition(Pos);
-				CanvasSlot->SetSize(Size);
-				bChanged = true;
-			}
-		}
 	};
 
-	if (!TabChromeLayer || !TabBar)
+	if (!TabChromePanel || !TabBar)
 	{
-		SetSlotGeometry(SelectedTabJoinBridge, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
-		SetSlotGeometry(TabFocusRing, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
+		SetChromeVisibility(SelectedTabJoinBridge, false);
+		SetChromeVisibility(TabFocusRing, false);
 		return bChanged;
 	}
 
-	const FGeometry& ChromeGeo = TabChromeLayer->GetCachedGeometry();
-	const FVector2D ChromeSize = ChromeGeo.GetLocalSize();
-	if (ChromeSize.X <= 1.f || ChromeSize.Y <= 1.f)
-	{
-		SetSlotGeometry(SelectedTabJoinBridge, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
-		SetSlotGeometry(TabFocusRing, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
-		return bChanged;
-	}
-
-	// Derive both join bridge and focus ring directly from measured button Slate geometry
-	// so hover lift (53 px), press sink (47 px), idle (50 px) and active (56 px) are tracked live.
-	auto ComputeButtonLocalRect = [&ChromeGeo](
-		const UMordecaiTabButton* Button,
-		FVector2D& OutTL,
-		FVector2D& OutSize) -> bool
-	{
-		if (!Button)
-		{
-			return false;
-		}
-		const FGeometry& BtnGeo = Button->GetCachedGeometry();
-		if (BtnGeo.GetLocalSize().X <= 1.f || BtnGeo.GetLocalSize().Y <= 1.f)
-		{
-			return false;
-		}
-		const FVector2D RawTL = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(FVector2D::ZeroVector));
-		const FVector2D RawBR = ChromeGeo.AbsoluteToLocal(BtnGeo.LocalToAbsolute(BtnGeo.GetLocalSize()));
-		const float VisualInset = FMath::Max(0.f, Button->GetVisualTopInset());
-		const float Height = FMath::Max(0.f, RawBR.Y - RawTL.Y);
-		const float ClampedInset = FMath::Min(VisualInset, FMath::Max(0.f, Height - 1.f));
-		OutTL = FVector2D(RawTL.X, RawTL.Y + ClampedInset);
-		OutSize = FVector2D(FMath::Max(0.f, RawBR.X - RawTL.X), FMath::Max(0.f, Height - ClampedInset));
-		return OutSize.X > 1.f && OutSize.Y > 1.f;
-	};
-
-	// Selected tab enamel join bridge: erases both the button's bottom outline and the plate's top outline
-	// so the cream enamel fuses directly with the plate rim while leaving vertical tab outlines continuous.
 	const float OutlineW = CurrentTheme == EMordecaiUITheme::HighContrast ? 4.f : 3.f;
-	FVector2D ActiveTL = FVector2D::ZeroVector;
-	FVector2D ActiveSize = FVector2D::ZeroVector;
-	if (ComputeButtonLocalRect(FindTabButton(TabModel.ActiveTabId), ActiveTL, ActiveSize))
-	{
-		const FVector2D BridgePos(
-			ActiveTL.X + OutlineW,
-			ActiveTL.Y + ActiveSize.Y - OutlineW - 1.f);
-		const FVector2D BridgeSize(
-			FMath::Max(0.f, ActiveSize.X - 2.f * OutlineW),
-			2.f * OutlineW + 1.f);
-		SetSlotGeometry(SelectedTabJoinBridge, BridgeSize.X > 1.f, BridgePos, BridgeSize);
-	}
-	else
-	{
-		SetSlotGeometry(SelectedTabJoinBridge, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
-	}
+	UMordecaiTabButton* ActiveButton = FindTabButton(TabModel.ActiveTabId);
+	UMordecaiTabButton* FocusButton = ResolveFocusRingTargetButton();
 
-	// Open-bottom focus ring (.tt-focus--own): wraps the focused tab by 5 px on Left/Top/Right and ends flush at bottom.
-	FVector2D FocusTL = FVector2D::ZeroVector;
-	FVector2D FocusSize = FVector2D::ZeroVector;
-	if (ComputeButtonLocalRect(ResolveFocusRingTargetButton(), FocusTL, FocusSize))
+	SetChromeVisibility(SelectedTabJoinBridge, ActiveButton != nullptr);
+	SetChromeVisibility(TabFocusRing, FocusButton != nullptr);
+
+	if (TabChromePanel->SetChromeTargets(ActiveButton, FocusButton, OutlineW, PauseFocusRingOutset))
 	{
-		const FVector2D RingPos(
-			FocusTL.X - PauseFocusRingOutset,
-			FocusTL.Y - PauseFocusRingOutset);
-		const FVector2D RingSize(
-			FocusSize.X + 2.f * PauseFocusRingOutset,
-			FocusSize.Y + PauseFocusRingOutset);
-		SetSlotGeometry(TabFocusRing, true, RingPos, RingSize);
-	}
-	else
-	{
-		SetSlotGeometry(TabFocusRing, false, FVector2D::ZeroVector, FVector2D::ZeroVector);
+		bChanged = true;
 	}
 
 	return bChanged;

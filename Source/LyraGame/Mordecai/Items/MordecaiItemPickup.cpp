@@ -5,6 +5,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -14,6 +15,7 @@
 #include "Mordecai/Items/MordecaiItemLibrary.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
+#include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiItemPickup)
@@ -54,6 +56,7 @@ void AMordecaiItemPickup::BeginPlay()
 {
 	Super::BeginPlay();
 
+	BindPauseMenu();
 	RefreshNameTag();
 
 	if (PickupTrigger)
@@ -76,6 +79,7 @@ void AMordecaiItemPickup::BeginPlay()
 
 void AMordecaiItemPickup::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UnbindPauseMenu();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(DistanceCheckTimer);
@@ -251,13 +255,47 @@ void AMordecaiItemPickup::OnTriggerEndOverlap(UPrimitiveComponent* OverlappedCom
 	}
 }
 
+void AMordecaiItemPickup::BindPauseMenu()
+{
+	UnbindPauseMenu();
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UMordecaiPauseMenuSubsystem* PauseSub = GI->GetSubsystem<UMordecaiPauseMenuSubsystem>())
+		{
+			BoundPauseMenuSubsystem = PauseSub;
+			PauseMenuOpenChangedHandle = PauseSub->OnPauseMenuOpenChanged.AddUObject(
+				this, &AMordecaiItemPickup::HandlePauseMenuOpenChanged);
+			bSuppressedByPauseMenu = PauseSub->IsMenuOpen();
+		}
+	}
+}
+
+void AMordecaiItemPickup::UnbindPauseMenu()
+{
+	if (UMordecaiPauseMenuSubsystem* PauseSub = BoundPauseMenuSubsystem.Get())
+	{
+		if (PauseMenuOpenChangedHandle.IsValid())
+		{
+			PauseSub->OnPauseMenuOpenChanged.Remove(PauseMenuOpenChangedHandle);
+		}
+	}
+	PauseMenuOpenChangedHandle.Reset();
+	BoundPauseMenuSubsystem.Reset();
+}
+
+void AMordecaiItemPickup::HandlePauseMenuOpenChanged(bool bIsOpen)
+{
+	bSuppressedByPauseMenu = bIsOpen;
+	RefreshNameTag();
+}
+
 void AMordecaiItemPickup::RefreshNameTag()
 {
 	if (!NameTag)
 	{
 		return;
 	}
-	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested())
+	if (FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested() || bSuppressedByPauseMenu)
 	{
 		NameTag->SetVisibility(false);
 		NameTag->SetHiddenInGame(true);
@@ -267,12 +305,15 @@ void AMordecaiItemPickup::RefreshNameTag()
 		}
 		return;
 	}
+	NameTag->SetVisibility(true);
+	NameTag->SetHiddenInGame(false);
 	if (!NameTag->GetUserWidgetObject() && GetWorld() && !IsRunningDedicatedServer())
 	{
 		NameTag->InitWidget();
 	}
 	if (UMordecaiPickupLabelWidget* LabelWidget = GetPickupLabelWidget())
 	{
+		LabelWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 		LabelWidget->ConfigureItem(GetItemDisplayName(), GetItemRarity(), IsItemUnidentified());
 		LabelWidget->SetLabelState(LabelState);
 	}

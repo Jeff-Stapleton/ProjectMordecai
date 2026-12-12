@@ -11,7 +11,9 @@
 #include "Components/WidgetComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Tests/AutomationCommon.h"
 
 #include "Mordecai/Items/MordecaiItemDefinition.h"
@@ -253,6 +255,10 @@ bool FMordecai_UI_PickupPrompt_HiddenWhilePauseMenuOpenAndRestoredOnClose::RunTe
 		return true;
 	}
 	UWorld* World = WorldWrapper.GetTestWorld();
+	if (World)
+	{
+		World->InitializeActorsForPlay(FURL());
+	}
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	UMordecaiPauseMenuSubsystem* PauseSub = GameInstance ? GameInstance->GetSubsystem<UMordecaiPauseMenuSubsystem>() : nullptr;
 	if (!TestNotNull("pause menu subsystem exists", PauseSub))
@@ -279,11 +285,22 @@ bool FMordecai_UI_PickupPrompt_HiddenWhilePauseMenuOpenAndRestoredOnClose::RunTe
 	Pickup->ItemDefinition = MakeDef(FName("HealthPotion"), TEXT("Health Potion"));
 	Pickup->DispatchBeginPlay();
 
-	UMordecaiPickupPromptWidget* Widget = CreateWidget<UMordecaiPickupPromptWidget>(GameInstance, UMordecaiPickupPromptWidget::StaticClass());
+	APlayerController* PC = World->SpawnActor<APlayerController>(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	ULocalPlayer* LocalPlayer = NewObject<ULocalPlayer>(GEngine);
+	if (!TestNotNull("player controller spawned", PC))
+	{
+		return true;
+	}
+	PC->Player = LocalPlayer;
+	LocalPlayer->PlayerController = PC;
+
+	UMordecaiPickupPromptWidget* Widget = NewObject<UMordecaiPickupPromptWidget>(World);
 	if (!TestNotNull("pickup prompt widget created", Widget))
 	{
 		return true;
 	}
+	Widget->SetPlayerContext(FLocalPlayerContext(LocalPlayer, World));
+	Widget->Initialize();
 	TSharedRef<SWidget> PromptSlate = Widget->TakeWidget();
 	(void)PromptSlate;
 	Widget->BindToInteraction(Interaction);
