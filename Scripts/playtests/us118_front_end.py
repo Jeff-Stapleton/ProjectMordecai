@@ -801,7 +801,7 @@ class Us118FrontEndRun(kit.PlaytestRun):
                     return "FAIL", "MordecaiLoadingScreen: shown missing from game.log", None
                 if "CountingMachine" not in log_text:
                     return "FAIL", "diorama relic actor name ('CountingMachine') missing from game.log", None
-                tip_matches = re.findall(r"MordecaiLoadingScreen: shown \([^)]+\) tip=(.+)", log_text)
+                tip_matches = re.findall(r"MordecaiLoadingScreen: (?:shown \([^)]+\) )?tip=(.+)", log_text)
                 if tip_matches:
                     logged_tip = tip_matches[-1].strip()
                     if logged_tip not in EXACT_LOADING_TIPS:
