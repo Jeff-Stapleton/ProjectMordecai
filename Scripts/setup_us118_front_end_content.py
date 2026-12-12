@@ -466,8 +466,8 @@ def _build_mordecai_backdrop_sublevel(mats, tokens):
         )
         a.set_actor_label(label)
         a.set_actor_scale3d(unreal.Vector(*scale))
-        if tags:
-            a.set_editor_property("tags", [unreal.Name(t) for t in tags])
+        all_tags = [unreal.Name(label)] + [unreal.Name(t) for t in tags]
+        a.set_editor_property("tags", all_tags)
         comp = a.static_mesh_component
         comp.set_mobility(unreal.ComponentMobility.STATIC)
         comp.set_static_mesh(mesh)
@@ -549,7 +549,7 @@ def _build_mordecai_backdrop_sublevel(mats, tokens):
     dir_light.set_actor_label("FE_Diorama_KeyLight")
     dir_comp = dir_light.light_component
     dir_comp.set_mobility(unreal.ComponentMobility.MOVABLE)
-    dir_comp.set_intensity(3.4)
+    dir_comp.set_intensity(6.2)
     dir_comp.set_light_color(tokens["world-light"])
 
     sky_light = actor_sub.spawn_actor_from_class(
@@ -563,7 +563,7 @@ def _build_mordecai_backdrop_sublevel(mats, tokens):
     sky_comp.set_editor_property("real_time_capture", False)
     sky_comp.set_editor_property("lower_hemisphere_is_black", False)
     sky_comp.set_editor_property("lower_hemisphere_color", tokens["world-night"])
-    sky_comp.set_intensity(0.85)
+    sky_comp.set_intensity(1.8)
     sky_comp.set_light_color(tokens["biome-crystal"])
 
     # Light pool & locked exposure via PostProcessVolume (no point lights)
@@ -580,9 +580,9 @@ def _build_mordecai_backdrop_sublevel(mats, tokens):
     settings.set_editor_property("override_auto_exposure_max_brightness", True)
     settings.set_editor_property("auto_exposure_max_brightness", 1.0)
     settings.set_editor_property("override_auto_exposure_bias", True)
-    settings.set_editor_property("auto_exposure_bias", 0.45)
+    settings.set_editor_property("auto_exposure_bias", 0.95)
     settings.set_editor_property("override_vignette_intensity", True)
-    settings.set_editor_property("vignette_intensity", 0.55)
+    settings.set_editor_property("vignette_intensity", 0.40)
     ppv.set_editor_property("settings", settings)
 
     # 7. AMordecaiFrontEndBackdropCamera — exact game diorama pitch (-50, 0, 0), FOV 60, no sway, no Title dolly.

@@ -50,6 +50,9 @@ public:
 	/** Populate fallback UMordecaiBoundActionButton entries ONLY when no ActionRouter exists. */
 	void EnsureFallbackEntriesPopulated();
 
+	/** Gallery-only helper: populate preview buttons directly for standalone fixture captures. */
+	void PopulatePreviewEntries(const TArray<FMordecaiBoundActionHintSpec>& InHints);
+
 	/** True when an active UCommonUIActionRouterBase is available for this widget's player/game instance. */
 	bool HasActiveActionRouter() const;
 

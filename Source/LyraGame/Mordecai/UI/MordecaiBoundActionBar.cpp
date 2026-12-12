@@ -137,6 +137,16 @@ void UMordecaiBoundActionBar::EnsureFallbackEntriesPopulated()
 	}
 }
 
+void UMordecaiBoundActionBar::PopulatePreviewEntries(const TArray<FMordecaiBoundActionHintSpec>& InHints)
+{
+	if (!RetainedActionsTable)
+	{
+		RetainedActionsTable = GetFrontEndActionsDataTable();
+	}
+	FallbackHints = InHints;
+	PopulateFallbackEntries();
+}
+
 void UMordecaiBoundActionBar::ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors)
 {
 	CurrentTheme = Theme;

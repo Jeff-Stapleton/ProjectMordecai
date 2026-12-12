@@ -2235,6 +2235,7 @@ namespace
 			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
 		if (Title)
 		{
+			Title->ActivateWidget();
 			Title->ApplyExplicitTheme(Theme, Colors);
 			if (UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton())
 			{
@@ -2341,6 +2342,7 @@ namespace
 		{
 			Screen->SetSuppressDefaultSessionStart(true);
 			Screen->SetExpeditionsDirect(LoadPackagedFrontEndPlaylists(), true);
+			Screen->ActivateWidget();
 			Screen->ApplyExplicitTheme(Theme, Colors);
 		}
 	}
@@ -2366,6 +2368,7 @@ namespace
 			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
 		if (Title)
 		{
+			Title->ActivateWidget();
 			Title->ApplyExplicitTheme(Theme, Colors);
 		}
 	}
@@ -2428,7 +2431,7 @@ namespace
 			}
 			UMordecaiBoundActionBar* Bar = Tree->ConstructWidget<UMordecaiBoundActionBar>(
 				UMordecaiBoundActionBar::StaticClass(), FName(Name));
-			Bar->SetFallbackHints(Specs);
+			Bar->PopulatePreviewEntries(Specs);
 			Bar->ApplyExplicitTheme(Theme, Colors);
 			for (UMordecaiBoundActionButton* Btn : Bar->GetActionButtons())
 			{

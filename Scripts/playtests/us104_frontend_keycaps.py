@@ -62,11 +62,23 @@ def _expected_gamepad_family(gamepad_name):
     return "xbox"
 
 
+ARENA_HUD_KEYCAP_OWNERS = frozenset({
+    "SpellCooldownA",
+    "SpellCooldownB",
+    "SpellCooldownC",
+    "SpellCooldownD",
+    "PickupPrompt",
+    "EquippedWeaponWidget",
+})
+
+
 def _collect_visible_frontend_keycaps(state):
     """Return normalized list of visible front-end keycap entries from widgets[] or focus.action_widgets."""
     keycaps = []
     for w in state.get("widgets") or []:
         if not isinstance(w, dict):
+            continue
+        if (w.get("owner") or "") in ARENA_HUD_KEYCAP_OWNERS:
             continue
         kc = w.get("keycap")
         if isinstance(kc, dict) and kc.get("valid") and kc.get("visible", True):

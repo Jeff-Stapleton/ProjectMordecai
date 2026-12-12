@@ -50,6 +50,23 @@ namespace
 		const FString Name = Actor->GetName();
 		return Name.Contains(TEXT("CountingMachine")) || Name.Contains(TEXT("Relic"));
 	}
+
+	FString GetStableDioramaActorName(const AActor* Actor)
+	{
+		if (!IsValid(Actor))
+		{
+			return FString();
+		}
+		for (const FName& Tag : Actor->Tags)
+		{
+			const FString TagStr = Tag.ToString();
+			if (TagStr.StartsWith(TEXT("FE_Diorama_")))
+			{
+				return TagStr;
+			}
+		}
+		return Actor->GetName();
+	}
 }
 
 AMordecaiFrontEndBackdropCamera::AMordecaiFrontEndBackdropCamera(const FObjectInitializer& ObjectInitializer)
@@ -141,7 +158,7 @@ void AMordecaiFrontEndBackdropCamera::LogDioramaRelicActorsOnce()
 		}
 		if (IsRelicActor(Actor))
 		{
-			RelicNames.Add(Actor->GetName());
+			RelicNames.Add(GetStableDioramaActorName(Actor));
 		}
 	}
 	RelicNames.Sort();
@@ -250,10 +267,10 @@ bool AMordecaiFrontEndBackdropCamera::ComputeIslandScreenBounds(
 		{
 			continue;
 		}
-		OutIslandActors.Add(Actor->GetName());
+		OutIslandActors.Add(GetStableDioramaActorName(Actor));
 		if (IsRelicActor(Actor))
 		{
-			OutRelicActors.Add(Actor->GetName());
+			OutRelicActors.Add(GetStableDioramaActorName(Actor));
 		}
 
 		FVector Origin = FVector::ZeroVector;

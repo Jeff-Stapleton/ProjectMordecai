@@ -182,6 +182,7 @@ def label_proof(state):
 
 def _marketing_extra_args(movie_dir=None, capture_dir=None, theme="Diorama"):
     exec_cmds = ab.pb.quote_value(
+        "r.EnableDrawDebugHelpers 0,"
         "Mordecai.Debug.DrawMeleeHitShapes 0,"
         "ShowFlag.TextRender 0,t.MaxFPS 30,r.SetRes 1920x1080w"
     )

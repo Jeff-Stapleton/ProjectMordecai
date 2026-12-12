@@ -1050,7 +1050,6 @@ class FakeWorld:
                         w.mordecai_frontend_screen = "arena"
                         w.map = DEFAULT_MAP
                         w.experience = DEFAULT_EXPERIENCE
-                        w.has_pawn = True
                         w.pawn_lost = False
                     self.events.append((self.real_time() + 0.15, _finish_load))
                 return

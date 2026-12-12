@@ -40,7 +40,7 @@ import playtest_boot as pb  # noqa: E402
 import playtest_kit as kit  # noqa: E402
 
 UNREAL_PAK = r"C:\Users\jeffd\Documents\Gamedev\UnrealEngine\Engine\Binaries\Win64\UnrealPak.exe"
-PAKS_DIR = os.path.join(REPO_ROOT, "PackagedBuilds", "Playtest", "Windows", "LyraGame", "Content", "Paks")
+PAKS_DIR = os.path.join(REPO_ROOT, "PackagedBuilds", "Playtest", "Windows", "ProjectMordecai", "Content", "Paks")
 FORBIDDEN_COOKED_TOKENS = ("da_frontend", "da_exampleplaylist", "lyraexamplecontent")
 NEW_GALLERY_FIXTURES = ("FrontEndBackdrop", "DevCards", "BoundActionBar")
 THEMES = ("diorama", "high-contrast")
@@ -207,6 +207,7 @@ def verify_real_level_backdrops(out_dir):
                     "-ResX=1920",
                     "-ResY=1080",
                     "-WINDOWED",
+                    f"-ExecCmds={pb.quote_value('r.SetRes 1920x1080w')}",
                     f"-MordecaiUITheme={theme_arg}",
                 ),
             )
@@ -292,10 +293,14 @@ def capture_new_gallery_fixtures(out_dir, commit_sha):
             log_path = os.path.join(gal_dir, f"_{comp}_{t_slug}.log")
             cmd = [
                 exe,
+                pb.MOVEMENT_TEST_MAP,
+                "-game",
+                "-unattended",
                 "-windowed",
                 "-ResX=1920",
                 "-ResY=1080",
-                "-nosplash",
+                "-ForceRes",
+                "-NoSplash",
                 "-nosound",
                 "-NOSCREENMESSAGES",
                 "-TinTallyGallery",
