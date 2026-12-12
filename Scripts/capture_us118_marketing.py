@@ -344,7 +344,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     os.makedirs(args.out_dir, exist_ok=True)
-    dpi_info = capture_dpi.init_dpi_awareness()
+    dpi_info = capture_dpi.make_dpi_aware()
     print(f"[US118Marketing] DPI awareness: {dpi_info}")
 
     clip_info = capture_frontend_clip(args.out_dir)
@@ -386,7 +386,7 @@ def main(argv=None):
         "",
         f"- **Status:** {'PASS' if all_passed else 'FAIL'}",
         f"- **Clip:** `us118_frontend_flow.mp4` ({clip_info['probe'].get('width')}x{clip_info['probe'].get('height')}, "
-        f"{clip_info['probe'].get('duration_s')}s, sha256 `{clip_info['sha256'][:16]}...`, "
+        f"{clip_info['probe'].get('duration_seconds')}s, sha256 `{clip_info['sha256'][:16]}...`, "
         f"blackdetect={'PASS' if clip_info['blackdetect']['passed'] else 'FAIL'})",
     ]
     for name, st in stills_info.items():
