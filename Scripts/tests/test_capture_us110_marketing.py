@@ -259,6 +259,7 @@ class CaptureUS110MarketingTests(unittest.TestCase):
                 "name": "EnemyTag_Attacker",
                 "visible": True,
                 "critical_brackets_visible": True,
+                "riposte_visible": True,
                 "tag_column_visible": False,
                 "texts": ["Riposte"],
             },
@@ -353,6 +354,74 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         self.assertFalse(cm._starburst_overlaps_bracket_corner([930, 300, 60, 60], brackets))
         # Cleanly clear to the left of brackets
         self.assertFalse(cm._starburst_overlaps_bracket_corner([800, 440, 60, 60], brackets))
+
+    def test_marketing_label_proof_crit_window_requires_riposte_visible_and_text(self):
+        # Missing riposte_visible (False) must FAIL even when critical_brackets_visible is True
+        no_riposte_flag = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "riposte_visible": False,
+                "tag_column_visible": False,
+                "texts": ["Riposte"],
+            },
+        ])
+        res_flag = cm._marketing_label_proof(no_riposte_flag, allow_crit_brackets=True)
+        self.assertFalse(res_flag["passed"], f"riposte_visible=False must FAIL: {res_flag}")
+        self.assertFalse(res_flag.get("riposte_shown", False))
+
+        # Missing "Riposte" text must FAIL even when riposte_visible is True
+        no_riposte_text = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "riposte_visible": True,
+                "tag_column_visible": False,
+                "texts": ["F"],
+            },
+        ])
+        res_text = cm._marketing_label_proof(no_riposte_text, allow_crit_brackets=True)
+        self.assertFalse(res_text["passed"], f"missing 'Riposte' text must FAIL: {res_text}")
+        self.assertFalse(res_text.get("riposte_shown", False))
+
+        # Valid: critical_brackets_visible=True, riposte_visible=True, tag_column_visible=False, "Riposte" present
+        valid = _clean_marketing_state(widgets=[
+            {
+                "class": "MordecaiEnemyIndicatorWidget",
+                "name": "EnemyTag_Attacker",
+                "visible": True,
+                "critical_brackets_visible": True,
+                "riposte_visible": True,
+                "tag_column_visible": False,
+                "texts": ["Riposte"],
+            },
+        ])
+        res_ok = cm._marketing_label_proof(valid, allow_crit_brackets=True)
+        self.assertTrue(res_ok["passed"], res_ok)
+        self.assertTrue(res_ok.get("riposte_shown"))
+
+    def test_marketing_label_proof_require_damage_pops_rejects_zero_pops(self):
+        no_pops = _clean_marketing_state(widgets=[])
+        res_zero = cm._marketing_label_proof(no_pops, require_damage_pops=True)
+        self.assertFalse(res_zero["passed"], f"zero damage pops must FAIL when required: {res_zero}")
+        self.assertEqual(res_zero["visible_damage_pops"], 0)
+
+        one_pop = _clean_marketing_state(widgets=[
+            {
+                "name": "DamagePop_00",
+                "class": "MordecaiDamagePopWidget",
+                "visible": True,
+                "texts": ["20"],
+                "sequence_id": 1,
+            },
+        ])
+        res_one = cm._marketing_label_proof(one_pop, require_damage_pops=True)
+        self.assertTrue(res_one["passed"], res_one)
+        self.assertEqual(res_one["visible_damage_pops"], 1)
 
 
 if __name__ == "__main__":
