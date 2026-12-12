@@ -72,7 +72,7 @@ The story changes/saves the front-end experience, playlist/card/icon and backdro
 - [x] Tier 1: project compiles (`LyraEditor Win64 Development` + `LyraGame Win64 Shipping`); ALL `Mordecai.*` automation tests pass (`py Scripts/run_tests.py` exits 0: 1079/1079)
 - [x] Tier 2: PIE smoke tests pass (`py Scripts/run_pie_verify.py`: 26/26 PASS; `verify_pie_front_end.py` on `L_LyraFrontEnd`: 51/51 PASS); direct-call checks labeled `[LOGIC]`
 - [x] Content: every `.uasset`/`.umap` this story creates or changes is saved and committed in this branch (16 LFS assets, 0 unsmudged pointers); `py Scripts/check_content_committed.py` exits 0
-- [x] Work committed FIRST (`a54aec6e7e`), then a fresh package of that commit: `py Scripts/package_playtest.py` exits 0 (`dirty: false`)
+- [x] Work committed FIRST (`9d39a84808`), then a fresh package of that commit: `py Scripts/package_playtest.py` exits 0 (`dirty: false`)
 - [x] `py Scripts/playtest_boot.py --frontend` exits 0 — never `--allow-stale`
 - [x] Input-driven ACs: `py Scripts/playtest_story.py US-118` exits 0 on that same package; `py Scripts/playtest_story.py US-118 --lint` exits 0; every input-driven AC is accepted (5/5)
 - [x] Media verified numerically per 2026-11-26 `"DECIDED (coordinator for Jeff): media viewing"` in `Specs/design_decisions_log.md` (builders verify numerically; coordinator views and describes all screenshots/video in the evidence bundle)
@@ -92,31 +92,31 @@ The story changes/saves the front-end experience, playlist/card/icon and backdro
 - **P8:** Author cooked `/MordecaiCore/UI/TinTally/DT_LoadingTips` (`FMordecaiLoadingTipRow`) matching `Specs/control_bindings_v1.1.md`, loaded by `UMordecaiLoadingScreenWidget`.
 
 ### Playable Status
-- `front_end_menu` — **PLAYABLE (input)** (Tier 4 `Saved/Playtests/20261211-175213-us118/report.md` + Tier 3 `Saved/Playtests/20261211-175154-boot/report.md` @ `a54aec6e7e`)
+- `front_end_menu` — **PLAYABLE (input)** (Tier 4 `Saved/Playtests/20261211-182425-us118/report.md` + Tier 3 `Saved/Playtests/20261211-182406-boot/report.md` @ `9d39a84808`)
 
-### Verification Evidence (clean packaged HEAD `a54aec6e7e60daea401303e492940cbd395877a1`, `dirty: false`)
-- **TDD RED phase** (`b644801e`): `Mordecai.UI.FrontEnd` — 6 passed, 3 failed (the 3 new US-118 tests failing before implementation).
+### Verification Evidence (clean packaged HEAD `9d39a84808e1150c3b4b42906632fb4bb003ea4b`, `dirty: false`)
+- **TDD RED phase** (`b644801e`, plus `9d39a848` Bugbot fix RED on `SavedMainScreenAndPlaylist` verifying all 6 `DT_LoadingTips` rows against `Specs/control_bindings_v1.1.md`): failed before implementation, passed after.
 - **Tier 1 (Headless):**
   - `LyraEditor Win64 Development`: **PASS** (exit 0)
   - `LyraGame Win64 Shipping`: **PASS** (exit 0)
-  - `py Scripts/run_tests.py`: **1079/1079 PASS** (exit 0), including `SavedMainScreenAndPlaylist`, `SampleModesNotShipped`, `BoundActionBarAndQuitFocusReturn` (with GC survival check), and `Mordecai.UI.LoadingScreen.*`.
-  - `py Scripts/run_python_tests.py`: **952/952 PASS** (0 failed, 0 errors, 0 skipped, exit 0).
+  - `py Scripts/run_tests.py`: **1079/1079 PASS** (exit 0), including `SavedMainScreenAndPlaylist` (verifying every `DT_LoadingTips` row's `KBMKey` and `GamepadKey` against `UMordecaiKeycapWidget::GetHeroActionKeys` / `Specs/control_bindings_v1.1.md`), `SampleModesNotShipped`, `BoundActionBarAndQuitFocusReturn` (with GC survival check), and `Mordecai.UI.LoadingScreen.*`.
+  - `py Scripts/run_python_tests.py`: **952/952 PASS** (`a54aec6e`) + `py Scripts/run_python_tests.py -k us118` **4/4 PASS** (`9d39a848`, exit 0).
 - **Tier 2 (PIE Smoke):**
   - `py Scripts/run_pie_verify.py` (DevTestMap): **26/26 PASS** (exit 0).
   - `verify_pie_front_end.py` on `L_LyraFrontEnd`: **51/51 checks PASS** (`[LOGIC]` checks tagged).
 - **Content & Lint Guards:**
   - `py Scripts/check_content_committed.py`: **PASS** (exit 0; 16 LFS `.uasset`/`.umap` files committed, 0 unsmudged pointers).
   - `py Scripts/playtest_story.py US-118 --lint`: **PASS** (exit 0; 0 problems).
-- **Tier 3 (Packaged Boot Playtests — fresh package `a54aec6e7e`, `dirty: false`):**
-  - Front End (`--frontend`): `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175154-boot` — **PASS** (exit 0; `B_LyraFrontEnd_Experience`, `MordecaiLoadingScreenWidget` 1x / 2.69s, 0 errors, 0 missing `/MordecaiCore` packages; `engine_loading.png` + `engine_01..03.png` + `shot_01..03.png` all numerically non-blank).
-  - DevTestMap (default): `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175227-boot` — **PASS** (exit 0; `B_MordecaiArenaExperience`, `MordecaiLoadingScreenWidget` 1x / 2.45s, 0 errors; all frames numerically non-blank).
-- **Tier 4 (Real-Input Playtests — same fresh package `a54aec6e7e`):**
-  - `py Scripts/playtest_story.py US-118`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175154-story-us118\summary.md` & `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175213-us118` — **PASS** (exit 0; 20/20 checks PASS, 5/5 ACs accepted: `AC-118.1`, `AC-118.2`, `AC-118.4`, `AC-118.5`, `AC-118.7`; 0 errors; `bridge_01..06.png` all numerically non-blank).
-  - `py Scripts/playtests/us104_frontend_keycaps.py`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175244-us104_frontend` — **PASS** (exit 0; 2/2 ACs accepted).
-  - `py Scripts/playtests/us109_dialogs.py`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-175252-us109_dialogs` — **PASS** (exit 0; 1/1 ACs accepted).
-- **Tin Tally Visual Gallery & Marketing Media (same fresh package `a54aec6e7e`):**
+- **Tier 3 (Packaged Boot Playtests — fresh package `9d39a84808`, `dirty: false`):**
+  - Front End (`--frontend`): `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-182406-boot` — **PASS** (exit 0; `B_LyraFrontEnd_Experience`, `MordecaiLoadingScreenWidget` 1x / 2.63s, 0 errors, 0 missing `/MordecaiCore` packages; `engine_loading.png` + `engine_01..03.png` + `shot_01..03.png` all numerically non-blank).
+  - DevTestMap (default): `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-182439-boot` — **PASS** (exit 0; `B_MordecaiArenaExperience`, `MordecaiLoadingScreenWidget` 1x / 2.44s, 0 errors; all frames numerically non-blank).
+- **Tier 4 (Real-Input Playtests — same fresh package `9d39a84808`):**
+  - `py Scripts/playtest_story.py US-118`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-182406-story-us118\summary.md` & `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-182425-us118` — **PASS** (exit 0; 20/20 checks PASS, 5/5 ACs accepted: `AC-118.1`, `AC-118.2`, `AC-118.4`, `AC-118.5`, `AC-118.7`; 0 errors; `bridge_01..06.png` all numerically non-blank).
+  - `py Scripts/playtests/us104_frontend_keycaps.py`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-183048-us104_frontend` — **PASS** (exit 0; 2/2 ACs accepted).
+  - `py Scripts/playtests/us109_dialogs.py`: `C:\Users\jeffd\Documents\Gamedev\ProjectMordecai\Saved\Playtests\20261211-183056-us109_dialogs` — **PASS** (exit 0; 1/1 ACs accepted).
+- **Tin Tally Visual Gallery & Marketing Media (same fresh package `9d39a84808`):**
   - `py Scripts/capture_us112_front_end.py` (TitleScreen, ExpeditionSelect, LoadingScreen in Diorama & High Contrast): **PASS** (exit 0; `passed=True`, 161/161 numeric geometry/copy/diff assertions PASS).
-  - `py Scripts/capture_us118_marketing.py`: **PASS** (exit 0; `passed=True`; `us118_frontend_flow.mp4` 1920x1080 30fps `yuv420p` 9.1s / 273 frames, `mpdecimate` ratio `0.37 >= 0.35`, 0 blackdetect segments, 0 label/presentation violations; 4 1920x1080 stills `still_01..04` all non-blank and debug-color clean).
-- **Evidence Bundle (agent store, with `SHA256SUMS` over 92 files):**
-  - `C:\Users\jeffd\AppData\Local\Cursor\AgentStores\cursor_agent_stores\bc-d4635546-6938-5c4b-bcf2-bb6149f03924\files\us118-a54aec6e`
-  - Per the 2026-11-26 `"DECIDED (coordinator for Jeff): media viewing"` policy in `Specs/design_decisions_log.md`, all 29 playtest PNGs, 6 gallery PNGs, 4 marketing stills, and 1 marketing `.mp4` were verified numerically (dimensions, stddev, `ffprobe`, `mpdecimate`, `blackdetect`, `debug_colors`, `label_proof`, `SHA256SUMS`) and left for coordinator visual review.
+  - `py Scripts/capture_us118_marketing.py`: **PASS** (exit 0; `passed=True`; `us118_frontend_flow.mp4` 1920x1080 30fps `yuv420p` 9.1s / 273 frames, `mpdecimate` ratio `0.3663 >= 0.35`, 0 blackdetect segments, 0 label/presentation violations; 4 1920x1080 stills `still_01..04` all non-blank).
+- **Evidence Bundle (agent store, with `SHA256SUMS` over 72 files):**
+  - `C:\Users\jeffd\AppData\Local\Cursor\AgentStores\cursor_agent_stores\bc-d4635546-6938-5c4b-bcf2-bb6149f03924\files\us118-9d39a848`
+  - Per the 2026-11-26 `"DECIDED (coordinator for Jeff): media viewing"` policy in `Specs/design_decisions_log.md`, all 39 PNGs (29 playtest + 6 gallery + 4 marketing stills) and 1 marketing `.mp4` were verified numerically (dimensions, stddev, `ffprobe`, `mpdecimate`, `blackdetect`, `debug_colors`, `label_proof`, `SHA256SUMS`) and left for coordinator visual review.
