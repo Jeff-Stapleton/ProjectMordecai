@@ -814,235 +814,250 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
     # Uses -MordecaiMarketingShowCritWindow so ONLY CriticalBrackets + RiposteTag draw (TagColumn stays collapsed).
     # Parries TestAttacker (LT+RT, since agent bridge rejects RMB hold — gap B2), then immediately switches back
     # to KeyboardMouse via mouse aim + LMB click at (960, 220) so HUD & RiposteTag render KBM glyphs matching stills 1-3.
-    crit_session = os.path.join(output_dir, "stills-crit-session")
-    os.makedirs(crit_session, exist_ok=True)
-    bridge = None
-    try:
-        bridge = ab.Bridge.launch(
-            map=kit.COMBAT_TEST_MAP,
-            expect_experience=kit.DEFAULT_EXPERIENCE,
-            run_suffix="us110marketing_stills_crit",
-            run_dir=crit_session,
-            allow_stale=allow_stale,
-            extra_args=_capture_extra_args(movie_dir=None, freeze_ai=False, show_crit_window=True),
-        )
-        bridge.wait(1.0)
-        bridge.walk_to(ATTACKER_VIA[0], ATTACKER_VIA[1], tol=100.0, timeout_s=18.0)
-        bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=40.0, timeout_s=18.0)
-        bridge.mouse(960, 221)
-        bridge.mouse(960, 220)
-
-        def _find_attacker(state):
-            for actor in (state.get("actors") or ()):
-                if isinstance(actor, dict) and "TestAttacker" in str(actor.get("name") or ""):
-                    return actor
-            return None
-
-        st_att0 = bridge.state(["actors"], radius=3000)
-        att0 = _find_attacker(st_att0)
-        att_name = (att0 or {}).get("name") or "TestAttacker"
-
-        def _wait_att_ai(attacking, timeout_s):
-            op = "==" if attacking else "!="
-            expr = " || ".join(
-                f"(actors[{i}].name=={kit.lit(att_name)} && actors[{i}].ai_state{op}\"Attack\" "
-                f"&& actors[{i}].ai_state!=null)"
-                for i in range(12)
+    # Retries up to 3 fresh sessions (2 posture-break windows each) so TestAttacker never runs out of HP across retries.
+    s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
+    best_p4 = None
+    best_chk4 = None
+    attempt_num = 0
+    for _session_try in range(3):
+        crit_session = os.path.join(output_dir, f"stills-crit-session-{_session_try + 1}")
+        os.makedirs(crit_session, exist_ok=True)
+        bridge = None
+        try:
+            bridge = ab.Bridge.launch(
+                map=kit.COMBAT_TEST_MAP,
+                expect_experience=kit.DEFAULT_EXPERIENCE,
+                run_suffix="us110marketing_stills_crit",
+                run_dir=crit_session,
+                allow_stale=allow_stale,
+                extra_args=_capture_extra_args(movie_dir=None, freeze_ai=False, show_crit_window=True),
             )
-            return bridge.wait_until(expr, timeout_s=timeout_s, poll_s=0.0)
-
-        def _find_crit_pop_and_enemy_bounds(state):
-            pop_w = None
-            enemy_bounds = None
-            brackets_rect = None
-            crit_window_live = False
-            for w in (state.get("widgets") or ()):
-                if not isinstance(w, dict):
-                    continue
-                if str(w.get("class") or "") == "MordecaiEnemyIndicatorWidget":
-                    if "TestAttacker" in str(w.get("actor") or ""):
-                        eb = w.get("enemy_projected_bounds")
-                        if isinstance(eb, list) and len(eb) == 4:
-                            enemy_bounds = eb
-                        br = w.get("critical_brackets_rect")
-                        if isinstance(br, list) and len(br) == 4:
-                            brackets_rect = br
-                        texts = [str(t).strip().lower() for t in (w.get("texts") or ())]
-                        if (w.get("critical_brackets_visible") is True
-                                and w.get("riposte_visible") is True
-                                and "riposte" in texts):
-                            crit_window_live = True
-                if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
-                    if any(str(t).endswith("!") for t in (w.get("texts") or ())) and pop_w is None:
-                        pop_w = w
-            return pop_w, enemy_bounds, brackets_rect, crit_window_live
-
-        s4 = os.path.join(output_dir, "still_04_combat_crit_starburst.png")
-        best_p4 = None
-        best_chk4 = None
-        last_still4_err = "still04 capture did not run"
-        for _still4_attempt in range(5):
-            if _still4_attempt > 0:
-                # Let any prior posture-break window expire cleanly so the retry starts a fresh 1.5s window.
-                clear_end = time.monotonic() + 2.5
-                while time.monotonic() < clear_end:
-                    att_c = _find_attacker(bridge.state(["actors"], radius=3000))
-                    if TAG_POSTURE_BROKEN not in ((att_c or {}).get("tags") or ()):
-                        break
-                    bridge.wait(0.1)
-
-            broken = False
-            for _attempt in range(8):
-                st_pre = bridge.state(["player", "actors"], radius=3000)
-                att = _find_attacker(st_pre)
-                if TAG_POSTURE_BROKEN in ((att or {}).get("tags") or ()):
-                    broken = True
-                    break
-                w_end = time.monotonic() + 2.0
-                while time.monotonic() < w_end:
-                    if TAG_PARRY_WHIFF not in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
-                        break
-                    bridge.wait(0.05)
-                _wait_att_ai(False, 4.0)
-                bridge.axis({"Gamepad_LeftTriggerAxis": 1.0})
-                try:
-                    blk_end = time.monotonic() + 1.2
-                    while time.monotonic() < blk_end:
-                        if TAG_BLOCKING in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
-                            break
-                        bridge.wait(0.03)
-                    _wait_att_ai(True, 6.0)
-                    bridge.wait(PARRY_DELAY_S)
-                    bridge.axis({"Gamepad_RightTriggerAxis": 1.0}, hold_s=0.1)
-                    p_end = time.monotonic() + 1.2
-                    while time.monotonic() < p_end:
-                        st_p = bridge.state(["actors"], radius=3000)
-                        att_p = _find_attacker(st_p)
-                        if TAG_POSTURE_BROKEN in ((att_p or {}).get("tags") or ()):
-                            broken = True
-                            break
-                        bridge.wait(0.03)
-                finally:
-                    bridge.axis({"Gamepad_LeftTriggerAxis": 0.0})
-                if broken:
-                    break
-
-            if not broken:
-                last_still4_err = "still04 failed to posture-break TestAttacker for crit starburst still"
-                continue
-
-            # Switch input device back to KeyboardMouse via mouse aim at (960, 220), then ensure ONE
-            # crit strike pop is live (RT parry can already trigger Hit 1; click LMB only if needed).
-            # Cap the drift wait at 0.90s so the 1.5s pop and 1.5s posture-break window stay live
-            # through screenshot capture and PNG encoding.
+            bridge.wait(1.0)
+            bridge.walk_to(ATTACKER_VIA[0], ATTACKER_VIA[1], tol=100.0, timeout_s=18.0)
+            bridge.walk_to(ATTACKER_FIGHT_SPOT[0], ATTACKER_FIGHT_SPOT[1], tol=40.0, timeout_s=18.0)
             bridge.mouse(960, 221)
             bridge.mouse(960, 220)
 
-            st_check = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-            pop0, _, _, _ = _find_crit_pop_and_enemy_bounds(st_check)
-            if pop0 is None:
-                bridge.click(960, 220, button="Left")
+            def _find_attacker(state):
+                for actor in (state.get("actors") or ()):
+                    if isinstance(actor, dict) and "TestAttacker" in str(actor.get("name") or ""):
+                        return actor
+                return None
 
-            crit_seen = False
-            crit_pop_rect = None
-            crit_brackets_rect = None
-            crit_spawn_t = None
-            c_end = time.monotonic() + 1.4
-            st4 = None
-            while time.monotonic() < c_end:
-                st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-                crit_widget, enemy_bounds, brackets_rect, crit_window_live = _find_crit_pop_and_enemy_bounds(st4)
-                if crit_widget is not None:
-                    crit_seen = True
-                    crit_pop_rect = crit_widget.get("rect")
-                    crit_brackets_rect = brackets_rect
-                    if crit_spawn_t is None:
-                        crit_spawn_t = time.monotonic()
-                    elapsed = time.monotonic() - crit_spawn_t
-                    clear_of_enemy = False
-                    if (isinstance(crit_pop_rect, list) and len(crit_pop_rect) == 4
-                            and isinstance(enemy_bounds, list) and len(enemy_bounds) == 4):
-                        px0, py0, pw, ph = crit_pop_rect
-                        ex0, ey0, ew, eh = enemy_bounds
-                        clear_of_enemy = (
-                            (px0 + pw <= ex0)
-                            or (px0 >= ex0 + ew)
-                            or (py0 + ph <= ey0)
-                        )
-                    clear_of_corners = not _starburst_overlaps_bracket_corner(
-                        crit_pop_rect, brackets_rect, pad=6.0
-                    )
-                    if (crit_window_live and clear_of_enemy and clear_of_corners) or elapsed >= 0.90:
+            st_att0 = bridge.state(["actors"], radius=3000)
+            att0 = _find_attacker(st_att0)
+            att_name = (att0 or {}).get("name") or "TestAttacker"
+
+            def _wait_att_ai(attacking, timeout_s):
+                op = "==" if attacking else "!="
+                expr = " || ".join(
+                    f"(actors[{i}].name=={kit.lit(att_name)} && actors[{i}].ai_state{op}\"Attack\" "
+                    f"&& actors[{i}].ai_state!=null)"
+                    for i in range(12)
+                )
+                return bridge.wait_until(expr, timeout_s=timeout_s, poll_s=0.0)
+
+            def _find_crit_pop_and_enemy_bounds(state):
+                pop_w = None
+                enemy_bounds = None
+                brackets_rect = None
+                crit_window_live = False
+                for w in (state.get("widgets") or ()):
+                    if not isinstance(w, dict):
+                        continue
+                    if str(w.get("class") or "") == "MordecaiEnemyIndicatorWidget":
+                        if "TestAttacker" in str(w.get("actor") or ""):
+                            eb = w.get("enemy_projected_bounds")
+                            if isinstance(eb, list) and len(eb) == 4:
+                                enemy_bounds = eb
+                            br = w.get("critical_brackets_rect")
+                            if isinstance(br, list) and len(br) == 4:
+                                brackets_rect = br
+                            texts = [str(t).strip().lower() for t in (w.get("texts") or ())]
+                            if (w.get("critical_brackets_visible") is True
+                                    and w.get("riposte_visible") is True
+                                    and "riposte" in texts):
+                                crit_window_live = True
+                    if str(w.get("name") or "").startswith("DamagePop_") and w.get("visible", True) is not False:
+                        if any(str(t).endswith("!") for t in (w.get("texts") or ())) and pop_w is None:
+                            pop_w = w
+                return pop_w, enemy_bounds, brackets_rect, crit_window_live
+
+            for _win_try in range(2):
+                attempt_num += 1
+                if _win_try > 0:
+                    clear_end = time.monotonic() + 2.5
+                    while time.monotonic() < clear_end:
+                        att_c = _find_attacker(bridge.state(["actors"], radius=3000))
+                        if att_c is None or att_c.get("is_dead") or (att_c.get("health") is not None and att_c.get("health") <= 0):
+                            break
+                        if TAG_POSTURE_BROKEN not in (att_c.get("tags") or ()):
+                            break
+                        bridge.wait(0.1)
+                    att_c = _find_attacker(bridge.state(["actors"], radius=3000))
+                    if att_c is None or att_c.get("is_dead") or (att_c.get("health") is not None and att_c.get("health") <= 0):
                         break
-                bridge.wait(0.03)
 
-            bridge.screenshot(s4)
-            st4_post = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
-            st4_eval = st4 if st4 is not None else st4_post
-            p4 = _marketing_label_proof(st4_eval, allow_crit_brackets=True, require_damage_pops=True)
-            p4["phase"] = "still04_combat_crit_starburst"
-            p4["attempt"] = _still4_attempt + 1
-            gold_px = _count_crit_starburst_gold_pixels(s4)
-            non_yellow_bg = _check_starburst_non_yellow_background(s4, starburst_rect=crit_pop_rect)
-            starburst_clears_corners = not _starburst_overlaps_bracket_corner(
-                non_yellow_bg.get("starburst_bbox") or crit_pop_rect, crit_brackets_rect
-            )
-            keycap_devices = sorted({
-                str((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device") or "")
-                for w in (st4_eval.get("widgets") or ())
-                if isinstance(w, dict) and isinstance(w.get("keycap"), dict)
-                and ((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device"))
-            })
-            kbm_only = bool(keycap_devices) and all(d.lower() in ("kbm", "keyboardmouse") for d in keycap_devices)
-            chk4 = _verify_still_with_border(s4)
-            chk4["crit_starburst"] = {
-                "attempt": _still4_attempt + 1,
-                "crit_pop_text_observed": crit_seen,
-                "crit_pop_rect": crit_pop_rect,
-                "crit_brackets_rect": crit_brackets_rect,
-                "starburst_clears_bracket_corners": starburst_clears_corners,
-                "gold_starburst_pixels": gold_px,
-                "non_yellow_background": non_yellow_bg,
-                "crit_brackets_shown": p4.get("crit_brackets_shown", False),
-                "riposte_shown": p4.get("riposte_shown", False),
-                "keycap_devices": keycap_devices,
-                "kbm_glyphs_only": kbm_only,
-                "passed": bool(
-                    crit_seen and gold_px >= 80
-                    and non_yellow_bg["passed"]
-                    and starburst_clears_corners
-                    and p4.get("crit_brackets_shown")
-                    and p4.get("riposte_shown")
-                    and kbm_only
-                ),
-            }
-            chk4["passed"] = bool(chk4["passed"] and chk4["crit_starburst"]["passed"])
-            best_p4, best_chk4 = p4, chk4
-            if p4["passed"] and chk4["passed"]:
-                break
-            last_still4_err = f"still04 attempt {_still4_attempt + 1} failed: proof={p4['passed']} chk={chk4['crit_starburst']}"
-            print(f"[marketing] {last_still4_err}, retrying fresh posture-break window...")
+                broken = False
+                for _attempt in range(8):
+                    st_pre = bridge.state(["player", "actors"], radius=3000)
+                    att = _find_attacker(st_pre)
+                    if att is None or att.get("is_dead") or (att.get("health") is not None and att.get("health") <= 0):
+                        break
+                    if TAG_POSTURE_BROKEN in ((att or {}).get("tags") or ()):
+                        broken = True
+                        break
+                    w_end = time.monotonic() + 2.0
+                    while time.monotonic() < w_end:
+                        if TAG_PARRY_WHIFF not in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
+                            break
+                        bridge.wait(0.05)
+                    _wait_att_ai(False, 4.0)
+                    bridge.axis({"Gamepad_LeftTriggerAxis": 1.0})
+                    try:
+                        blk_end = time.monotonic() + 1.2
+                        while time.monotonic() < blk_end:
+                            if TAG_BLOCKING in ((bridge.state(["player"]).get("player") or {}).get("tags") or ()):
+                                break
+                            bridge.wait(0.03)
+                        _wait_att_ai(True, 6.0)
+                        bridge.wait(PARRY_DELAY_S)
+                        bridge.axis({"Gamepad_RightTriggerAxis": 1.0}, hold_s=0.1)
+                        p_end = time.monotonic() + 1.2
+                        while time.monotonic() < p_end:
+                            st_p = bridge.state(["actors"], radius=3000)
+                            att_p = _find_attacker(st_p)
+                            if TAG_POSTURE_BROKEN in ((att_p or {}).get("tags") or ()):
+                                broken = True
+                                break
+                            bridge.wait(0.03)
+                    finally:
+                        bridge.axis({"Gamepad_LeftTriggerAxis": 0.0})
+                    if broken:
+                        break
 
-        proofs.append(best_p4)
-        if not best_p4 or not best_p4["passed"]:
-            raise RuntimeError(f"still04 label proof failed after retries: {best_p4}")
-        stills.append({
-            "file": os.path.basename(s4),
-            "map": kit.COMBAT_TEST_MAP,
-            "description": (
-                "CombatTestMap grey-box test map posture-break critical strike with live Tin Tally "
-                "gold starburst over non-yellow grey floor, CriticalBrackets framing TestAttacker, "
-                "Riposte pill visible, and KBM glyphs matching stills 1-3"
-            ),
-            "visible_damage_pops": best_p4["visible_damage_pops"],
-            "sha256": _sha256(s4),
-            "check": best_chk4,
-        })
-        bridge.quit()
-        bridge = None
-    finally:
-        if bridge is not None:
-            bridge.close()
+                if not broken:
+                    print(f"[marketing] still04 attempt {attempt_num}: failed to posture-break TestAttacker, retrying...")
+                    continue
+
+                # Switch back to KeyboardMouse via mouse aim at (960, 220), then ensure ONE crit strike
+                # pop is live. Wait until the starburst clears TestAttacker's projected bounds AND has
+                # >= 6px daylight from every CriticalBrackets corner, capped at 1.18s so the 1.5s pop
+                # and posture-break window stay live through screenshot capture.
+                bridge.mouse(960, 221)
+                bridge.mouse(960, 220)
+
+                st_check = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+                pop0, _, _, _ = _find_crit_pop_and_enemy_bounds(st_check)
+                if pop0 is None:
+                    bridge.click(960, 220, button="Left")
+
+                crit_seen = False
+                crit_pop_rect = None
+                crit_brackets_rect = None
+                crit_spawn_t = None
+                c_end = time.monotonic() + 1.55
+                st4 = None
+                while time.monotonic() < c_end:
+                    st4 = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+                    crit_widget, enemy_bounds, brackets_rect, crit_window_live = _find_crit_pop_and_enemy_bounds(st4)
+                    if crit_widget is not None:
+                        crit_seen = True
+                        crit_pop_rect = crit_widget.get("rect")
+                        crit_brackets_rect = brackets_rect
+                        if crit_spawn_t is None:
+                            crit_spawn_t = time.monotonic()
+                        elapsed = time.monotonic() - crit_spawn_t
+                        clear_of_enemy = False
+                        if (isinstance(crit_pop_rect, list) and len(crit_pop_rect) == 4
+                                and isinstance(enemy_bounds, list) and len(enemy_bounds) == 4):
+                            px0, py0, pw, ph = crit_pop_rect
+                            ex0, ey0, ew, eh = enemy_bounds
+                            clear_of_enemy = (
+                                (px0 + pw <= ex0)
+                                or (px0 >= ex0 + ew)
+                                or (py0 + ph <= ey0)
+                            )
+                        clear_of_corners = not _starburst_overlaps_bracket_corner(
+                            crit_pop_rect, brackets_rect, pad=6.0
+                        )
+                        if (crit_window_live and clear_of_enemy and clear_of_corners) or elapsed >= 1.18:
+                            break
+                    bridge.wait(0.03)
+
+                bridge.screenshot(s4)
+                st4_post = bridge.state(["game", "player", "actors", "widgets"], radius=3000)
+                st4_eval = st4 if st4 is not None else st4_post
+                p4 = _marketing_label_proof(st4_eval, allow_crit_brackets=True, require_damage_pops=True)
+                p4["phase"] = "still04_combat_crit_starburst"
+                p4["attempt"] = attempt_num
+                gold_px = _count_crit_starburst_gold_pixels(s4)
+                non_yellow_bg = _check_starburst_non_yellow_background(s4, starburst_rect=crit_pop_rect)
+                starburst_clears_corners = not _starburst_overlaps_bracket_corner(
+                    non_yellow_bg.get("starburst_bbox") or crit_pop_rect, crit_brackets_rect
+                )
+                keycap_devices = sorted({
+                    str((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device") or "")
+                    for w in (st4_eval.get("widgets") or ())
+                    if isinstance(w, dict) and isinstance(w.get("keycap"), dict)
+                    and ((w.get("keycap") or {}).get("device_family") or (w.get("keycap") or {}).get("device"))
+                })
+                kbm_only = bool(keycap_devices) and all(d.lower() in ("kbm", "keyboardmouse") for d in keycap_devices)
+                chk4 = _verify_still_with_border(s4)
+                chk4["crit_starburst"] = {
+                    "attempt": attempt_num,
+                    "crit_pop_text_observed": crit_seen,
+                    "crit_pop_rect": crit_pop_rect,
+                    "crit_brackets_rect": crit_brackets_rect,
+                    "starburst_clears_bracket_corners": starburst_clears_corners,
+                    "gold_starburst_pixels": gold_px,
+                    "non_yellow_background": non_yellow_bg,
+                    "crit_brackets_shown": p4.get("crit_brackets_shown", False),
+                    "riposte_shown": p4.get("riposte_shown", False),
+                    "keycap_devices": keycap_devices,
+                    "kbm_glyphs_only": kbm_only,
+                    "passed": bool(
+                        crit_seen and gold_px >= 80
+                        and non_yellow_bg["passed"]
+                        and starburst_clears_corners
+                        and p4.get("crit_brackets_shown")
+                        and p4.get("riposte_shown")
+                        and kbm_only
+                    ),
+                }
+                chk4["passed"] = bool(chk4["passed"] and chk4["crit_starburst"]["passed"])
+                best_p4, best_chk4 = p4, chk4
+                if p4["passed"] and chk4["passed"]:
+                    break
+                print(
+                    f"[marketing] still04 attempt {attempt_num} failed: "
+                    f"proof={p4['passed']} chk={chk4['crit_starburst']}, retrying..."
+                )
+
+            bridge.quit()
+            bridge = None
+        finally:
+            if bridge is not None:
+                bridge.close()
+
+        if best_p4 and best_p4["passed"] and best_chk4 and best_chk4["passed"]:
+            break
+
+    proofs.append(best_p4)
+    if not best_p4 or not best_p4["passed"]:
+        raise RuntimeError(f"still04 label proof failed after retries: {best_p4}")
+    stills.append({
+        "file": os.path.basename(s4),
+        "map": kit.COMBAT_TEST_MAP,
+        "description": (
+            "CombatTestMap grey-box test map posture-break critical strike with live Tin Tally "
+            "gold starburst over non-yellow grey floor, CriticalBrackets framing TestAttacker, "
+            "Riposte pill visible, and KBM glyphs matching stills 1-3"
+        ),
+        "visible_damage_pops": best_p4["visible_damage_pops"],
+        "sha256": _sha256(s4),
+        "check": best_chk4,
+    })
 
     failed_stills = [s["file"] for s in stills if not s["check"]["passed"]]
     if failed_stills:
