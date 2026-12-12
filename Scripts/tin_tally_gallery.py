@@ -755,6 +755,7 @@ def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None,
         final_summary.get("commit")
         or (final_summary.get("build") or {}).get("commit", "")
     )
+    passing_statuses = {"PASS", "WARN"}
     return {
         "baseline": baseline if baseline is not None else default_baseline,
         "current": current if current is not None else default_current,
@@ -762,12 +763,12 @@ def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None,
         "script_pass_to_fail": sorted(
             key
             for key, status in baseline_rows.items()
-            if status == "PASS" and final_rows.get(key) == "FAIL"
+            if status == "PASS" and final_rows.get(key) not in passing_statuses
         ),
         "check_pass_to_fail": sorted(
             key
             for key, status in baseline_checks.items()
-            if status == "PASS" and final_checks.get(key) == "FAIL"
+            if status == "PASS" and final_checks.get(key) not in passing_statuses
         ),
     }
 

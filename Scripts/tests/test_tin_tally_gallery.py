@@ -721,6 +721,60 @@ class TestWorldLabelGalleryHardening(TempImageCase):
             diff,
         )
 
+    def test_compare_sweeps_reports_pass_to_error_and_disappeared_entries_as_regressions(self):
+        s_err = "Scripts/playtests/us001_movement.py"
+        s_gone = "Scripts/playtests/us079_inventory.py"
+        s_warn = "Scripts/playtests/us083_sprint.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [
+                {"script": s_err, "result": "PASS"},
+                {"script": s_gone, "result": "PASS"},
+                {"script": s_warn, "result": "PASS"},
+            ],
+            "tier4": [
+                {
+                    "script": s_err,
+                    "checks": {"move": "PASS", "hygiene": "PASS"},
+                },
+                {
+                    "script": s_gone,
+                    "checks": {"pickup": "PASS"},
+                },
+                {
+                    "script": s_warn,
+                    "checks": {"sprint": "PASS"},
+                },
+            ],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "commit": "deadbeef",
+            "rows": [
+                {"script": s_err, "result": "ERROR"},
+                # s_gone disappeared from current rows
+                {"script": s_warn, "result": "PASS"},
+            ],
+            "tier4": [
+                {
+                    "script": s_err,
+                    "checks": {"move": "ERROR"},  # hygiene disappeared
+                },
+                # s_gone disappeared from tier4
+                {
+                    "script": s_warn,
+                    "checks": {"sprint": "WARN"},  # PASS -> WARN is NOT a regression
+                },
+            ],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], sorted([s_err, s_gone]), diff)
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            sorted([f"{s_err}:move", f"{s_err}:hygiene", f"{s_gone}:pickup"]),
+            diff,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
