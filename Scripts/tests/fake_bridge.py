@@ -768,7 +768,7 @@ class FakeWorld:
         self.mordecai_frontend_title_wraps = False
         self.mordecai_frontend_island_x_min_1080 = 1108.0
         self.mordecai_frontend_loading_tip = (
-            "Pick up dropped items with [F] / (X). Unidentified items reveal their full stats in your inventory."
+            "Pick up items. You can carry everything you find."
         )
         self.mordecai_frontend_forbidden_text = None
         self.cursor = None
@@ -1769,7 +1769,7 @@ class FakeWorld:
                             "buttons": [],
                         })
             elif self.mordecai_frontend_screen == "loading":
-                tip = self.mordecai_frontend_loading_tip or "Pick up dropped items with [F] / (X). Unidentified items reveal their full stats in your inventory."
+                tip = self.mordecai_frontend_loading_tip or "Pick up items. You can carry everything you find."
                 out.append({
                     "class": "MordecaiLoadingScreenWidget",
                     "name": "MordecaiLoadingScreenWidget_0",

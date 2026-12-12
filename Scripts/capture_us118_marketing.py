@@ -138,6 +138,9 @@ def image_stats(path):
         stat = ImageStat.Stat(rgb)
         w, h = rgb.size
         dbg = vmm.debug_color_stats(rgb)
+        top_band = rgb.crop((0, 0, w, min(160, h)))
+        top_dbg = vmm.debug_color_stats(top_band)
+        dbg["top_band_yellow_pixels"] = top_dbg["screen_debug_yellow_pixels"]
         return {
             "file": os.path.basename(path),
             "width": w,
@@ -198,7 +201,8 @@ def _marketing_extra_args(movie_dir=None, capture_dir=None, theme="Diorama"):
     if capture_dir is not None:
         args.extend([
             "-PlaytestCapture",
-            f"-PlaytestCaptureDir={ab.pb.quote_value(capture_dir)}",
+            "-PlaytestShots=0",
+            f"-PlaytestShotDir={ab.pb.quote_value(capture_dir)}",
         ])
     if movie_dir is not None:
         args.extend([
@@ -249,7 +253,8 @@ def _choose_safe_move_keys(state):
     """Pick WASD direction moving away from the nearest enemy so the player stays alive."""
     player = state.get("player") or {}
     ploc = player.get("location") or [0.0, 0.0, 0.0]
-    enemies = state.get("enemies") or []
+    actors_sec = state.get("actors")
+    enemies = (actors_sec.get("enemies") if isinstance(actors_sec, dict) else None) or state.get("enemies") or []
     if not enemies:
         return ("W", "D")
     px, py = float(ploc[0]), float(ploc[1])
@@ -298,7 +303,7 @@ def capture_frontend_clip(out_dir):
             expect_experience=kit.FRONTEND_EXPERIENCE,
             run_suffix="us118mkt-clip",
             run_dir=session_dir,
-            extra_args=_marketing_extra_args(movie_dir=movie_dir, capture_dir=cap_dir, theme="Diorama"),
+            extra_args=_marketing_extra_args(movie_dir=movie_dir, theme="Diorama"),
         )
         bridge.wait_for(lambda s: _has_widget(s, "mordecaititlescreenwidget"), timeout_s=15.0, sections=["widgets"])
         st0 = bridge.state(["game", "widgets"])
@@ -309,47 +314,56 @@ def capture_frontend_clip(out_dir):
         # Start immediately once frame capture begins (no 2.5s static hold on Title!)
         _wait_frames(movie_dir, 1, timeout_s=30.0)
         title_start_frame = _count_frames(movie_dir)
-        _wait_frames(movie_dir, 4)
+        _wait_frames(movie_dir, 2)
 
-        # Brief menu focus change -> open ExpeditionSelect (triggers smooth camera dolly-in)
-        bridge.tap("Down", hold_s=0.08)
-        _wait_frames(movie_dir, 3)
-        bridge.tap("Up", hold_s=0.08)
-        _wait_frames(movie_dir, 3)
-        bridge.tap("Enter", hold_s=0.08)
+        # Quick Title focus change -> open ExpeditionSelect (triggers smooth camera dolly-in)
+        bridge.tap("Down", hold_s=0.04)
+        _wait_frames(movie_dir, 2)
+        bridge.tap("Up", hold_s=0.04)
+        _wait_frames(movie_dir, 2)
+        bridge.tap("Enter", hold_s=0.04)
         bridge.wait_for(lambda s: _has_widget(s, "mordecaiexpeditionselectscreen"), timeout_s=10.0, sections=["widgets"])
-        # Capture the smooth dolly-in while navigating cards
-        _wait_frames(movie_dir, 10)
-        bridge.tap("Right", hold_s=0.08)
-        _wait_frames(movie_dir, 8)
-        bridge.tap("Down", hold_s=0.08)
-        _wait_frames(movie_dir, 8)
-        bridge.tap("Left", hold_s=0.08)
+        # Capture the smooth dolly-in while navigating cards with minimal static pauses
         _wait_frames(movie_dir, 6)
+        bridge.tap("Right", hold_s=0.04)
+        _wait_frames(movie_dir, 4)
+        bridge.tap("Down", hold_s=0.04)
+        _wait_frames(movie_dir, 4)
+        bridge.tap("Left", hold_s=0.04)
+        _wait_frames(movie_dir, 4)
 
         # Start Mordecai Arena -> LoadingScreen -> DevTestMap live gameplay
         pre_travel_frame = _count_frames(movie_dir)
-        bridge.request("key", action="tap", key="Enter", hold_s=0.02, timeout=60.0)
+        bridge.request("key", action="tap", key="Enter", hold_s=0.04, timeout=60.0)
         bridge.wait_until(f'game.experience=="{kit.DEFAULT_EXPERIENCE}"', timeout_s=60.0)
         bridge.wait_until("player.valid==true", timeout_s=30.0)
         post_travel_frame = _count_frames(movie_dir)
 
-        # Move safely away from enemies for ~5.5 seconds of smooth live diorama action with HUD up
-        st_arena0 = bridge.state(["game", "player", "enemies", "widgets"])
+        # Move continuously & safely away from enemies for ~6s of game time (180 frames at 30 fps)
+        # using frame-counted press/release so -BENCHMARK -FPS=30 captures continuous smooth motion
+        st_arena0 = bridge.state(["game", "player", "actors", "widgets"])
         k1, k2 = _choose_safe_move_keys(st_arena0)
-        bridge.request("key", action="tap", key=k1, hold_s=1.8, timeout=60.0)
-        bridge.request("key", action="tap", key=k2, hold_s=1.6, timeout=60.0)
-        bridge.request("key", action="tap", key=k1, hold_s=1.6, timeout=60.0)
+        opp = {"W": "S", "S": "W", "A": "D", "D": "A"}
+        legs = [(k1, 48), (k2, 48), (opp[k1], 48), (opp[k2], 42)]
+        for move_key, leg_frames in legs:
+            bridge.press(move_key)
+            try:
+                _wait_frames(movie_dir, leg_frames, timeout_s=120.0)
+            finally:
+                bridge.release(move_key)
 
         st_end = bridge.state(["game", "player", "widgets"])
         proof_arena = label_proof(st_end)
         player_end = st_end.get("player") or {}
-        arena_alive = bool(player_end.get("valid")) and not bool(player_end.get("is_dead")) and float(player_end.get("health", 0)) > 0
+        player_attrs = player_end.get("attributes") or {}
+        player_health = float(player_attrs.get("health", player_end.get("health", 0.0)) or 0.0)
+        player_is_dead = bool(player_end.get("is_dead"))
+        arena_alive = bool(player_end.get("valid")) and not player_is_dead and player_health > 0.0
         arena_hud_present = _has_widget(st_end, "combathud")
 
         # Capture crisp Arena-with-HUD still while alive with HUD up
         bridge.screenshot(arena_still_path)
-        _wait_frames(movie_dir, 4)
+        _wait_frames(movie_dir, 2)
 
         bridge.quit()
         bridge = None
@@ -357,18 +371,12 @@ def capture_frontend_clip(out_dir):
         if bridge is not None:
             bridge.close()
 
-    # Source Loading still from PlaytestCapture engine_loading.png (1920x1080) if written,
-    # otherwise pick the mid-travel frame between pre_travel_frame and post_travel_frame.
-    native_loading = os.path.join(cap_dir, "engine_loading.png")
-    if os.path.isfile(native_loading):
-        shutil.copy2(native_loading, loading_still_path)
-        loading_still_src = "engine_loading.png"
-    else:
-        mid = max(1, (pre_travel_frame + post_travel_frame) // 2)
-        cand = os.path.join(movie_dir, f"frame_{mid:06d}.png")
-        if os.path.isfile(cand):
-            shutil.copy2(cand, loading_still_path)
-            loading_still_src = f"frame_{mid:06d}.png"
+    # Fallback Loading still from mid-travel frame if not captured separately via -PlaytestCapture
+    mid = max(1, (pre_travel_frame + post_travel_frame) // 2)
+    cand = os.path.join(movie_dir, f"frame_{mid:06d}.png")
+    if os.path.isfile(cand):
+        shutil.copy2(cand, loading_still_path)
+        loading_still_src = f"frame_{mid:06d}.png"
 
     frames = sorted(glob.glob(os.path.join(movie_dir, "frame_*.png")))
     total = len(frames)
@@ -413,6 +421,8 @@ def capture_frontend_clip(out_dir):
         "label_proof_title": proof_title,
         "label_proof_arena": proof_arena,
         "arena_alive": arena_alive,
+        "arena_player_health": player_health,
+        "arena_player_is_dead": player_is_dead,
         "arena_hud_present": arena_hud_present,
         "loading_still_source": loading_still_src,
     }
@@ -423,8 +433,11 @@ def capture_frontend_stills(out_dir):
     stills = {}
     session_diorama = os.path.join(out_dir, "_tmp_stills_diorama")
     session_hc = os.path.join(out_dir, "_tmp_stills_hc")
+    cap_dir = os.path.join(out_dir, "_tmp_loading_cap")
+    shutil.rmtree(cap_dir, ignore_errors=True)
     os.makedirs(session_diorama, exist_ok=True)
     os.makedirs(session_hc, exist_ok=True)
+    os.makedirs(cap_dir, exist_ok=True)
 
     b = None
     try:
@@ -433,7 +446,7 @@ def capture_frontend_stills(out_dir):
             expect_experience=kit.FRONTEND_EXPERIENCE,
             run_suffix="us118mkt-stills",
             run_dir=session_diorama,
-            extra_args=_marketing_extra_args(theme="Diorama"),
+            extra_args=_marketing_extra_args(capture_dir=cap_dir, theme="Diorama"),
         )
         b.wait_for(lambda s: _has_widget(s, "mordecaititlescreenwidget"), timeout_s=15.0, sections=["widgets"])
         b.wait(0.4)
@@ -459,12 +472,30 @@ def capture_frontend_stills(out_dir):
         p3 = os.path.join(out_dir, "still_03_quit_dialog_diorama.png")
         b.screenshot(p3)
         stills["still_03_quit_dialog_diorama"] = image_stats(p3)
+
+        # Close Quit dialog -> ExpeditionSelect -> start Mordecai Arena so -PlaytestCapture captures real LoadingScreen
+        b.tap("Escape", hold_s=0.1)
+        b.wait_for(lambda s: not _has_widget(s, "mordecaiconfirmationdialog"), timeout_s=10.0, sections=["widgets"])
+        b.wait(0.2)
+        b.tap("Enter", hold_s=0.1)
+        b.wait_for(lambda s: _has_widget(s, "mordecaiexpeditionselectscreen"), timeout_s=10.0, sections=["widgets"])
+        b.wait(0.3)
+        b.tap("Enter", hold_s=0.1)
+        b.wait_until(f'game.experience=="{kit.DEFAULT_EXPERIENCE}"', timeout_s=60.0)
+        b.wait_until("player.valid==true", timeout_s=30.0)
+        b.wait(0.3)
         b.quit()
         b = None
     finally:
         if b is not None:
             b.close()
+        native_loading = os.path.join(cap_dir, "engine_loading.png")
+        if os.path.isfile(native_loading):
+            shutil.copy2(native_loading, os.path.join(out_dir, "still_04_loading_diorama.png"))
+        else:
+            raise RuntimeError(f"engine_loading.png was not captured in {cap_dir}")
         shutil.rmtree(session_diorama, ignore_errors=True)
+        shutil.rmtree(cap_dir, ignore_errors=True)
 
     # High Contrast Title still on the real front-end level
     b = None
@@ -549,7 +580,12 @@ def main(argv=None):
         if not st.get("non_blank"):
             all_passed = False
             failures.append(f"still {name} failed non_blank/1080p: {st}")
-        if name != "still_06_title_high_contrast" and not (st.get("debug_colors") or {}).get("passed", False):
+        if name == "still_06_title_high_contrast":
+            dbg = st.get("debug_colors") or {}
+            if dbg.get("world_debug_green_pixels", 999) > 100 or dbg.get("top_band_yellow_pixels", 999) > 100:
+                all_passed = False
+                failures.append(f"still {name} debug_colors failed: {dbg}")
+        elif not (st.get("debug_colors") or {}).get("passed", False):
             all_passed = False
             failures.append(f"still {name} debug_colors failed: {st.get('debug_colors')}")
 
@@ -574,11 +610,12 @@ def main(argv=None):
         "",
         f"### `us118_frontend_flow.mp4`",
         f"- **Specs:** {clip_info['probe'].get('width')}x{clip_info['probe'].get('height')}, "
-        f"{clip_info['probe'].get('fps')} fps, {clip_info['probe'].get('duration_seconds')}s, "
-        f"mpdecimate unique_ratio={clip_info['mpdecimate'].get('unique_ratio')} "
+        f"{clip_info['probe'].get('frame_rate')} fps, {clip_info['probe'].get('duration_seconds')}s, "
+        f"mpdecimate unique_frame_ratio={clip_info['mpdecimate'].get('unique_frame_ratio')} "
         f"(min {MIN_UNIQUE_RATIO}, {'PASS' if clip_info['mpdecimate'].get('passed') else 'FAIL'}), "
         f"blackdetect={'PASS' if clip_info['blackdetect']['passed'] else 'FAIL'}, "
-        f"arena_alive={clip_info['arena_alive']}, arena_hud={clip_info['arena_hud_present']}, "
+        f"arena_alive={clip_info['arena_alive']} (hp={clip_info.get('arena_player_health')}), "
+        f"arena_hud={clip_info['arena_hud_present']}, "
         f"sha256 `{clip_info['sha256'][:16]}...`",
         "- **Look for:** Immediate TitleScreen over the right-hand toy-island diorama (pitch -50, brass counting machine relic), "
         "smooth forward dolly-in to ExpeditionSelect with Mordecai Arena and P4 dev cards, Tin Tally LoadingScreen transition, "

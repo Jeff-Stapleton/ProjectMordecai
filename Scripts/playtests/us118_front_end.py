@@ -101,12 +101,12 @@ EXPECTED_DEV_CARDS = (
 )
 EXPECTED_DEV_LABELS = tuple(title for title, _ in EXPECTED_DEV_CARDS)
 
-# Exact P8 LoadingScreen card four tips
+# Exact P8 LoadingScreen card four tips (Design/TinTally/screens/LoadingScreen/README.md)
 EXACT_LOADING_TIPS = (
-    "Pick up dropped items with [F] / (X). Unidentified items reveal their full stats in your inventory.",
-    "Open your inventory with [I] to identify gear and inspect your ledger.",
-    "Hold Light Attack or press Heavy Attack to break an enemy's guard.",
-    "Watch your Stamina — dodging and sprinting drain it quickly.",
+    "Pick up items. You can carry everything you find.",
+    "Open your Inventory. Press I again to close it.",
+    "Hold the attack for 0.4 s for a heavy attack.",
+    "Low stamina weakens your actions. It never blocks them.",
 )
 
 EXPECTED_CAMERA_PITCH = -50.0
