@@ -100,17 +100,33 @@ def _run():
 
     tips_dt = unreal.load_asset("/MordecaiCore/UI/TinTally/DT_LoadingTips")
     if tips_dt is not None:
-        tip_names = list(unreal.DataTableFunctionLibrary.get_data_table_row_names(tips_dt))
-        check("DT_LoadingTips has >= 5 rows", len(tip_names) >= 5, f"Got {len(tip_names)}")
+        tip_names = [str(n) for n in unreal.DataTableFunctionLibrary.get_data_table_row_names(tips_dt)]
+        expected_tips = {"Tip_Pickup", "Tip_Inventory", "Tip_HeavyAttack", "Tip_Stamina"}
+        check(
+            "DT_LoadingTips has exact 4 LoadingScreen card rows (P8)",
+            len(tip_names) == 4 and set(tip_names) == expected_tips,
+            f"Got {tip_names}",
+        )
 
-    # If PIE is running on L_LyraFrontEnd, check backdrop camera & absence of B_LoadRandomLobbyBackground
+    # If PIE is running on L_LyraFrontEnd, check backdrop camera (-50,0,0), zero point lights, relic, and no B_LoadRandomLobbyBackground
     map_name = world.get_name()
     if "L_LyraFrontEnd" in map_name:
         cams = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.MordecaiFrontEndBackdropCamera)
         check("L_LyraFrontEnd has AMordecaiFrontEndBackdropCamera", len(cams) >= 1, f"Got {len(cams)}")
+        if cams:
+            rot = cams[0].get_actor_rotation()
+            check(
+                "BackdropCamera rotation is exact diorama (-50, 0, 0) (P1)",
+                abs(rot.pitch - (-50.0)) < 0.25 and abs(rot.yaw) < 0.25 and abs(rot.roll) < 0.25,
+                f"Got pitch={rot.pitch:.2f}, yaw={rot.yaw:.2f}, roll={rot.roll:.2f}",
+            )
         all_actors = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor)
         lobby_bg = [a for a in all_actors if "LoadRandomLobbyBackground" in a.get_class().get_name()]
         check("L_LyraFrontEnd has no B_LoadRandomLobbyBackground", len(lobby_bg) == 0, f"Found {len(lobby_bg)}")
+        point_lights = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.PointLight)
+        check("L_LyraFrontEnd diorama has zero PointLight actors (P1)", len(point_lights) == 0, f"Found {len(point_lights)}")
+        relic_actors = [a for a in all_actors if "CountingMachine" in a.get_name() or "CountingMachine" in a.get_actor_label()]
+        check("L_LyraFrontEnd diorama has counting-machine relic actors (P1)", len(relic_actors) >= 3, f"Found {len(relic_actors)}")
 
     pc = unreal.GameplayStatics.get_player_controller(world, 0)
     check("PlayerController 0 exists", pc is not None)

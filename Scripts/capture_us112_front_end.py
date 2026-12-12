@@ -651,6 +651,10 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             "EXPEDITION",
             "Mordecai Arena",
             "Dev test arena",
+            "MovementTestMap",
+            "An enemy-free floor with steps.",
+            "CombatTestMap",
+            "A passive TestDummy and a fixed-cadence TestAttacker.",
             "Start",
             "SAVE",
             "Continue",
@@ -792,17 +796,17 @@ def write_marketing_bundle(report, marketing_dir):
     os.makedirs(marketing_dir, exist_ok=True)
     stills = [
         ("TitleScreen", "us112_title_screen_diorama_1080p.png",
-         "Tin Tally title screen over a placeholder diorama island backdrop: riveted enamel wordmark plate "
+         "Tin Tally title screen gallery fixture over diorama world-token backdrop: riveted enamel wordmark plate "
          "containing 'Project Mordecai' and 'Everything counts. Nothing lasts.' with inset padding, teal rail "
          "with four perforated menu tags on a threaded cord (Play focused with visible focus ring and Enter "
          "keycap, Options and Credits as dark translucent locked tags with lock glyphs and the cord occluded "
          "behind them, Quit below), and a bottom-right Move/Select hint bar with Up/Down and Enter keycaps."),
         ("ExpeditionSelect", "us112_expedition_select_diorama_1080p.png",
-         "Tin Tally expedition select screen over a veiled placeholder backdrop: 'Choose an Expedition' hanging "
+         "Tin Tally expedition select gallery fixture over a veiled world-token backdrop: 'Choose an Expedition' hanging "
          "header tag with grommet eyelet and front cord, wide teal rail, default-focused 'Mordecai Arena' card "
-         "with visible focus ring, front cord, placeholder thumbnail, and Start Enter hint, dashed locked 'SAVE' "
+         "with visible focus ring, front cord, thumbnail slot, and Start Enter hint, dashed locked 'SAVE' "
          "slot showing 'Continue', 'New Game', and an enamel 'Coming Soon' tag, right-hand dev test cards "
-         "('MovementTestMap' and 'CombatTestMap'), and a bottom-right Move/Start/Back hint bar."),
+         "('MovementTestMap' and 'CombatTestMap' loaded from packaged playlist definitions), and a bottom-right Move/Start/Back hint bar."),
         ("LoadingScreen", "us112_loading_screen_diorama_1080p.png",
          "Opaque Tin Tally loading screen on dark teal ground: 'Project Mordecai' wordmark centered above the "
          "tally-mark throbber (three lit strokes over dotted ghost strokes) beside 'Loading...', and a bottom "
@@ -818,13 +822,13 @@ def write_marketing_bundle(report, marketing_dir):
             copied.append({"component": comp, "file": fname, "path": os.path.abspath(dst), "look_for": look_for, "stats": st})
 
     video_note = (
-        "Not captured in this pass: a live front-end transition clip requires both the playable front end "
-        "(US-118) and real-time video capture."
+        "Gallery fixture capture only; live packaged front-end stills and motion clips are produced by "
+        "Scripts/capture_us118_marketing.py."
     )
     lines = [
-        "# US-112 Marketing Media Manifest",
+        "# US-112 Front-End Gallery Manifest",
         "",
-        "NOT ON CAMERA: Placeholder stand-in backdrop on TitleScreen and ExpeditionSelect; dark translucent locked Options and Credits tags (screens not yet implemented); no live front-end transition clip (requires both the playable front end in US-118 and real-time video capture).",
+        "NOT ON CAMERA: Live 3D front-end level camera (captured separately in Scripts/capture_us118_marketing.py); dark translucent locked Options and Credits tags (screens deferred to US-113+).",
         "",
         "## Stills (1920x1080, Diorama Theme)",
         "",

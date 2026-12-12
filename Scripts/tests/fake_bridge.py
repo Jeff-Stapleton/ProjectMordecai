@@ -760,8 +760,17 @@ class FakeWorld:
         self.mordecai_frontend_pre_dialog_focus = "Play"
         self.mordecai_frontend_exp_focus = "Mordecai Arena"
         self.mordecai_frontend_emit_action_bar = True
+        self.mordecai_frontend_duplicate_exp_action_bar = False
+        self.mordecai_frontend_action_bar_using_fallback = False
         self.mordecai_frontend_include_dev_cards = True
         self.mordecai_frontend_quit_cancel_always_focuses_play = False
+        self.mordecai_frontend_back_lands_on_quit = False
+        self.mordecai_frontend_title_wraps = False
+        self.mordecai_frontend_island_x_min_1080 = 1108.0
+        self.mordecai_frontend_loading_tip = (
+            "Pick up dropped items with [F] / (X). Unidentified items reveal their full stats in your inventory."
+        )
+        self.mordecai_frontend_forbidden_text = None
         self.cursor = None
         self.virtual_cursor = False
         self.events = []           # (due real time, fn(world))
@@ -998,9 +1007,15 @@ class FakeWorld:
                 return
             if self.mordecai_frontend_screen == "title":
                 if key in ("Down", "Gamepad_DPad_Down"):
-                    self.mordecai_frontend_title_focus = "Quit"
+                    if self.mordecai_frontend_title_wraps and self.mordecai_frontend_title_focus == "Quit":
+                        self.mordecai_frontend_title_focus = "Play"
+                    else:
+                        self.mordecai_frontend_title_focus = "Quit"
                 elif key in ("Up", "Gamepad_DPad_Up"):
-                    self.mordecai_frontend_title_focus = "Play"
+                    if self.mordecai_frontend_title_wraps and self.mordecai_frontend_title_focus == "Play":
+                        self.mordecai_frontend_title_focus = "Quit"
+                    else:
+                        self.mordecai_frontend_title_focus = "Play"
                 elif key in ("Escape", "Gamepad_FaceButton_Right"):
                     self.mordecai_frontend_pre_dialog_focus = self.mordecai_frontend_title_focus
                     self.frontend_dialog_open = True
@@ -1015,7 +1030,7 @@ class FakeWorld:
                         self.frontend_dialog_focus = self.frontend_dialog_initial_focus
                 return
             if self.mordecai_frontend_screen == "expedition":
-                dev_list = ["Movement Test", "Combat Test"] if self.mordecai_frontend_include_dev_cards else []
+                dev_list = ["MovementTestMap", "CombatTestMap"] if self.mordecai_frontend_include_dev_cards else []
                 if key in ("Right", "Gamepad_DPad_Right") and dev_list:
                     self.mordecai_frontend_exp_focus = dev_list[0]
                 elif key in ("Left", "Gamepad_DPad_Left"):
@@ -1028,11 +1043,16 @@ class FakeWorld:
                     self.mordecai_frontend_exp_focus = dev_list[max(0, idx - 1)]
                 elif key in ("Escape", "Gamepad_FaceButton_Right"):
                     self.mordecai_frontend_screen = "title"
+                    self.mordecai_frontend_title_focus = "Quit" if self.mordecai_frontend_back_lands_on_quit else "Play"
                 elif key in ("Enter", "Gamepad_FaceButton_Bottom"):
-                    self.mordecai_frontend_screen = "arena"
-                    self.map = DEFAULT_MAP
-                    self.experience = DEFAULT_EXPERIENCE
-                    self.pawn_lost = False
+                    self.mordecai_frontend_screen = "loading"
+                    def _finish_load(w):
+                        w.mordecai_frontend_screen = "arena"
+                        w.map = DEFAULT_MAP
+                        w.experience = DEFAULT_EXPERIENCE
+                        w.has_pawn = True
+                        w.pawn_lost = False
+                    self.events.append((self.real_time() + 0.15, _finish_load))
                 return
         if self.simulate_frontend_dialog and self.experience == "B_LyraFrontEnd_Experience":
             if self.frontend_dialog_open:
@@ -1047,9 +1067,22 @@ class FakeWorld:
                     if self.frontend_dialog_focus == 1:
                         self.frontend_dialog_open = False
                 return
+            if key in ("Down", "Gamepad_DPad_Down"):
+                if self.mordecai_frontend_title_wraps and self.mordecai_frontend_title_focus == "Quit":
+                    self.mordecai_frontend_title_focus = "Play"
+                else:
+                    self.mordecai_frontend_title_focus = "Quit"
+                return
+            if key in ("Up", "Gamepad_DPad_Up"):
+                if self.mordecai_frontend_title_wraps and self.mordecai_frontend_title_focus == "Play":
+                    self.mordecai_frontend_title_focus = "Quit"
+                else:
+                    self.mordecai_frontend_title_focus = "Play"
+                return
             if key == "Gamepad_FaceButton_Bottom":
-                self.frontend_dialog_open = True
-                self.frontend_dialog_focus = self.frontend_dialog_initial_focus
+                if self.mordecai_frontend_title_focus == "Quit" or not self.mordecai_frontend_title_wraps:
+                    self.frontend_dialog_open = True
+                    self.frontend_dialog_focus = self.frontend_dialog_initial_focus
                 return
             return
         if self.menu_open:
@@ -1289,11 +1322,35 @@ class FakeWorld:
 
     def _s_game(self):
         d = self.ping_fields()
-        return {"valid": True, "map": d["map"], "experience": d["experience"],
-                "experience_loaded": d["experience_loaded"], "loading_screen": d["loading_screen"],
-                "ready": d["ready"], "paused": d["paused"], "real_time_s": d["real_time_s"],
-                "world_time_s": d["world_time_s"], "fps": 60.0,
-                "viewport_size": [VIEWPORT_W, VIEWPORT_H]}
+        out = {"valid": True, "map": d["map"], "experience": d["experience"],
+               "experience_loaded": d["experience_loaded"], "loading_screen": d["loading_screen"],
+               "ready": d["ready"], "paused": d["paused"], "real_time_s": d["real_time_s"],
+               "world_time_s": d["world_time_s"], "fps": 60.0,
+               "viewport_size": [VIEWPORT_W, VIEWPORT_H]}
+        if self.simulate_mordecai_frontend and self.experience == "B_LyraFrontEnd_Experience":
+            is_exp = self.mordecai_frontend_screen == "expedition"
+            x_min = float(self.mordecai_frontend_island_x_min_1080)
+            out["backdrop"] = {
+                "camera_present": True,
+                "camera_location": [-1009.0, -430.0, 1222.0] if is_exp else [-1125.0, -430.0, 1360.0],
+                "camera_rotation": [-50.0, 0.0, 0.0],
+                "camera_fov": 60.0,
+                "expedition_view": is_exp,
+                "view_target_applied": True,
+                "island_actor_count": 28,
+                "relic_actors": [
+                    "FE_Diorama_Relic_CountingMachine_Base",
+                    "FE_Diorama_Relic_CountingMachine_Body",
+                    "FE_Diorama_Relic_CountingMachine_DialFace",
+                    "FE_Diorama_Relic_CountingMachine_MossA",
+                    "FE_Diorama_Relic_CountingMachine_Ticket",
+                ],
+                "island_bounds_viewport": [round(x_min * VIEWPORT_W / 1920.0, 1), 175.0, 1193.0, 550.0],
+                "island_bounds_1080p": [x_min, 262.0, 1790.0, 826.0],
+                "island_on_screen": True,
+                "island_clear_of_left_980": x_min >= 980.0,
+            }
+        return out
 
     def _s_focus(self):
         is_pad = self.input_type == "Gamepad"
@@ -1484,7 +1541,7 @@ class FakeWorld:
                 "rect": [0, 0, VIEWPORT_W, VIEWPORT_H],
                 "texts": [f"{self.spell_points:g} / {self.max_spell_points:g}",
                           f"Kills: {self.kills}"], "buttons": []}]
-        if self.has_pawn and self.experience != "B_LyraFrontEnd_Experience":
+        if self.has_pawn:
             focused = self.focused_pickup()
             fam = self._device_family()
             hint_text = "Inventory" if (fam == "kbm" or self.pad_hint_stays_inventory) else "Menu"
@@ -1618,9 +1675,13 @@ class FakeWorld:
                         "wordmark_plate_rect": [106, 80, 506, 245],
                         "rail_rect": [80, 370, 540, 22],
                         "action_bar_rect": [960, 660, 290, 36],
+                        "action_bar_using_fallback": self.mordecai_frontend_action_bar_using_fallback,
+                        "action_bar_entry_count": 2 if self.mordecai_frontend_emit_action_bar else 0,
                         "buttons": title_buttons,
                     },
                 })
+                if self.mordecai_frontend_forbidden_text:
+                    out[-1]["texts"].append(self.mordecai_frontend_forbidden_text)
                 if self.mordecai_frontend_emit_action_bar:
                     for idx, (lbl, kbm_t, pad_k) in enumerate((("Move", "Up", "Gamepad_DPad_Up"), ("Select", "Enter", "Gamepad_FaceButton_Bottom"))):
                         out.append({
@@ -1660,21 +1721,24 @@ class FakeWorld:
                 ]
                 if self.mordecai_frontend_include_dev_cards:
                     cards.append({
-                        "id": "ExpeditionCard_1", "label": "Movement Test",
-                        "subtitle": "Dev Arena — No Enemies",
-                        "description": "Open arena for movement, sprint, jump, and camera checks.",
+                        "id": "ExpeditionCard_1", "label": "MovementTestMap",
+                        "subtitle": "An enemy-free floor with steps.",
+                        "description": "An enemy-free floor with steps.",
                         "kicker": "DEV", "dev_only": True, "enabled": True, "focusable": True,
-                        "focused": self.mordecai_frontend_exp_focus == "Movement Test",
+                        "focused": self.mordecai_frontend_exp_focus == "MovementTestMap",
                         "center": [986, 258], "rect": [800, 168, 373, 181],
                     })
                     cards.append({
-                        "id": "ExpeditionCard_2", "label": "Combat Test",
-                        "subtitle": "Dev Arena — Dummy & Attacker",
-                        "description": "Controlled arena with a test dummy and fixed-cadence attacker.",
+                        "id": "ExpeditionCard_2", "label": "CombatTestMap",
+                        "subtitle": "A passive TestDummy and a fixed-cadence TestAttacker.",
+                        "description": "A passive TestDummy and a fixed-cadence TestAttacker.",
                         "kicker": "DEV", "dev_only": True, "enabled": True, "focusable": True,
-                        "focused": self.mordecai_frontend_exp_focus == "Combat Test",
+                        "focused": self.mordecai_frontend_exp_focus == "CombatTestMap",
                         "center": [986, 458], "rect": [800, 368, 373, 181],
                     })
+                exp_bar_entries = [("Move", "Left"), ("Start", "Enter"), ("Back", "Esc")]
+                if self.mordecai_frontend_duplicate_exp_action_bar:
+                    exp_bar_entries = exp_bar_entries + exp_bar_entries
                 out.append({
                     "class": "MordecaiExpeditionSelectScreen",
                     "name": "MordecaiExpeditionSelectScreen_0",
@@ -1690,11 +1754,13 @@ class FakeWorld:
                         "rail_rect": [80, 128, 1120, 22],
                         "locked_slot_rect": [528, 168, 250, 402],
                         "action_bar_rect": [860, 660, 390, 36],
+                        "action_bar_using_fallback": self.mordecai_frontend_action_bar_using_fallback,
+                        "action_bar_entry_count": len(exp_bar_entries) if self.mordecai_frontend_emit_action_bar else 0,
                         "cards": cards,
                     },
                 })
                 if self.mordecai_frontend_emit_action_bar:
-                    for idx, (lbl, kbm_t) in enumerate((("Move", "Left"), ("Start", "Enter"), ("Back", "Esc"))):
+                    for idx, (lbl, kbm_t) in enumerate(exp_bar_entries):
                         out.append({
                             "class": "MordecaiBoundActionButton",
                             "name": f"MordecaiBoundActionButton_Exp_{idx}",
@@ -1703,6 +1769,23 @@ class FakeWorld:
                             "texts": [lbl] if is_pad else [kbm_t, lbl],
                             "buttons": [],
                         })
+            elif self.mordecai_frontend_screen == "loading":
+                tip = self.mordecai_frontend_loading_tip or "Pick up dropped items with [F] / (X). Unidentified items reveal their full stats in your inventory."
+                out.append({
+                    "class": "MordecaiLoadingScreenWidget",
+                    "name": "MordecaiLoadingScreenWidget_0",
+                    "rect": [0, 0, VIEWPORT_W, VIEWPORT_H],
+                    "texts": ["Project Mordecai", "Loading...", "Tip", tip],
+                    "buttons": [],
+                    "loading": {
+                        "title": "Project Mordecai",
+                        "status": "Loading...",
+                        "tip_visible": True,
+                        "tip_label": "Tip",
+                        "tip_text": tip,
+                        "throbber_frame": 0,
+                    },
+                })
             if self.frontend_dialog_open:
                 dlg_buttons = [
                     {"index": 0, "label": "Yes", "primary": False, "focused": self.frontend_dialog_focus == 0,
@@ -1729,6 +1812,28 @@ class FakeWorld:
                         "buttons": dlg_buttons,
                     },
                 })
+        if self.simulate_frontend_dialog and not self.simulate_mordecai_frontend:
+            title_buttons = [
+                {"id": "PlayButton", "label": "Play", "center": [240, 420], "rect": [120, 396, 240, 48],
+                 "enabled": True, "focusable": True, "unavailable": False,
+                 "focused": self.mordecai_frontend_title_focus == "Play"},
+                {"id": "QuitButton", "label": "Quit", "center": [240, 600], "rect": [120, 576, 240, 48],
+                 "enabled": True, "focusable": True, "unavailable": False,
+                 "focused": self.mordecai_frontend_title_focus == "Quit"},
+            ]
+            out.append({
+                "class": "MordecaiTitleScreenWidget",
+                "name": "MordecaiTitleScreenWidget_0",
+                "rect": [0, 0, VIEWPORT_W, VIEWPORT_H],
+                "texts": ["Project Mordecai", "Everything counts. Nothing lasts.", "Play", "Options", "Credits", "Quit"],
+                "buttons": title_buttons,
+                "title": {
+                    "title": "Project Mordecai",
+                    "tagline": "Everything counts. Nothing lasts.",
+                    "version_visible": False,
+                    "buttons": title_buttons,
+                },
+            })
         if self.simulate_frontend_dialog and self.frontend_dialog_open:
             dlg_buttons = [
                 {"index": 0, "label": "Yes", "primary": False, "focused": self.frontend_dialog_focus == 0,
@@ -1740,13 +1845,13 @@ class FakeWorld:
                 "class": "MordecaiConfirmationDialog",
                 "name": "MordecaiConfirmationDialog_0",
                 "rect": [360, 220, 560, 280],
-                "texts": ["Quit to desktop?", "Unsaved progress will be lost.", "Yes", "No"],
+                "texts": ["Quit to desktop?", "The Tally will keep count.", "Yes", "No"],
                 "buttons": [{"id": f"DialogBtn_{b['index']}", "label": b["label"], "center": b["center"], "enabled": True}
                             for b in dlg_buttons],
                 "dialog": {
                     "is_error": False,
                     "title": "Quit to desktop?",
-                    "body": "Unsaved progress will be lost.",
+                    "body": "The Tally will keep count.",
                     "layer": "UI.Layer.Modal",
                     "safe_button_index": 1,
                     "focused_index": self.frontend_dialog_focus,

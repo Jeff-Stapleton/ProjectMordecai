@@ -57,6 +57,11 @@ PLAN = (
         proves=("AC-109.2",),
     ),
     Step(
+        "title_no_wrap",
+        "TitleScreen Up on Play stays Play (no wrap); Down x2 stays Quit (no wrap)",
+        proves=("AC-109.2",),
+    ),
+    Step(
         "dialog_open_safe_default",
         "navigate Tin Tally TitleScreen to Quit (Gamepad_DPad_Down x2 + Gamepad_FaceButton_Bottom) -> "
         "MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Quit to desktop?', buttons ['Yes', 'No'] "
@@ -92,6 +97,23 @@ PLAN = (
         proves=("AC-109.2",),
     ),
 )
+
+
+def _find_title_screen(state):
+    for w in state.get("widgets") or []:
+        if isinstance(w, dict) and "mordecaititlescreenwidget" in str(w.get("class") or "").lower():
+            return w
+    return None
+
+
+def _focused_title_label(title_widget):
+    if not title_widget:
+        return None
+    title = title_widget.get("title") or {}
+    for b in title.get("buttons") or title_widget.get("buttons") or []:
+        if isinstance(b, dict) and b.get("focused"):
+            return b.get("label")
+    return None
 
 
 def _find_dialog(state):
@@ -186,6 +208,7 @@ class Us109DialogsRun(kit.PlaytestRun):
 
     def steps(self):
         self.step_frontend_ready()
+        self.step_title_no_wrap()
         self.step_open_kbm()
         self.step_focus_kbm()
         self.step_back_kbm()
@@ -203,6 +226,36 @@ class Us109DialogsRun(kit.PlaytestRun):
 
         self.attempt("frontend_ready", check)
         self.shot("frontend_start")
+
+    def step_title_no_wrap(self):
+        def check():
+            b = self.bridge
+            st = b.state(["widgets"])
+            tw = _find_title_screen(st)
+            if not tw:
+                return "FAIL", "MordecaiTitleScreenWidget not found on front end", None
+            initial = _focused_title_label(tw)
+            if initial != "Play":
+                return "FAIL", f"expected initial TitleScreen focus on 'Play', got {initial!r}", None
+            b.tap("Up", hold_s=TAP_S)
+            after_up = _focused_title_label(_find_title_screen(b.state(["widgets"])))
+            if after_up != "Play":
+                return "FAIL", f"TitleScreen wrapped on Up from Play -> {after_up!r}", None
+            b.tap("Down", hold_s=TAP_S)
+            after_down1 = _focused_title_label(_find_title_screen(b.state(["widgets"])))
+            if after_down1 != "Quit":
+                return "FAIL", f"Down from Play did not reach Quit (got {after_down1!r})", None
+            b.tap("Down", hold_s=TAP_S)
+            after_down2 = _focused_title_label(_find_title_screen(b.state(["widgets"])))
+            if after_down2 != "Quit":
+                return "FAIL", f"TitleScreen wrapped on Down from Quit -> {after_down2!r}", None
+            b.tap("Up", hold_s=TAP_S)
+            restored = _focused_title_label(_find_title_screen(b.state(["widgets"])))
+            if restored != "Play":
+                return "FAIL", f"Up from Quit did not return to Play (got {restored!r})", None
+            return "PASS", "TitleScreen no-wrap verified (Up on Play->Play, Down x2->Quit, Up->Play)", None
+
+        self.attempt("title_no_wrap", check)
 
     def _trigger_quit_dialog(self):
         b = self.bridge
