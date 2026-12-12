@@ -329,17 +329,17 @@ def capture_frontend_clip(out_dir):
 
         # Start Mordecai Arena -> LoadingScreen -> DevTestMap live gameplay
         pre_travel_frame = _count_frames(movie_dir)
-        bridge.tap("Enter", hold_s=0.08)
-        bridge.wait_until(f'game.experience=="{kit.DEFAULT_EXPERIENCE}"', timeout_s=45.0)
-        bridge.wait_until("player.valid==true", timeout_s=20.0)
+        bridge.request("key", action="tap", key="Enter", hold_s=0.02, timeout=60.0)
+        bridge.wait_until(f'game.experience=="{kit.DEFAULT_EXPERIENCE}"', timeout_s=60.0)
+        bridge.wait_until("player.valid==true", timeout_s=30.0)
         post_travel_frame = _count_frames(movie_dir)
 
         # Move safely away from enemies for ~5.5 seconds of smooth live diorama action with HUD up
         st_arena0 = bridge.state(["game", "player", "enemies", "widgets"])
         k1, k2 = _choose_safe_move_keys(st_arena0)
-        bridge.hold(k1, 1.8)
-        bridge.hold(k2, 1.6)
-        bridge.hold(k1, 1.6)
+        bridge.request("key", action="tap", key=k1, hold_s=1.8, timeout=60.0)
+        bridge.request("key", action="tap", key=k2, hold_s=1.6, timeout=60.0)
+        bridge.request("key", action="tap", key=k1, hold_s=1.6, timeout=60.0)
 
         st_end = bridge.state(["game", "player", "widgets"])
         proof_arena = label_proof(st_end)

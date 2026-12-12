@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -289,10 +290,16 @@ def capture_new_gallery_fixtures(out_dir, commit_sha):
         for theme in THEMES:
             t_slug = theme.replace("-", "_")
             fname = f"us118_{comp.lower()}_{t_slug}_1080p.png"
-            out_png = os.path.join(gal_dir, fname)
-            log_path = os.path.join(gal_dir, f"_{comp}_{t_slug}.log")
-            cmd = [
-                exe,
+            out_png = os.path.abspath(os.path.join(gal_dir, fname))
+            meta_json = os.path.splitext(out_png)[0] + ".json"
+            log_path = os.path.abspath(os.path.join(gal_dir, f"_{comp}_{t_slug}.log"))
+            for stale in (out_png, meta_json):
+                if os.path.isfile(stale):
+                    try:
+                        os.remove(stale)
+                    except OSError:
+                        pass
+            game_args = [
                 pb.MOVEMENT_TEST_MAP,
                 "-game",
                 "-unattended",
@@ -308,12 +315,31 @@ def capture_new_gallery_fixtures(out_dir, commit_sha):
                 f"-TinTallyGalleryTheme={theme}",
                 "-TinTallyGalleryState=sheet",
                 f"-TinTallyGalleryCommit={commit_sha[:10]}",
-                f"-TinTallyGalleryOutput={out_png}",
-                f"-abslog={log_path}",
+                f'-TinTallyGalleryOutput="{out_png.replace(os.sep, "/")}"',
+                f'-abslog="{log_path.replace(os.sep, "/")}"',
             ]
-            proc = subprocess.run(cmd, timeout=180, check=False)
-            ok = proc.returncode == 0 and os.path.isfile(out_png)
-            info = {"file": fname, "rc": proc.returncode, "exists": os.path.isfile(out_png)}
+            proc, job, _ = pb.launch_game(exe, game_args)
+            captured = False
+            try:
+                deadline = time.time() + 90.0
+                while time.time() < deadline and proc.poll() is None:
+                    if os.path.isfile(out_png) and os.path.isfile(meta_json):
+                        captured = True
+                        break
+                    time.sleep(0.25)
+                if not captured and os.path.isfile(out_png) and os.path.isfile(meta_json):
+                    captured = True
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                if job:
+                    job.close()
+            ok = captured and os.path.isfile(out_png)
+            info = {"file": fname, "captured": captured, "exists": os.path.isfile(out_png)}
             if ok:
                 with Image.open(out_png) as im:
                     rgb = im.convert("RGB")
@@ -330,7 +356,7 @@ def capture_new_gallery_fixtures(out_dir, commit_sha):
                     if not info["non_blank"]:
                         failures.append(f"{fname} blank or wrong resolution: {info}")
             else:
-                failures.append(f"{fname} capture failed (rc={proc.returncode})")
+                failures.append(f"{fname} capture failed (captured={captured})")
             captures[f"{comp}/{theme}"] = info
             if os.path.isfile(log_path):
                 try:

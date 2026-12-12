@@ -614,7 +614,7 @@ class Us118FrontEndRun(kit.PlaytestRun):
             if not arena.get("focused"):
                 return "FAIL", f"expected default card '{EXPECTED_ARENA_TITLE}' focused, got {arena}", None
 
-            dev_pairs = [(c.get("label"), c.get("subtitle") or c.get("description")) for c in dev_cards]
+            dev_pairs = [(c.get("label"), c.get("description") or c.get("subtitle")) for c in dev_cards]
             if tuple(dev_pairs) != EXPECTED_DEV_CARDS:
                 return "FAIL", f"expected exact P4 dev cards in order {EXPECTED_DEV_CARDS!r}; got {dev_pairs!r}", None
 

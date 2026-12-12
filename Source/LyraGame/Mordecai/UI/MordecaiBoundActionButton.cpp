@@ -43,12 +43,16 @@ namespace
 			return;
 		}
 
+		const FName EffectiveRowName = !Binding.LegacyActionTableRow.RowName.IsNone()
+			? Binding.LegacyActionTableRow.RowName
+			: Binding.ActionName;
+
 		FName PairedRowName = NAME_None;
-		if (Binding.ActionName == TEXT("FrontEnd_MoveVertical"))
+		if (EffectiveRowName == TEXT("FrontEnd_MoveVertical"))
 		{
 			PairedRowName = TEXT("FrontEnd_MoveDown");
 		}
-		else if (Binding.ActionName == TEXT("FrontEnd_MoveHorizontal"))
+		else if (EffectiveRowName == TEXT("FrontEnd_MoveHorizontal"))
 		{
 			PairedRowName = TEXT("FrontEnd_MoveRight");
 		}
@@ -66,7 +70,7 @@ namespace
 			const int32 ExpectedPriority = PrimaryData->NavBarPriority + 1;
 			for (const FName& RowName : ActionTable->GetRowNames())
 			{
-				if (RowName == Binding.ActionName)
+				if (RowName == EffectiveRowName)
 				{
 					continue;
 				}
