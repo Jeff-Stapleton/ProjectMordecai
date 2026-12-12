@@ -76,6 +76,9 @@ public:
 		const ULyraUserFacingExperienceDefinition* Definition,
 		const FAssetData* AssetData = nullptr);
 
+	/** Reads explicit sort order from playlist asset ExtraArgs ("DevSortOrder" / "SortOrder"). */
+	static int32 GetPlaylistSortOrder(const ULyraUserFacingExperienceDefinition* Definition);
+
 	/** Build the offline host session request used by the default Start hook (M2 testable). */
 	UCommonSession_HostSessionRequest* CreateOfflineSessionRequest(const FMordecaiExpeditionDescriptor& Descriptor) const;
 
@@ -171,6 +174,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeOnActivated() override;
+	virtual void NativeOnDeactivated() override;
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;

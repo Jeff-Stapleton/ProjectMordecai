@@ -308,6 +308,10 @@
 			"Enabled": false
 		},
 		{
+			"Name": "LyraExampleContent",
+			"Enabled": false
+		},
+		{
 			"Name": "GameplayInteractions",
 			"Enabled": true
 		},

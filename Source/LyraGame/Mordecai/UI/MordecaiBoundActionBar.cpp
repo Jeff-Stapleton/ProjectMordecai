@@ -4,6 +4,9 @@
 
 #include "CommonUITypes.h"
 #include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "Input/CommonUIActionRouterBase.h"
 #include "Misc/PackageName.h"
 #include "Mordecai/UI/MordecaiBoundActionButton.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
@@ -93,6 +96,28 @@ UDataTable* UMordecaiBoundActionBar::GetFrontEndActionsDataTable()
 	return TransientTable.Get();
 }
 
+bool UMordecaiBoundActionBar::HasActiveActionRouter() const
+{
+	if (const ULocalPlayer* OwningLP = GetOwningLocalPlayer())
+	{
+		if (ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(OwningLP) != nullptr)
+		{
+			return true;
+		}
+	}
+	if (const UGameInstance* GI = GetGameInstance())
+	{
+		for (const ULocalPlayer* LP : GI->GetLocalPlayers())
+		{
+			if (LP && ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(LP) != nullptr)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void UMordecaiBoundActionBar::SetFallbackHints(const TArray<FMordecaiBoundActionHintSpec>& InHints)
 {
 	if (!RetainedActionsTable)
@@ -105,7 +130,8 @@ void UMordecaiBoundActionBar::SetFallbackHints(const TArray<FMordecaiBoundAction
 
 void UMordecaiBoundActionBar::EnsureFallbackEntriesPopulated()
 {
-	if (GetAllEntries().Num() == 0 && FallbackHints.Num() > 0)
+	// Fall back to hard-coded hint specs ONLY when no UCommonUIActionRouterBase exists.
+	if (!HasActiveActionRouter() && GetAllEntries().Num() == 0 && FallbackHints.Num() > 0)
 	{
 		PopulateFallbackEntries();
 	}
@@ -157,6 +183,7 @@ void UMordecaiBoundActionBar::NativeOnActionButtonCreated(
 	{
 		RetainedActionsTable = GetFrontEndActionsDataTable();
 	}
+	bUsingFallbackEntries = false;
 	Super::NativeOnActionButtonCreated(ActionButton, RepresentedAction);
 	if (UMordecaiBoundActionButton* MordecaiBtn = Cast<UMordecaiBoundActionButton>(ActionButton))
 	{
@@ -164,10 +191,17 @@ void UMordecaiBoundActionBar::NativeOnActionButtonCreated(
 	}
 }
 
+void UMordecaiBoundActionBar::ActionBarUpdateBeginImpl()
+{
+	Super::ActionBarUpdateBeginImpl();
+	bUsingFallbackEntries = false;
+}
+
 void UMordecaiBoundActionBar::ActionBarUpdateEndImpl()
 {
 	Super::ActionBarUpdateEndImpl();
-	if (GetAllEntries().Num() == 0 && FallbackHints.Num() > 0)
+	// Fall back ONLY when no UCommonUIActionRouterBase exists; never hide missing router bindings.
+	if (!HasActiveActionRouter() && GetAllEntries().Num() == 0 && FallbackHints.Num() > 0)
 	{
 		PopulateFallbackEntries();
 	}
@@ -175,6 +209,7 @@ void UMordecaiBoundActionBar::ActionBarUpdateEndImpl()
 
 void UMordecaiBoundActionBar::PopulateFallbackEntries()
 {
+	bUsingFallbackEntries = true;
 	for (const FMordecaiBoundActionHintSpec& Spec : FallbackHints)
 	{
 		if (UMordecaiBoundActionButton* Btn = Cast<UMordecaiBoundActionButton>(

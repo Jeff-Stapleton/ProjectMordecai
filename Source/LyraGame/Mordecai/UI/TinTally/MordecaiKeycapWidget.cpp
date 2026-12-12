@@ -425,6 +425,7 @@ void UMordecaiKeycapWidget::RefreshVisuals()
 					// D12 / R1: 32px front-end caps with >= 6 design px/side horizontal clearance,
 					// 32px square minimum (single-letter F: 14 + 18 = 32px), and vertically centred ink.
 					KeycapLabel->SetLineHeightPercentage(1.0f);
+					AppliedLabelLineHeightPercentage = 1.0f;
 					const float PadH = (ActiveShape == EMordecaiKeycapShape::Pill) ? 12.f : 9.f;
 					const FString LabelStr = CachedDisplayText.ToString();
 					const bool bHasDescender = LabelStr.Contains(TEXT("g"), ESearchCase::CaseSensitive)

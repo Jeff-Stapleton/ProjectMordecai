@@ -20,27 +20,74 @@
 
 namespace
 {
-	void ResolvePairedSecondaryKeys(
-		FName ActionName,
-		const FKey& PrimaryKbm,
-		const FKey& PrimaryPad,
+	// Read paired directional secondary keycaps from the sibling bound action row in the same DataTable
+	// (e.g. FrontEnd_MoveVertical -> FrontEnd_MoveDown, FrontEnd_MoveHorizontal -> FrontEnd_MoveRight),
+	// falling back to matching any bound sibling row with the same DisplayName and NavBarPriority + 1.
+	void ResolvePairedSecondaryKeysFromBoundRows(
+		const FUIActionBinding& Binding,
 		FKey& OutSecondaryKbm,
 		FKey& OutSecondaryPad)
 	{
 		OutSecondaryKbm = FKey();
 		OutSecondaryPad = FKey();
 
-		if (ActionName == TEXT("FrontEnd_MoveVertical") || PrimaryKbm == EKeys::Up)
+		const UDataTable* ActionTable = Binding.LegacyActionTableRow.DataTable;
+		if (!IsValid(ActionTable))
 		{
-			OutSecondaryKbm = EKeys::Down;
-			OutSecondaryPad = EKeys::Gamepad_DPad_Down;
+			return;
 		}
-		else if (ActionName == TEXT("FrontEnd_MoveHorizontal") || PrimaryKbm == EKeys::Left)
+
+		const FCommonInputActionDataBase* PrimaryData = Binding.GetLegacyInputActionData();
+		if (!PrimaryData)
 		{
-			OutSecondaryKbm = EKeys::Right;
-			OutSecondaryPad = EKeys::Gamepad_DPad_Right;
+			return;
 		}
-		(void)PrimaryPad;
+
+		FName PairedRowName = NAME_None;
+		if (Binding.ActionName == TEXT("FrontEnd_MoveVertical"))
+		{
+			PairedRowName = TEXT("FrontEnd_MoveDown");
+		}
+		else if (Binding.ActionName == TEXT("FrontEnd_MoveHorizontal"))
+		{
+			PairedRowName = TEXT("FrontEnd_MoveRight");
+		}
+
+		const FCommonInputActionDataBase* PairedRow = nullptr;
+		if (!PairedRowName.IsNone())
+		{
+			PairedRow = ActionTable->FindRow<FCommonInputActionDataBase>(PairedRowName, TEXT("MordecaiBoundActionButton"));
+		}
+
+		if (!PairedRow)
+		{
+			// Generic fallback: look for a sibling row in the bound DataTable sharing DisplayName at NavBarPriority + 1
+			const FString PrimaryDisplay = PrimaryData->DisplayName.ToString();
+			const int32 ExpectedPriority = PrimaryData->NavBarPriority + 1;
+			for (const FName& RowName : ActionTable->GetRowNames())
+			{
+				if (RowName == Binding.ActionName)
+				{
+					continue;
+				}
+				if (const FCommonInputActionDataBase* Candidate =
+					ActionTable->FindRow<FCommonInputActionDataBase>(RowName, TEXT("MordecaiBoundActionButton")))
+				{
+					if (Candidate->NavBarPriority == ExpectedPriority
+						&& Candidate->DisplayName.ToString() == PrimaryDisplay)
+					{
+						PairedRow = Candidate;
+						break;
+					}
+				}
+			}
+		}
+
+		if (PairedRow)
+		{
+			OutSecondaryKbm = PairedRow->GetInputTypeInfo(ECommonInputType::MouseAndKeyboard, NAME_None).GetKey();
+			OutSecondaryPad = PairedRow->GetDefaultGamepadInputTypeInfo().GetKey();
+		}
 	}
 }
 
@@ -271,7 +318,7 @@ void UMordecaiBoundActionButton::RefreshFromBinding(FUIActionBindingHandle InBin
 	FKey PadSecondary = CachedPadSecondary;
 	if (KbmPrimary.IsValid() || PadPrimary.IsValid())
 	{
-		ResolvePairedSecondaryKeys(Binding->ActionName, KbmPrimary, PadPrimary, KbmSecondary, PadSecondary);
+		ResolvePairedSecondaryKeysFromBoundRows(*Binding, KbmSecondary, PadSecondary);
 	}
 
 	const FText ActionLabel = InBindingHandle.GetDisplayName().IsEmpty()

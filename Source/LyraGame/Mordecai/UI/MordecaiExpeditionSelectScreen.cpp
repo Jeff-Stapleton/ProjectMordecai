@@ -217,8 +217,28 @@ FMordecaiExpeditionDescriptor UMordecaiExpeditionSelectScreen::MakeDescriptorFro
 	Desc.bIsDefaultExperience = Definition->bIsDefaultExperience;
 	Desc.bShowInFrontEnd = Definition->bShowInFrontEnd;
 	Desc.bIsDevOnly = bIsDevOnly;
+	Desc.SortOrder = GetPlaylistSortOrder(Definition);
 	Desc.SourceDefinition = Definition;
 	return Desc;
+}
+
+int32 UMordecaiExpeditionSelectScreen::GetPlaylistSortOrder(const ULyraUserFacingExperienceDefinition* Definition)
+{
+	if (!Definition)
+	{
+		return TNumericLimits<int32>::Max();
+	}
+	for (const TCHAR* Key : { TEXT("DevSortOrder"), TEXT("SortOrder") })
+	{
+		if (const FString* FoundVal = Definition->ExtraArgs.Find(Key))
+		{
+			if (!FoundVal->IsEmpty() && FoundVal->IsNumeric())
+			{
+				return FCString::Atoi(**FoundVal);
+			}
+		}
+	}
+	return TNumericLimits<int32>::Max();
 }
 
 bool UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(
@@ -355,6 +375,10 @@ void UMordecaiExpeditionSelectScreen::NativeConstruct()
 void UMordecaiExpeditionSelectScreen::NativeOnActivated()
 {
 	Super::NativeOnActivated();
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
 	UMordecaiExpeditionCard* Target = FocusedCard.Get();
 	if (!Target)
 	{
@@ -364,6 +388,15 @@ void UMordecaiExpeditionSelectScreen::NativeOnActivated()
 	{
 		SetFocusedCard(Target);
 	}
+}
+
+void UMordecaiExpeditionSelectScreen::NativeOnDeactivated()
+{
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	Super::NativeOnDeactivated();
 }
 
 void UMordecaiExpeditionSelectScreen::NativeDestruct()
@@ -488,7 +521,7 @@ void UMordecaiExpeditionSelectScreen::RefreshPlaylistsFromAssetManager()
 		}
 	}
 
-	// Deterministic order: default experience first, then non-dev alphabetical, then dev cards (Movement before Combat).
+	// Deterministic order: primary before dev, default experience first, then explicit SortOrder, then title.
 	Found.Sort([](const FMordecaiExpeditionDescriptor& A, const FMordecaiExpeditionDescriptor& B)
 	{
 		if (A.bIsDevOnly != B.bIsDevOnly)
@@ -499,14 +532,9 @@ void UMordecaiExpeditionSelectScreen::RefreshPlaylistsFromAssetManager()
 		{
 			return A.bIsDefaultExperience;
 		}
-		if (A.bIsDevOnly && B.bIsDevOnly)
+		if (A.SortOrder != B.SortOrder)
 		{
-			const bool bAMove = A.TileTitle.ToString().Contains(TEXT("Movement"), ESearchCase::IgnoreCase);
-			const bool bBMove = B.TileTitle.ToString().Contains(TEXT("Movement"), ESearchCase::IgnoreCase);
-			if (bAMove != bBMove)
-			{
-				return bAMove;
-			}
+			return A.SortOrder < B.SortOrder;
 		}
 		return A.TileTitle.ToString() < B.TileTitle.ToString();
 	});

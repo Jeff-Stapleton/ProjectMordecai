@@ -205,13 +205,39 @@ void UMordecaiTitleScreenWidget::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 	AMordecaiFrontEndBackdropCamera::SetFrontEndViewMode(GetWorld(), false);
-	UMordecaiMenuTagButton* Target = (FocusedButton.IsValid() && FocusedButton->GetIsEnabled())
-		? FocusedButton.Get()
-		: PlayButton.Get();
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	UMordecaiMenuTagButton* Target = nullptr;
+	if (bForcePlayFocusOnNextActivate)
+	{
+		bForcePlayFocusOnNextActivate = false;
+		Target = PlayButton.Get();
+	}
+	else if (FocusedButton.IsValid() && FocusedButton->GetIsEnabled())
+	{
+		Target = FocusedButton.Get();
+	}
+	else
+	{
+		Target = PlayButton.Get();
+	}
 	if (Target)
 	{
 		SetFocusedButton(Target, true);
 	}
+}
+
+void UMordecaiTitleScreenWidget::NativeOnDeactivated()
+{
+	// Collapse Title's hint bar while another screen (e.g. ExpeditionSelect) is active on top of it
+	// so its UMordecaiBoundActionBar entries are never duplicated beneath the active screen's bar.
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	Super::NativeOnDeactivated();
 }
 
 void UMordecaiTitleScreenWidget::NativeDestruct()
@@ -554,6 +580,7 @@ void UMordecaiTitleScreenWidget::HandleExpeditionScreenBack()
 {
 	ActiveExpeditionScreen.Reset();
 	AMordecaiFrontEndBackdropCamera::SetFrontEndViewMode(GetWorld(), false);
+	bForcePlayFocusOnNextActivate = true;
 	if (PlayButton && PlayButton->GetIsEnabled())
 	{
 		SetFocusedButton(PlayButton, true);

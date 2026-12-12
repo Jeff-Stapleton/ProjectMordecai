@@ -88,9 +88,12 @@
 #include "Mordecai/MordecaiGameMode.h"
 #include "Mordecai/MordecaiPlayerController.h"
 #include "Mordecai/Playtest/MordecaiAgentBridgeProtocol.h"
+#include "Camera/CameraComponent.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
 #include "Mordecai/UI/MordecaiCharacterSheetWidget.h"
 #include "Mordecai/UI/MordecaiCombatHUDWidget.h"
 #include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiFrontEndBackdropCamera.h"
 #include "Mordecai/UI/MordecaiInventoryWidget.h"
 #include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPauseMenuWidget.h"
@@ -322,6 +325,67 @@ namespace MordecaiAgentBridge::State
 			else
 			{
 				Game->SetField(TEXT("viewport_size"), NullValue());
+			}
+			for (TActorIterator<AMordecaiFrontEndBackdropCamera> CamIt(Context.World); CamIt; ++CamIt)
+			{
+				if (const AMordecaiFrontEndBackdropCamera* BackdropCam = *CamIt)
+				{
+					const TSharedRef<FJsonObject> BackdropJson = MakeShared<FJsonObject>();
+					BackdropJson->SetBoolField(TEXT("camera_present"), true);
+					const FVector CamLoc = BackdropCam->GetActorLocation();
+					const FRotator CamRot = BackdropCam->GetActorRotation();
+					BackdropJson->SetField(TEXT("camera_location"), MakeVector(CamLoc));
+					BackdropJson->SetField(TEXT("camera_rotation"), MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+						MakeNumber(CamRot.Pitch, 2), MakeNumber(CamRot.Yaw, 2), MakeNumber(CamRot.Roll, 2)
+					}));
+					BackdropJson->SetField(TEXT("camera_fov"),
+						MakeNumber(BackdropCam->GetCameraComponent() ? BackdropCam->GetCameraComponent()->FieldOfView : 0.f, 2));
+					BackdropJson->SetBoolField(TEXT("expedition_view"), BackdropCam->IsExpeditionViewActive());
+					BackdropJson->SetBoolField(TEXT("view_target_applied"), BackdropCam->HasAppliedViewTarget());
+
+					FBox2D ViewportBounds;
+					FBox2D Bounds1080p;
+					bool bAllOnScreen = false;
+					TArray<FString> IslandActors;
+					TArray<FString> RelicActors;
+					const bool bProjected = AMordecaiFrontEndBackdropCamera::ComputeIslandScreenBounds(
+						Context.World,
+						Context.PlayerController,
+						ViewportBounds,
+						Bounds1080p,
+						bAllOnScreen,
+						IslandActors,
+						RelicActors);
+					BackdropJson->SetNumberField(TEXT("island_actor_count"), IslandActors.Num());
+					TArray<TSharedPtr<FJsonValue>> RelicValues;
+					for (const FString& RelicName : RelicActors)
+					{
+						RelicValues.Add(StringValue(RelicName));
+					}
+					BackdropJson->SetArrayField(TEXT("relic_actors"), RelicValues);
+					if (bProjected && ViewportBounds.bIsValid && Bounds1080p.bIsValid)
+					{
+						BackdropJson->SetField(TEXT("island_bounds_viewport"), MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+							MakeNumber(ViewportBounds.Min.X, 1), MakeNumber(ViewportBounds.Min.Y, 1),
+							MakeNumber(ViewportBounds.Max.X, 1), MakeNumber(ViewportBounds.Max.Y, 1)
+						}));
+						BackdropJson->SetField(TEXT("island_bounds_1080p"), MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+							MakeNumber(Bounds1080p.Min.X, 1), MakeNumber(Bounds1080p.Min.Y, 1),
+							MakeNumber(Bounds1080p.Max.X, 1), MakeNumber(Bounds1080p.Max.Y, 1)
+						}));
+						BackdropJson->SetBoolField(TEXT("island_on_screen"), bAllOnScreen);
+						BackdropJson->SetBoolField(TEXT("island_clear_of_left_980"), Bounds1080p.Min.X >= 980.0);
+					}
+					else
+					{
+						BackdropJson->SetField(TEXT("island_bounds_viewport"), NullValue());
+						BackdropJson->SetField(TEXT("island_bounds_1080p"), NullValue());
+						BackdropJson->SetBoolField(TEXT("island_on_screen"), false);
+						BackdropJson->SetBoolField(TEXT("island_clear_of_left_980"), false);
+					}
+					Game->SetObjectField(TEXT("backdrop"), BackdropJson);
+					break;
+				}
 			}
 			return Game;
 		}
@@ -742,7 +806,15 @@ namespace MordecaiAgentBridge::State
 			for (TObjectIterator<UUserWidget> It; It; ++It)
 			{
 				const UUserWidget* Widget = *It;
-				if (!IsValid(Widget) || Widget->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) || Widget->GetWorld() != Context.World)
+				if (!IsValid(Widget) || Widget->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+				{
+					continue;
+				}
+				const bool bSameWorld = (Widget->GetWorld() == Context.World);
+				const bool bLoadingWidgetForGI = !bSameWorld
+					&& Widget->IsA<UMordecaiLoadingScreenWidget>()
+					&& Widget->GetGameInstance() == Context.GameInstance;
+				if (!bSameWorld && !bLoadingWidgetForGI)
 				{
 					continue;
 				}
@@ -1010,6 +1082,9 @@ namespace MordecaiAgentBridge::State
 					TitleJson->SetField(TEXT("wordmark_plate_rect"), WidgetRect(TitleScreen->GetWordmarkPlateWidget(), Transform));
 					TitleJson->SetField(TEXT("rail_rect"), WidgetRect(TitleScreen->GetRailImageWidget(), Transform));
 					TitleJson->SetField(TEXT("action_bar_rect"), WidgetRect(TitleScreen->GetActionBarWidget(), Transform));
+					const UMordecaiBoundActionBar* TitleBar = TitleScreen->GetBoundActionBarWidget();
+					TitleJson->SetBoolField(TEXT("action_bar_using_fallback"), TitleBar ? TitleBar->IsUsingFallbackEntries() : false);
+					TitleJson->SetNumberField(TEXT("action_bar_entry_count"), TitleBar ? TitleBar->GetActionButtons().Num() : 0);
 					TArray<TSharedPtr<FJsonValue>> TitleButtons;
 					for (const UMordecaiMenuTagButton* Btn : TitleScreen->GetMenuButtons())
 					{
@@ -1045,6 +1120,9 @@ namespace MordecaiAgentBridge::State
 					ExpJson->SetField(TEXT("rail_rect"), WidgetRect(ExpeditionScreen->GetRailWidget(), Transform));
 					ExpJson->SetField(TEXT("locked_slot_rect"), WidgetRect(ExpeditionScreen->GetLockedSlotWidget(), Transform));
 					ExpJson->SetField(TEXT("action_bar_rect"), WidgetRect(ExpeditionScreen->GetActionBarWidget(), Transform));
+					const UMordecaiBoundActionBar* ExpBar = ExpeditionScreen->GetBoundActionBarWidget();
+					ExpJson->SetBoolField(TEXT("action_bar_using_fallback"), ExpBar ? ExpBar->IsUsingFallbackEntries() : false);
+					ExpJson->SetNumberField(TEXT("action_bar_entry_count"), ExpBar ? ExpBar->GetActionButtons().Num() : 0);
 					TArray<TSharedPtr<FJsonValue>> ExpCards;
 					auto AppendCards = [&](const TArray<UMordecaiExpeditionCard*>& List, bool bDev)
 					{

@@ -135,6 +135,7 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeOnActivated() override;
+	virtual void NativeOnDeactivated() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	virtual bool NativeOnHandleBackAction() override;
@@ -252,6 +253,7 @@ private:
 	bool bUIActionsRegistered = false;
 	bool bSuppressProcessQuit = false;
 	bool bQuitExecuted = false;
+	bool bForcePlayFocusOnNextActivate = false;
 	int32 QuitDialogOpenCount = 0;
 
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;

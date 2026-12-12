@@ -101,6 +101,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
 	bool HasStockGlyphBrush() const { return bHasStockGlyphBrush; }
 
+	/** Returns the line-height percentage last applied to KeycapLabel (default 1.0 when centered). */
+	float GetKeycapLabelLineHeightPercentage() const { return AppliedLabelLineHeightPercentage; }
+
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|Keycap")
 	bool IsSubscribedToCommonInput() const { return bSubscribedToCommonInput; }
 
@@ -182,6 +185,7 @@ private:
 	bool bHasStockGlyphBrush = false;
 	bool bSubscribedToCommonInput = false;
 	bool bUseCenteredFrontEndPadding = false;
+	float AppliedLabelLineHeightPercentage = 1.0f;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 

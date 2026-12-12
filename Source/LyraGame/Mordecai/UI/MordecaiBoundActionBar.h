@@ -28,9 +28,10 @@ struct FMordecaiBoundActionHintSpec
  *
  * Concrete UCommonBoundActionBar subclass for Tin Tally front-end screens (P6 / AC-118.7).
  * Uses UMordecaiBoundActionButton as its entry class so every active CommonUI UI action
- * renders with Tin Tally device-aware keycaps and typography. When no UCommonUIActionRouterBase
- * is initialized (headless NullRHI tests or standalone Tin Tally gallery captures), populates
- * UMordecaiBoundActionButton entries from the screen's declared fallback hint specs.
+ * renders with Tin Tally device-aware keycaps and typography. Falls back to the screen's
+ * declared hint specs ONLY when no UCommonUIActionRouterBase exists (headless NullRHI tests
+ * or standalone Tin Tally gallery captures); live sessions with a router always render
+ * strictly from router-bound actions.
  */
 UCLASS(BlueprintType, Blueprintable)
 class LYRAGAME_API UMordecaiBoundActionBar : public UCommonBoundActionBar
@@ -43,11 +44,18 @@ public:
 	/** Shared CommonInput action DataTable for Mordecai front-end actions (loads cooked asset with in-memory fallback). */
 	static UDataTable* GetFrontEndActionsDataTable();
 
-	/** Declare fallback hint specs for headless / standalone gallery rendering without an ActionRouter. */
+	/** Declare fallback hint specs used ONLY when no UCommonUIActionRouterBase is present. */
 	void SetFallbackHints(const TArray<FMordecaiBoundActionHintSpec>& InHints);
 
-	/** Populate fallback UMordecaiBoundActionButton entries immediately when router entries are absent. */
+	/** Populate fallback UMordecaiBoundActionButton entries ONLY when no ActionRouter exists. */
 	void EnsureFallbackEntriesPopulated();
+
+	/** True when an active UCommonUIActionRouterBase is available for this widget's player/game instance. */
+	bool HasActiveActionRouter() const;
+
+	/** True when this action bar is currently displaying fallback entries instead of router-bound entries. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Mordecai|FrontEnd")
+	bool IsUsingFallbackEntries() const { return bUsingFallbackEntries; }
 
 	UFUNCTION(BlueprintCallable, Category = "Mordecai|FrontEnd")
 	void ApplyExplicitTheme(EMordecaiUITheme Theme, const FMordecaiUIThemeColors& Colors);
@@ -61,12 +69,14 @@ protected:
 		ICommonBoundActionButtonInterface* ActionButton,
 		const FUIActionBindingHandle& RepresentedAction) override;
 
+	virtual void ActionBarUpdateBeginImpl() override;
 	virtual void ActionBarUpdateEndImpl() override;
 
 private:
 	void PopulateFallbackEntries();
 
 	TArray<FMordecaiBoundActionHintSpec> FallbackHints;
+	bool bUsingFallbackEntries = false;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 
