@@ -179,7 +179,10 @@ void UMordecaiLoadingScreenWidget::NativeConstruct()
 		&ThisClass::ApplyTheme);
 
 	// The manager built this widget's Slate tree to put it on screen. Scripts/playtest_boot.py checks for this line.
-	UE_LOG(LogMordecaiLoadingScreen, Log, TEXT("MordecaiLoadingScreen: shown (%s)"), *GetClass()->GetName());
+	UE_LOG(LogMordecaiLoadingScreen, Log, TEXT("MordecaiLoadingScreen: shown (%s)"),
+		*GetClass()->GetName());
+	UE_LOG(LogMordecaiLoadingScreen, Log, TEXT("MordecaiLoadingScreen: tip=%s"),
+		TipText ? *TipText->GetText().ToString() : TEXT(""));
 }
 
 void UMordecaiLoadingScreenWidget::NativeDestruct()

@@ -13,9 +13,11 @@ class UBorder;
 class UCanvasPanel;
 class UCommonSession_HostSessionRequest;
 class UCommonTextBlock;
+class UDataTable;
 class UHorizontalBox;
 class UImage;
 class ULyraUserFacingExperienceDefinition;
+class UMordecaiBoundActionBar;
 class UMordecaiDashedLineWidget;
 class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
@@ -73,6 +75,9 @@ public:
 	static bool IsDevOnlyPlaylistAsset(
 		const ULyraUserFacingExperienceDefinition* Definition,
 		const FAssetData* AssetData = nullptr);
+
+	/** Reads explicit sort order from playlist asset ExtraArgs ("DevSortOrder" / "SortOrder"). */
+	static int32 GetPlaylistSortOrder(const ULyraUserFacingExperienceDefinition* Definition);
 
 	/** Build the offline host session request used by the default Start hook (M2 testable). */
 	UCommonSession_HostSessionRequest* CreateOfflineSessionRequest(const FMordecaiExpeditionDescriptor& Descriptor) const;
@@ -147,10 +152,11 @@ public:
 	UPanelWidget* GetCardRowWidget() const { return CardRow; }
 	UPanelWidget* GetDevColumnWidget() const { return DevColumn; }
 	UWidget* GetActionBarWidget() const { return ActionBar; }
-	UMordecaiKeycapWidget* GetHintMoveLeftKeyWidget() const { return HintMoveLeftKey; }
-	UMordecaiKeycapWidget* GetHintMoveRightKeyWidget() const { return HintMoveRightKey; }
-	UMordecaiKeycapWidget* GetHintStartKeyWidget() const { return HintStartKey; }
-	UMordecaiKeycapWidget* GetHintBackKeyWidget() const { return HintBackKey; }
+	UMordecaiBoundActionBar* GetBoundActionBarWidget() const { return BoundActionBar; }
+	UMordecaiKeycapWidget* GetHintMoveLeftKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintMoveRightKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintStartKeyWidget() const;
+	UMordecaiKeycapWidget* GetHintBackKeyWidget() const;
 	UWidget* GetHeaderTagWidget() const;
 	UWidget* GetRailWidget() const;
 	UWidget* GetLockedSlotWidget() const;
@@ -167,10 +173,13 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeOnActivated() override;
+	virtual void NativeOnDeactivated() override;
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	virtual bool NativeOnHandleBackAction() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** Overridable Start hook carrying the chosen playlist/experience descriptor (US-118 wires live IDs). */
@@ -193,6 +202,8 @@ protected:
 
 private:
 	void BuildDefaultLayout();
+	void RegisterFrontEndUIActions();
+	void ActivateFocusedCard();
 	void RebuildCards();
 	void RebuildFrontCords();
 	void SetFocusedCard(UMordecaiExpeditionCard* Target);
@@ -299,25 +310,11 @@ private:
 	TObjectPtr<UBorder> HintBarPlate;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveLeftKey;
+	TObjectPtr<UMordecaiBoundActionBar> BoundActionBar;
 
+	/** Strong UPROPERTY reference keeping DT_MordecaiFrontEndActions alive while FUIActionBinding handles reference it. */
 	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintMoveRightKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintMoveLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintStartKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintStartLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMordecaiKeycapWidget> HintBackKey;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCommonTextBlock> HintBackLabel;
+	TObjectPtr<UDataTable> FrontEndActionsTable;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMordecaiExpeditionCard>> PrimaryCards;
@@ -336,6 +333,7 @@ private:
 	bool bSuppressDefaultSessionStart = false;
 	bool bDefaultSessionStartAttempted = false;
 	bool bHasExplicitExpeditions = false;
+	bool bUIActionsRegistered = false;
 	EMordecaiUITheme CurrentTheme = EMordecaiUITheme::Diorama;
 	FMordecaiUIThemeColors CurrentThemeColors = FMordecaiUIThemeColors::MakeDiorama();
 	TWeakObjectPtr<UMordecaiUIThemeSubsystem> BoundThemeSubsystem;

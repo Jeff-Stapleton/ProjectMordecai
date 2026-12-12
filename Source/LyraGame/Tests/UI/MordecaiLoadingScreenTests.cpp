@@ -158,7 +158,7 @@ bool FMordecai_UI_LoadingScreen_BuildsItsTreeWithoutAPlayer::RunTest(const FStri
 			break;
 		}
 	}
-	TestTrue("rendered tip matches a curated default tip", bMatchesCuratedTip);
+	TestTrue("rendered tip matches a curated LoadingScreen card tip", bMatchesCuratedTip);
 
 	if (TestNotNull("LoadingScreen cast", LoadingScreen))
 	{

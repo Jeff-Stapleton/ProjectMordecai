@@ -8,6 +8,7 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/DynamicEntryBoxBase.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -53,6 +54,9 @@
 #include "Mordecai/UI/MordecaiItemCardWidget.h"
 #include "Mordecai/UI/MordecaiSpellCardWidget.h"
 #include "Mordecai/UI/MordecaiStatusTooltipWidget.h"
+#include "GameModes/LyraUserFacingExperienceDefinition.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
+#include "Mordecai/UI/MordecaiBoundActionButton.h"
 #include "Mordecai/UI/MordecaiExpeditionCard.h"
 #include "Mordecai/UI/MordecaiExpeditionSelectScreen.h"
 #include "Mordecai/UI/MordecaiLoadingScreenWidget.h"
@@ -3001,12 +3005,92 @@ namespace
 			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
 		if (Title)
 		{
+			Title->ActivateWidget();
 			Title->ApplyExplicitTheme(Theme, Colors);
 			if (UMordecaiMenuTagButton* PlayBtn = Title->GetPlayButton())
 			{
 				PlayBtn->SetVisualFocusForPreview(true);
 			}
 		}
+	}
+
+	TArray<FMordecaiExpeditionDescriptor> LoadPackagedFrontEndPlaylists()
+	{
+		TArray<FMordecaiExpeditionDescriptor> Descriptors;
+		auto TryLoadPlaylist = [&](const TCHAR* PackagePath, const TCHAR* ObjectPath, bool bExpectedDevOnly)
+		{
+			if (const ULyraUserFacingExperienceDefinition* Def =
+				LoadObject<ULyraUserFacingExperienceDefinition>(nullptr, ObjectPath))
+			{
+				const bool bDev = UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(Def);
+				Descriptors.Add(UMordecaiExpeditionSelectScreen::MakeDescriptorFromDefinition(Def, PackagePath, bDev));
+				return true;
+			}
+			(void)bExpectedDevOnly;
+			return false;
+		};
+
+		const bool bHasArena = TryLoadPlaylist(
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena"),
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena.DA_Mordecai_Arena"),
+			false);
+		const bool bHasMove = TryLoadPlaylist(
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest"),
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest.DA_Mordecai_MovementTest"),
+			true);
+		const bool bHasCombat = TryLoadPlaylist(
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest"),
+			TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest.DA_Mordecai_CombatTest"),
+			true);
+
+		if (!bHasArena)
+		{
+			FMordecaiExpeditionDescriptor Arena;
+			Arena.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena");
+			Arena.TileTitle = FText::FromString(TEXT("Mordecai Arena"));
+			Arena.TileSubTitle = FText::FromString(TEXT("Dev test arena"));
+			Arena.TileDescription = FText::FromString(TEXT("Project Mordecai diorama arena (DevTestMap)"));
+			Arena.bIsDefaultExperience = true;
+			Arena.bShowInFrontEnd = true;
+			Arena.bIsDevOnly = false;
+			Arena.SortOrder = 0;
+			Descriptors.Add(Arena);
+		}
+		if (!bHasMove)
+		{
+			FMordecaiExpeditionDescriptor MoveTest;
+			MoveTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest");
+			MoveTest.TileTitle = FText::FromString(TEXT("MovementTestMap"));
+			MoveTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
+			MoveTest.TileDescription = FText::FromString(TEXT("An enemy-free floor with steps."));
+			MoveTest.bIsDefaultExperience = false;
+			MoveTest.bShowInFrontEnd = true;
+			MoveTest.bIsDevOnly = true;
+			MoveTest.SortOrder = 1;
+			Descriptors.Add(MoveTest);
+		}
+		if (!bHasCombat)
+		{
+			FMordecaiExpeditionDescriptor CombatTest;
+			CombatTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest");
+			CombatTest.TileTitle = FText::FromString(TEXT("CombatTestMap"));
+			CombatTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
+			CombatTest.TileDescription = FText::FromString(TEXT("A passive TestDummy and a fixed-cadence TestAttacker."));
+			CombatTest.bIsDefaultExperience = false;
+			CombatTest.bShowInFrontEnd = true;
+			CombatTest.bIsDevOnly = true;
+			CombatTest.SortOrder = 2;
+			Descriptors.Add(CombatTest);
+		}
+
+		Descriptors.Sort([](const FMordecaiExpeditionDescriptor& A, const FMordecaiExpeditionDescriptor& B)
+		{
+			if (A.bIsDevOnly != B.bIsDevOnly) { return !A.bIsDevOnly; }
+			if (A.bIsDefaultExperience != B.bIsDefaultExperience) { return A.bIsDefaultExperience; }
+			if (A.SortOrder != B.SortOrder) { return A.SortOrder < B.SortOrder; }
+			return A.TileTitle.ToString() < B.TileTitle.ToString();
+		});
+		return Descriptors;
 	}
 
 	void BuildExpeditionSelectFixture(
@@ -3026,45 +3110,124 @@ namespace
 			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
 		if (Screen)
 		{
-			TArray<FMordecaiExpeditionDescriptor> PreviewDescriptors;
-			{
-				FMordecaiExpeditionDescriptor Arena;
-				Arena.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena");
-				Arena.TileTitle = FText::FromString(TEXT("Mordecai Arena"));
-				Arena.TileSubTitle = FText::FromString(TEXT("Dev test arena"));
-				Arena.TileDescription = FText::FromString(TEXT("Project Mordecai diorama arena (DevTestMap)"));
-				Arena.bIsDefaultExperience = true;
-				Arena.bShowInFrontEnd = true;
-				Arena.bIsDevOnly = false;
-				PreviewDescriptors.Add(Arena);
-			}
-			{
-				FMordecaiExpeditionDescriptor MoveTest;
-				MoveTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest");
-				MoveTest.TileTitle = FText::FromString(TEXT("MovementTestMap"));
-				MoveTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
-				MoveTest.TileDescription = FText::FromString(TEXT("An enemy-free floor with steps."));
-				MoveTest.bIsDefaultExperience = false;
-				MoveTest.bShowInFrontEnd = true;
-				MoveTest.bIsDevOnly = true;
-				PreviewDescriptors.Add(MoveTest);
-			}
-			{
-				FMordecaiExpeditionDescriptor CombatTest;
-				CombatTest.AssetPath = TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest");
-				CombatTest.TileTitle = FText::FromString(TEXT("CombatTestMap"));
-				CombatTest.TileSubTitle = FText::FromString(TEXT("Dev test map"));
-				CombatTest.TileDescription = FText::FromString(TEXT("A passive TestDummy and a fixed-cadence TestAttacker."));
-				CombatTest.bIsDefaultExperience = false;
-				CombatTest.bShowInFrontEnd = true;
-				CombatTest.bIsDevOnly = true;
-				PreviewDescriptors.Add(CombatTest);
-			}
-
 			Screen->SetSuppressDefaultSessionStart(true);
-			Screen->SetExpeditionsDirect(PreviewDescriptors, true);
+			Screen->SetExpeditionsDirect(LoadPackagedFrontEndPlaylists(), true);
+			Screen->ActivateWidget();
 			Screen->ApplyExplicitTheme(Theme, Colors);
 		}
+	}
+
+	void BuildFrontEndBackdropFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		// Theme-invariant display-case ground & toy island placement diagram at x >= 980 (P1)
+		const FMordecaiUIThemeColors WorldColors = FMordecaiUIThemeColors::MakeDiorama();
+		AddBox(Tree, Canvas, WorldColors.WorldNight, 0.f, 0.f, 1920.f, 1080.f, 0.f, FLinearColor::Transparent, 0.f);
+		// Plinth & island top face strictly inside x >= 980 (right-hand area, TitleScreen/README.md)
+		AddBox(Tree, Canvas, WorldColors.WorldNightDot, 1040.f, 260.f, 780.f, 580.f, 18.f, WorldColors.WorldBlockoutLine, 3.f);
+		AddBox(Tree, Canvas, WorldColors.WorldGrass, 1070.f, 290.f, 720.f, 480.f, 14.f, WorldColors.WorldGrassDot, 3.f);
+		AddBox(Tree, Canvas, WorldColors.WorldSand, 1180.f, 520.f, 480.f, 110.f, 10.f, WorldColors.WorldSandDot, 2.f);
+		AddBox(Tree, Canvas, WorldColors.WorldBlockout, 1340.f, 360.f, 170.f, 120.f, 6.f, WorldColors.WorldNight, 3.f);
+
+		UMordecaiTitleScreenWidget* Title = EmbedShippedWidget<UMordecaiTitleScreenWidget>(
+			Owner, Tree, Canvas, TEXT("GalleryBackdropTitleOverlay"),
+			FVector2D(0.f, 0.f), FVector2D(1920.f, 1080.f));
+		if (Title)
+		{
+			Title->ActivateWidget();
+			Title->ApplyExplicitTheme(Theme, Colors);
+		}
+	}
+
+	void BuildDevCardsFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddBox(Tree, Canvas, Colors.Veil, 0.f, 0.f, 1920.f, 1080.f, 0.f, FLinearColor::Transparent, 0.f);
+		const TArray<FMordecaiExpeditionDescriptor> All = LoadPackagedFrontEndPlaylists();
+		TArray<FMordecaiExpeditionDescriptor> DevOnly;
+		for (const FMordecaiExpeditionDescriptor& Desc : All)
+		{
+			if (Desc.bIsDevOnly)
+			{
+				DevOnly.Add(Desc);
+			}
+		}
+
+		for (int32 Idx = 0; Idx < DevOnly.Num(); ++Idx)
+		{
+			const float Y = 180.f + Idx * 320.f;
+			for (int32 Focused = 0; Focused < 2; ++Focused)
+			{
+				const float X = Focused == 0 ? 180.f : 980.f;
+				UMordecaiExpeditionCard* Card = EmbedShippedWidget<UMordecaiExpeditionCard>(
+					Owner, Tree, Canvas,
+					FName(*FString::Printf(TEXT("GalleryDevCard_%d_%d"), Idx, Focused)),
+					FVector2D(X, Y), FVector2D(620.f, 260.f));
+				if (Card)
+				{
+					Card->SetCompactDevCard(true);
+					Card->SetExpeditionDescriptor(DevOnly[Idx]);
+					Card->ApplyExplicitTheme(Theme, Colors);
+					Card->SetVisualFocusForPreview(Focused == 1);
+				}
+			}
+		}
+	}
+
+	void BuildBoundActionBarFixture(
+		UMordecaiTinTallyGalleryWidget* Owner,
+		UWidgetTree* Tree,
+		UCanvasPanel* Canvas,
+		const FMordecaiUIThemeColors& Colors,
+		EMordecaiUITheme Theme)
+	{
+		AddBox(Tree, Canvas, Colors.Ink, 0.f, 0.f, 1920.f, 1080.f, 0.f, FLinearColor::Transparent, 0.f);
+
+		auto MakePlateBar = [&](const TCHAR* Name, float X, float Y, const TArray<FMordecaiBoundActionHintSpec>& Specs, EMordecaiKeycapDeviceFamily Family)
+		{
+			UBorder* Plate = AddBox(Tree, Canvas, Colors.Plate, X, Y, 620.f, 64.f, 8.f, Colors.Rim, 2.f, FName(*FString::Printf(TEXT("%s_Plate"), Name)));
+			Plate->SetPadding(FMargin(18.f, 10.f));
+			if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Plate->Slot))
+			{
+				Slot->SetAutoSize(true);
+			}
+			UMordecaiBoundActionBar* Bar = Tree->ConstructWidget<UMordecaiBoundActionBar>(
+				UMordecaiBoundActionBar::StaticClass(), FName(Name));
+			Bar->PopulatePreviewEntries(Specs);
+			Bar->ApplyExplicitTheme(Theme, Colors);
+			for (UMordecaiBoundActionButton* Btn : Bar->GetActionButtons())
+			{
+				if (Btn)
+				{
+					if (UMordecaiKeycapWidget* P = Btn->GetPrimaryKeycapWidget()) { P->SetPreviewDeviceFamily(Family); }
+					if (UMordecaiKeycapWidget* S = Btn->GetSecondaryKeycapWidget()) { S->SetPreviewDeviceFamily(Family); }
+				}
+			}
+			Plate->AddChild(Bar);
+		};
+
+		const TArray<FMordecaiBoundActionHintSpec> TitleSpecs = {
+			{ TEXT("FrontEnd_MoveVertical"), FText::FromString(TEXT("Move")), EKeys::Up, EKeys::Gamepad_DPad_Up, EKeys::Down, EKeys::Gamepad_DPad_Down },
+			{ TEXT("FrontEnd_Select"), FText::FromString(TEXT("Select")), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, FKey(), FKey() },
+		};
+		const TArray<FMordecaiBoundActionHintSpec> ExpSpecs = {
+			{ TEXT("FrontEnd_MoveHorizontal"), FText::FromString(TEXT("Move")), EKeys::Left, EKeys::Gamepad_DPad_Left, EKeys::Right, EKeys::Gamepad_DPad_Right },
+			{ TEXT("FrontEnd_Start"), FText::FromString(TEXT("Start")), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, FKey(), FKey() },
+			{ TEXT("FrontEnd_Back"), FText::FromString(TEXT("Back")), EKeys::Escape, EKeys::Gamepad_FaceButton_Right, FKey(), FKey() },
+		};
+
+		MakePlateBar(TEXT("TitleBar_KBM"), 160.f, 180.f, TitleSpecs, EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		MakePlateBar(TEXT("TitleBar_Xbox"), 160.f, 300.f, TitleSpecs, EMordecaiKeycapDeviceFamily::Xbox);
+		MakePlateBar(TEXT("ExpeditionBar_KBM"), 160.f, 480.f, ExpSpecs, EMordecaiKeycapDeviceFamily::KeyboardMouse);
+		MakePlateBar(TEXT("ExpeditionBar_Xbox"), 160.f, 600.f, ExpSpecs, EMordecaiKeycapDeviceFamily::Xbox);
 	}
 
 	void BuildLoadingScreenFixture(
@@ -3133,6 +3296,13 @@ namespace
 			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
 			{
 				CollectWidgetTextsRecursive(Nested, OutTexts);
+			}
+			else if (const UDynamicEntryBoxBase* EntryBox = Cast<UDynamicEntryBoxBase>(Child))
+			{
+				for (const UUserWidget* Entry : EntryBox->GetAllEntries())
+				{
+					CollectWidgetTextsRecursive(Entry, OutTexts);
+				}
 			}
 		});
 	}
@@ -3356,6 +3526,18 @@ bool UMordecaiTinTallyGalleryWidget::Initialize()
 	{
 		BuildLoadingScreenFixture(this, WidgetTree, Fixture, Colors, Theme);
 	}
+	else if (Component.Equals(TEXT("FrontEndBackdrop"), ESearchCase::IgnoreCase))
+	{
+		BuildFrontEndBackdropFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("DevCards"), ESearchCase::IgnoreCase))
+	{
+		BuildDevCardsFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
+	else if (Component.Equals(TEXT("BoundActionBar"), ESearchCase::IgnoreCase))
+	{
+		BuildBoundActionBarFixture(this, WidgetTree, Fixture, Colors, Theme);
+	}
 	else
 	{
 		BuildPlateFixture(WidgetTree, Fixture, Colors, Theme);
@@ -3431,7 +3613,10 @@ bool UMordecaiTinTallyGallerySubsystem::IsValidSelection(
 		|| Component.Equals(TEXT("StatusTooltip"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("TitleScreen"), ESearchCase::IgnoreCase)
 		|| Component.Equals(TEXT("ExpeditionSelect"), ESearchCase::IgnoreCase)
-		|| Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase);
+		|| Component.Equals(TEXT("LoadingScreen"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("FrontEndBackdrop"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("DevCards"), ESearchCase::IgnoreCase)
+		|| Component.Equals(TEXT("BoundActionBar"), ESearchCase::IgnoreCase);
 	const bool bKnownTheme =
 		Theme.Equals(TEXT("diorama"), ESearchCase::IgnoreCase)
 		|| Theme.Equals(TEXT("high-contrast"), ESearchCase::IgnoreCase);

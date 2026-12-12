@@ -59,6 +59,10 @@ struct LYRAGAME_API FMordecaiExpeditionDescriptor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|FrontEnd")
 	bool bIsDevOnly = false;
 
+	/** Explicit display sort order (lower renders first; read from playlist ExtraArgs DevSortOrder/SortOrder). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|FrontEnd")
+	int32 SortOrder = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mordecai|FrontEnd")
 	TObjectPtr<const ULyraUserFacingExperienceDefinition> SourceDefinition = nullptr;
 };

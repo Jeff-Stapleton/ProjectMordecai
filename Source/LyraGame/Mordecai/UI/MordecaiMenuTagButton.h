@@ -18,6 +18,8 @@ class UMordecaiKeycapWidget;
 class UMordecaiUIThemeSubsystem;
 class USizeBox;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMordecaiMenuTagFocusReceivedNative, UMordecaiMenuTagButton*);
+
 /**
  * UMordecaiMenuTagButton
  *
@@ -69,6 +71,8 @@ public:
 
 	/** True when ConfirmKey sits before LabelText in the button's horizontal content row. */
 	bool IsConfirmKeyBeforeLabel() const;
+
+	FOnMordecaiMenuTagFocusReceivedNative OnFocusReceivedNative;
 
 	virtual bool Initialize() override;
 

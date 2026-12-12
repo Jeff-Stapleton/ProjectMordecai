@@ -346,7 +346,7 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
         ls = entry.get("local_size")
         local_1080 = [round(float(ls[0]) * sx, 1), round(float(ls[1]) * sy, 1)] if (isinstance(ls, list) and len(ls) == 2) else None
 
-        # Use unrotated local_size when exported (needed for tilted -2.5/-1.5 deg caps); fall back to AABB keycap_rect.
+        # Use unrotated local_size when exported (needed for tilted +3/+1 deg caps); fall back to AABB keycap_rect.
         cap_w = (local_1080[0] if local_1080 else (kr[2] if kr else 0.0)) * scale_vh
         cap_h = (local_1080[1] if local_1080 else (kr[3] if kr else 0.0)) * scale_vh
 
@@ -426,17 +426,28 @@ def verify_hint_keycaps(component, theme, png_path, geom, root, normalized, chec
             hint_bar_caps.append(rec)
 
     hint_bar_caps.sort(key=lambda r: r["keycap_rect"][0])
+    paired_hint_pairs = {
+        ("TitleHintUp", "TitleHintDown"),
+        ("ExpeditionHintLeft", "ExpeditionHintRight"),
+    }
     gaps = []
     for i in range(len(hint_bar_caps) - 1):
         a = hint_bar_caps[i]
         b = hint_bar_caps[i + 1]
         gap = round(b["keycap_rect"][0] - (a["keycap_rect"][0] + a["keycap_rect"][2]), 1)
         gaps.append({"left": a["name"], "right": b["name"], "gap_px": gap})
-        check(
-            f"{component}/{theme}: hint keycap gap {a['name']}->{b['name']} >=6px and non-overlapping (K1)",
-            gap >= 6.0,
-            f"gap_px={gap} a={a['keycap_rect']} b={b['keycap_rect']}",
-        )
+        if (a["name"], b["name"]) in paired_hint_pairs:
+            check(
+                f"{component}/{theme}: paired hint keycap gap {a['name']}->{b['name']} is 8 +/- 1 px (D12)",
+                7.0 <= gap <= 9.0,
+                f"gap_px={gap} a={a['keycap_rect']} b={b['keycap_rect']}",
+            )
+        else:
+            check(
+                f"{component}/{theme}: hint keycap gap {a['name']}->{b['name']} >=6px and non-overlapping (K1)",
+                gap >= 6.0,
+                f"gap_px={gap} a={a['keycap_rect']} b={b['keycap_rect']}",
+            )
 
     normalized["hint_keycaps"] = measured
     normalized["hint_keycap_gaps"] = gaps
@@ -590,10 +601,10 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             check(f"TitleScreen/{theme}: {key} matches card box", ok, detail)
 
         # F1 / S4 / S8: PIXEL check that the focus ring is visibly drawn around PlayButton (~half measured) + unfocused negative control.
-        # band_in=18 accounts for the -2.5 deg rotated button's vertical slant inside its AABB so outer_box minus inner_box
-        # covers the entire rotated ring band while leaving the button interior unmasked for S8 debug_colors.
+        # band_in=24 accounts for the +3.0 deg rotated tag's vertical slant inside its AABB so outer_box minus inner_box
+        # covers the entire rotated ring band while leaving the tag interior unmasked for S8 debug_colors (#256).
         play_rect = normalized.get("play_button_rect")
-        focus_sample = measure_focus_ring_pixels(stats["path"], play_rect, theme, band_out=22, band_bottom_extra=22, band_in=18)
+        focus_sample = measure_focus_ring_pixels(stats["path"], play_rect, theme, band_out=22, band_bottom_extra=22, band_in=24)
         normalized["play_focus_ring_pixels"] = focus_sample
         play_min = 1200 if theme == "high-contrast" else 350
         check(
@@ -602,7 +613,7 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             f"count={focus_sample['count']} min={play_min} outer={focus_sample['outer_box']} theme={theme}",
         )
         quit_rect = normalized.get("quit_button_rect")
-        quit_neg = measure_focus_ring_pixels(stats["path"], quit_rect, theme, band_out=22, band_bottom_extra=22, band_in=18)
+        quit_neg = measure_focus_ring_pixels(stats["path"], quit_rect, theme, band_out=22, band_bottom_extra=22, band_in=24)
         normalized["quit_unfocused_ring_pixels"] = quit_neg
         check(
             f"TitleScreen/{theme}: unfocused QuitButton has ~0 focus ring pixels (S4 negative control)",
@@ -640,6 +651,10 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             "EXPEDITION",
             "Mordecai Arena",
             "Dev test arena",
+            "MovementTestMap",
+            "An enemy-free floor with steps.",
+            "CombatTestMap",
+            "A passive TestDummy and a fixed-cadence TestAttacker.",
             "Start",
             "SAVE",
             "Continue",
@@ -691,9 +706,9 @@ def verify_component_geometry_and_text(component, theme, stats, check):
         check(f"ExpeditionSelect/{theme}: primary_card_0 matches card box", ok, detail)
 
         # F1 / S4 / S8: PIXEL check that the focus ring is visibly drawn around focused Expedition card (~half measured) + unfocused negative control.
-        # band_in=14 accounts for the -1.5 deg rotated card's slant inside its AABB so outer_box minus inner_box
-        # covers the entire rotated ring band while leaving the card interior unmasked for S8 debug_colors.
-        card_focus_sample = measure_focus_ring_pixels(stats["path"], prim0, theme, band_out=22, band_bottom_extra=12, band_in=14)
+        # band_in=18 accounts for the +1.0 deg rotated card's slant inside its AABB so outer_box minus inner_box
+        # covers the entire rotated ring band while leaving the card interior unmasked for S8 debug_colors (#256).
+        card_focus_sample = measure_focus_ring_pixels(stats["path"], prim0, theme, band_out=22, band_bottom_extra=12, band_in=18)
         normalized["primary_card_0_focus_ring_pixels"] = card_focus_sample
         card_min = 3500 if theme == "high-contrast" else 2000
         check(
@@ -712,7 +727,7 @@ def verify_component_geometry_and_text(component, theme, stats, check):
             ok1, det1 = check_box(d1, (1200, 584, 560, 272), tol=24.0)
             check(f"ExpeditionSelect/{theme}: dev_card_0 matches card box", ok0, det0)
             check(f"ExpeditionSelect/{theme}: dev_card_1 matches card box", ok1, det1)
-            dev0_neg = measure_focus_ring_pixels(stats["path"], d0, theme, band_out=22, band_bottom_extra=12, band_in=14)
+            dev0_neg = measure_focus_ring_pixels(stats["path"], d0, theme, band_out=22, band_bottom_extra=12, band_in=18)
             normalized["dev_card_0_unfocused_ring_pixels"] = dev0_neg
             check(
                 f"ExpeditionSelect/{theme}: unfocused dev_card_0 has ~0 focus ring pixels (S4 negative control)",
@@ -781,17 +796,17 @@ def write_marketing_bundle(report, marketing_dir):
     os.makedirs(marketing_dir, exist_ok=True)
     stills = [
         ("TitleScreen", "us112_title_screen_diorama_1080p.png",
-         "Tin Tally title screen over a placeholder diorama island backdrop: riveted enamel wordmark plate "
+         "Tin Tally title screen gallery fixture over diorama world-token backdrop: riveted enamel wordmark plate "
          "containing 'Project Mordecai' and 'Everything counts. Nothing lasts.' with inset padding, teal rail "
          "with four perforated menu tags on a threaded cord (Play focused with visible focus ring and Enter "
          "keycap, Options and Credits as dark translucent locked tags with lock glyphs and the cord occluded "
          "behind them, Quit below), and a bottom-right Move/Select hint bar with Up/Down and Enter keycaps."),
         ("ExpeditionSelect", "us112_expedition_select_diorama_1080p.png",
-         "Tin Tally expedition select screen over a veiled placeholder backdrop: 'Choose an Expedition' hanging "
+         "Tin Tally expedition select gallery fixture over a veiled world-token backdrop: 'Choose an Expedition' hanging "
          "header tag with grommet eyelet and front cord, wide teal rail, default-focused 'Mordecai Arena' card "
-         "with visible focus ring, front cord, placeholder thumbnail, and Start Enter hint, dashed locked 'SAVE' "
+         "with visible focus ring, front cord, thumbnail slot, and Start Enter hint, dashed locked 'SAVE' "
          "slot showing 'Continue', 'New Game', and an enamel 'Coming Soon' tag, right-hand dev test cards "
-         "('MovementTestMap' and 'CombatTestMap'), and a bottom-right Move/Start/Back hint bar."),
+         "('MovementTestMap' and 'CombatTestMap' loaded from packaged playlist definitions), and a bottom-right Move/Start/Back hint bar."),
         ("LoadingScreen", "us112_loading_screen_diorama_1080p.png",
          "Opaque Tin Tally loading screen on dark teal ground: 'Project Mordecai' wordmark centered above the "
          "tally-mark throbber (three lit strokes over dotted ghost strokes) beside 'Loading...', and a bottom "
@@ -807,13 +822,13 @@ def write_marketing_bundle(report, marketing_dir):
             copied.append({"component": comp, "file": fname, "path": os.path.abspath(dst), "look_for": look_for, "stats": st})
 
     video_note = (
-        "Not captured in this pass: a live front-end transition clip requires both the playable front end "
-        "(US-118) and real-time video capture."
+        "Gallery fixture capture only; live packaged front-end stills and motion clips are produced by "
+        "Scripts/capture_us118_marketing.py."
     )
     lines = [
-        "# US-112 Marketing Media Manifest",
+        "# US-112 Front-End Gallery Manifest",
         "",
-        "NOT ON CAMERA: Placeholder stand-in backdrop on TitleScreen and ExpeditionSelect; dark translucent locked Options and Credits tags (screens not yet implemented); no live front-end transition clip (requires both the playable front end in US-118 and real-time video capture).",
+        "NOT ON CAMERA: Live 3D front-end level camera (captured separately in Scripts/capture_us118_marketing.py); dark translucent locked Options and Credits tags (screens deferred to US-113+).",
         "",
         "## Stills (1920x1080, Diorama Theme)",
         "",

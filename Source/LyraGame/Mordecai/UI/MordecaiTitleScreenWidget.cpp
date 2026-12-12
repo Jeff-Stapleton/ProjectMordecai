@@ -15,14 +15,18 @@
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "GameplayTagContainer.h"
+#include "Input/CommonUIInputTypes.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Messaging/CommonGameDialog.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
 #include "Mordecai/UI/MordecaiConfirmationDialog.h"
 #include "Mordecai/UI/MordecaiExpeditionSelectScreen.h"
+#include "Mordecai/UI/MordecaiFrontEndBackdropCamera.h"
 #include "Mordecai/UI/MordecaiMenuTagButton.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
@@ -125,6 +129,21 @@ UWidget* UMordecaiTitleScreenWidget::GetWordmarkPlateWidget() const { return Wor
 UWidget* UMordecaiTitleScreenWidget::GetVersionStampWidget() const { return VersionStampPlate; }
 void UMordecaiTitleScreenWidget::SetTestPrimaryLayout(UPrimaryGameLayout* InLayout) { TestPrimaryLayout = InLayout; }
 
+UMordecaiKeycapWidget* UMordecaiTitleScreenWidget::GetHintMoveUpKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_MoveVertical"), false) : nullptr;
+}
+
+UMordecaiKeycapWidget* UMordecaiTitleScreenWidget::GetHintMoveDownKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_MoveVertical"), true) : nullptr;
+}
+
+UMordecaiKeycapWidget* UMordecaiTitleScreenWidget::GetHintSelectKeyWidget() const
+{
+	return BoundActionBar ? BoundActionBar->FindHintKeycap(TEXT("FrontEnd_Select"), false) : nullptr;
+}
+
 bool UMordecaiTitleScreenWidget::Initialize()
 {
 	const bool bInitializedNow = Super::Initialize();
@@ -150,10 +169,11 @@ void UMordecaiTitleScreenWidget::NativeOnInitialized()
 		BuildDefaultLayout();
 	}
 	WireButtons();
+	RegisterFrontEndUIActions();
 	ApplyTheme(CurrentTheme, CurrentThemeColors);
 	if (PlayButton)
 	{
-		FocusedButton = PlayButton;
+		SetFocusedButton(PlayButton, false);
 	}
 }
 
@@ -166,6 +186,7 @@ void UMordecaiTitleScreenWidget::NativeConstruct()
 		BuildDefaultLayout();
 	}
 	WireButtons();
+	RegisterFrontEndUIActions();
 
 	MordecaiUIThemeBinding::Bind(
 		this,
@@ -176,8 +197,47 @@ void UMordecaiTitleScreenWidget::NativeConstruct()
 
 	if (PlayButton && !FocusedButton.IsValid())
 	{
-		FocusedButton = PlayButton;
+		SetFocusedButton(PlayButton, false);
 	}
+}
+
+void UMordecaiTitleScreenWidget::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	AMordecaiFrontEndBackdropCamera::SetFrontEndViewMode(GetWorld(), false);
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	UMordecaiMenuTagButton* Target = nullptr;
+	if (bForcePlayFocusOnNextActivate)
+	{
+		bForcePlayFocusOnNextActivate = false;
+		Target = PlayButton.Get();
+	}
+	else if (FocusedButton.IsValid() && FocusedButton->GetIsEnabled())
+	{
+		Target = FocusedButton.Get();
+	}
+	else
+	{
+		Target = PlayButton.Get();
+	}
+	if (Target)
+	{
+		SetFocusedButton(Target, true);
+	}
+}
+
+void UMordecaiTitleScreenWidget::NativeOnDeactivated()
+{
+	// Collapse Title's hint bar while another screen (e.g. ExpeditionSelect) is active on top of it
+	// so its UMordecaiBoundActionBar entries are never duplicated beneath the active screen's bar.
+	if (HintBarPlate)
+	{
+		HintBarPlate->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	Super::NativeOnDeactivated();
 }
 
 void UMordecaiTitleScreenWidget::NativeDestruct()
@@ -188,6 +248,10 @@ void UMordecaiTitleScreenWidget::NativeDestruct()
 
 UWidget* UMordecaiTitleScreenWidget::NativeGetDesiredFocusTarget() const
 {
+	if (FocusedButton.IsValid() && FocusedButton->GetIsEnabled() && FocusedButton->GetIsFocusable())
+	{
+		return FocusedButton.Get();
+	}
 	if (PlayButton && PlayButton->GetIsEnabled() && PlayButton->GetIsFocusable())
 	{
 		return PlayButton;
@@ -208,6 +272,22 @@ bool UMordecaiTitleScreenWidget::NativeOnHandleBackAction()
 {
 	TriggerBackAction();
 	return true;
+}
+
+FReply UMordecaiTitleScreenWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
+	{
+		MoveFocusVertical(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down)
+	{
+		MoveFocusVertical(+1);
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
 FReply UMordecaiTitleScreenWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -378,6 +458,7 @@ UMordecaiExpeditionSelectScreen* UMordecaiTitleScreenWidget::OpenExpeditionSelec
 	if (Opened)
 	{
 		ActiveExpeditionScreen = Opened;
+		AMordecaiFrontEndBackdropCamera::SetFrontEndViewMode(GetWorld(), true);
 		Opened->OnBackRequestedNative.AddUObject(this, &ThisClass::HandleExpeditionScreenBack);
 		OnExpeditionScreenOpenedNative.Broadcast(Opened);
 	}
@@ -390,6 +471,25 @@ UMordecaiConfirmationDialog* UMordecaiTitleScreenWidget::OpenQuitConfirmationDia
 	if (ActiveQuitDialog.IsValid())
 	{
 		return ActiveQuitDialog.Get();
+	}
+
+	// AC-118.5: record whichever tag had focus before opening the dialog so Cancel restores focus to it
+	PreDialogFocusedButton = nullptr;
+	for (UMordecaiMenuTagButton* Btn : GetMenuButtons())
+	{
+		if (Btn && Btn->GetIsEnabled() && Btn->HasKeyboardFocus())
+		{
+			PreDialogFocusedButton = Btn;
+			break;
+		}
+	}
+	if (!PreDialogFocusedButton.IsValid() && FocusedButton.IsValid() && FocusedButton->GetIsEnabled())
+	{
+		PreDialogFocusedButton = FocusedButton;
+	}
+	if (!PreDialogFocusedButton.IsValid() && PlayButton && PlayButton->GetIsEnabled())
+	{
+		PreDialogFocusedButton = PlayButton;
 	}
 
 	UClass* DialogClass = QuitDialogClass
@@ -462,19 +562,28 @@ void UMordecaiTitleScreenWidget::HandleQuitDialogResult(ECommonMessagingResult R
 	{
 		ExecuteQuitGame();
 	}
-	else if (PlayButton && PlayButton->GetIsEnabled())
+	else
 	{
-		PlayButton->SetKeyboardFocus();
+		UMordecaiMenuTagButton* ReturnTarget =
+			(PreDialogFocusedButton.IsValid() && PreDialogFocusedButton->GetIsEnabled() && PreDialogFocusedButton->GetIsFocusable())
+				? PreDialogFocusedButton.Get()
+				: PlayButton.Get();
+		PreDialogFocusedButton.Reset();
+		if (ReturnTarget && ReturnTarget->GetIsEnabled())
+		{
+			SetFocusedButton(ReturnTarget, true);
+		}
 	}
 }
 
 void UMordecaiTitleScreenWidget::HandleExpeditionScreenBack()
 {
 	ActiveExpeditionScreen.Reset();
+	AMordecaiFrontEndBackdropCamera::SetFrontEndViewMode(GetWorld(), false);
+	bForcePlayFocusOnNextActivate = true;
 	if (PlayButton && PlayButton->GetIsEnabled())
 	{
-		FocusedButton = PlayButton;
-		PlayButton->SetKeyboardFocus();
+		SetFocusedButton(PlayButton, true);
 	}
 }
 
@@ -720,8 +829,7 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		S->SetVerticalAlignment(VAlign_Center);
 	}
 
-	// 6. Hint bar bottom-right (-32, -32), height 52: [Up][Down] "Move" | [Enter] "Select"
-	// TODO(DECISION) / TODO(US-118): UBorder-based hint bar accepted for US-112 (D10); replace with UCommonBoundActionBar in US-118.
+	// 6. Hint bar bottom-right (-32, -32), height 52: UCommonBoundActionBar (P6 / AC-118.7)
 	HintBarPlate = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ActionBar"));
 	ActionBar = HintBarPlate;
 	HintBarPlate->SetPadding(FMargin(18.f, 10.f));
@@ -733,53 +841,13 @@ void UMordecaiTitleScreenWidget::BuildDefaultLayout()
 		HintSlot->SetAutoSize(true);
 	}
 
-	UHorizontalBox* HintRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintRow"));
-	HintBarPlate->AddChild(HintRow);
-
-	auto AddSizedHintKey = [this, HintRow](
-		TObjectPtr<UMordecaiKeycapWidget>& OutKey,
-		FName KeyName,
-		FName BoxName,
-		FKey KBM,
-		FKey Pad,
-		float RightPad)
-	{
-		OutKey = WidgetTree->ConstructWidget<UMordecaiKeycapWidget>(UMordecaiKeycapWidget::StaticClass(), KeyName);
-		OutKey->SetUseCenteredFrontEndPadding(true);
-		OutKey->SetKeyBindings(KBM, Pad);
-		USizeBox* KeyBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), BoxName);
-		KeyBox->SetMinDesiredWidth(32.f);
-		KeyBox->SetHeightOverride(32.f);
-		KeyBox->AddChild(OutKey);
-		if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(KeyBox))
-		{
-			S->SetVerticalAlignment(VAlign_Center);
-			S->SetPadding(FMargin(0.f, 0.f, RightPad, 0.f));
-		}
-	};
-
-	// D6: text keycaps Up/Down per Jeff's stock-CommonInput-only keycap decision; auto-sized with >= 6px inter-cap gap (K1)
-	AddSizedHintKey(HintMoveUpKey, TEXT("HintMoveUpKey"), TEXT("HintMoveUpBox"), EKeys::Up, EKeys::Gamepad_DPad_Up, 8.f);
-	AddSizedHintKey(HintMoveDownKey, TEXT("HintMoveDownKey"), TEXT("HintMoveDownBox"), EKeys::Down, EKeys::Gamepad_DPad_Down, 10.f);
-
-	HintMoveLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintMoveLabel"));
-	MordecaiUITypography::Apply(HintMoveLabel, TEXT("ui_label"));
-	HintMoveLabel->SetText(GetMoveHintCopy());
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintMoveLabel))
-	{
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
-	}
-
-	AddSizedHintKey(HintSelectKey, TEXT("HintSelectKey"), TEXT("HintSelectBox"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 10.f);
-
-	HintSelectLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("HintSelectLabel"));
-	MordecaiUITypography::Apply(HintSelectLabel, TEXT("ui_label"));
-	HintSelectLabel->SetText(GetSelectHintCopy());
-	if (UHorizontalBoxSlot* S = HintRow->AddChildToHorizontalBox(HintSelectLabel))
-	{
-		S->SetVerticalAlignment(VAlign_Center);
-	}
+	BoundActionBar = WidgetTree->ConstructWidget<UMordecaiBoundActionBar>(
+		UMordecaiBoundActionBar::StaticClass(), TEXT("TitleBoundActionBar"));
+	BoundActionBar->SetFallbackHints({
+		{ TEXT("FrontEnd_MoveVertical"), GetMoveHintCopy(), EKeys::Up, EKeys::Gamepad_DPad_Up, EKeys::Down, EKeys::Gamepad_DPad_Down },
+		{ TEXT("FrontEnd_Select"), GetSelectHintCopy(), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, FKey(), FKey() },
+	});
+	HintBarPlate->AddChild(BoundActionBar);
 }
 
 void UMordecaiTitleScreenWidget::WireButtons()
@@ -793,6 +861,7 @@ void UMordecaiTitleScreenWidget::WireButtons()
 	if (PlayButton)
 	{
 		PlayButton->OnClicked().AddUObject(this, &ThisClass::HandlePlayClicked);
+		PlayButton->OnFocusReceivedNative.AddUObject(this, &ThisClass::HandleMenuTagFocusReceived);
 	}
 	// OptionsButton & CreditsButton intentionally remain disabled/non-focusable with NO Lyra route until US-113+
 	if (OptionsButton)
@@ -806,6 +875,89 @@ void UMordecaiTitleScreenWidget::WireButtons()
 	if (QuitButton)
 	{
 		QuitButton->OnClicked().AddUObject(this, &ThisClass::HandleQuitRequested);
+		QuitButton->OnFocusReceivedNative.AddUObject(this, &ThisClass::HandleMenuTagFocusReceived);
+	}
+}
+
+void UMordecaiTitleScreenWidget::RegisterFrontEndUIActions()
+{
+	if (bUIActionsRegistered)
+	{
+		return;
+	}
+	UDataTable* ActionTable = UMordecaiBoundActionBar::GetFrontEndActionsDataTable();
+	if (!ActionTable)
+	{
+		return;
+	}
+	FrontEndActionsTable = ActionTable;
+	bUIActionsRegistered = true;
+
+	auto RegisterRow = [this, ActionTable](FName RowName, bool bDisplayInBar, const FText& Label, FSimpleDelegate Callback)
+	{
+		FDataTableRowHandle Handle;
+		Handle.DataTable = ActionTable;
+		Handle.RowName = RowName;
+		FBindUIActionArgs Args(Handle, bDisplayInBar, Callback);
+		Args.OverrideDisplayName = Label;
+		RegisterUIActionBinding(Args);
+	};
+
+	RegisterRow(TEXT("FrontEnd_MoveVertical"), true, GetMoveHintCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusVertical(-1); }));
+	RegisterRow(TEXT("FrontEnd_MoveDown"), false, GetMoveHintCopy(),
+		FSimpleDelegate::CreateWeakLambda(this, [this]() { MoveFocusVertical(+1); }));
+	RegisterRow(TEXT("FrontEnd_Select"), true, GetSelectHintCopy(),
+		FSimpleDelegate::CreateUObject(this, &ThisClass::ActivateFocusedButton));
+}
+
+void UMordecaiTitleScreenWidget::ActivateFocusedButton()
+{
+	UMordecaiMenuTagButton* Target = (FocusedButton.IsValid() && FocusedButton->GetIsEnabled())
+		? FocusedButton.Get()
+		: PlayButton.Get();
+	if (!Target || !Target->GetIsEnabled())
+	{
+		return;
+	}
+	if (Target == PlayButton.Get())
+	{
+		HandlePlayClicked();
+	}
+	else if (Target == QuitButton.Get())
+	{
+		HandleQuitRequested();
+	}
+}
+
+void UMordecaiTitleScreenWidget::HandleMenuTagFocusReceived(UMordecaiMenuTagButton* Button)
+{
+	if (Button && Button->GetIsEnabled() && !Button->IsUnavailable())
+	{
+		FocusedButton = Button;
+		for (UMordecaiMenuTagButton* Btn : GetMenuButtons())
+		{
+			if (Btn && Btn != Button)
+			{
+				Btn->SetVisualFocusForPreview(false);
+			}
+		}
+	}
+}
+
+void UMordecaiTitleScreenWidget::SetFocusedButton(UMordecaiMenuTagButton* Target, bool bSetKeyboardFocus)
+{
+	FocusedButton = Target;
+	for (UMordecaiMenuTagButton* Btn : GetMenuButtons())
+	{
+		if (Btn)
+		{
+			Btn->SetVisualFocusForPreview(Btn == Target);
+		}
+	}
+	if (bSetKeyboardFocus && Target && Target->GetIsEnabled() && Target->GetIsFocusable())
+	{
+		Target->SetKeyboardFocus();
 	}
 }
 
@@ -903,20 +1055,9 @@ void UMordecaiTitleScreenWidget::ApplyTheme(EMordecaiUITheme Theme, const FMorde
 	{
 		HintBarPlate->SetBrush(MakeTitleRoundedBrush(Colors.Plate, 10.f, Colors.Ink, OutlineWidth));
 	}
-	if (HintMoveLabel)
+	if (BoundActionBar)
 	{
-		HintMoveLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
-	}
-	if (HintSelectLabel)
-	{
-		HintSelectLabel->SetColorAndOpacity(FSlateColor(Colors.Text));
-	}
-	for (UMordecaiKeycapWidget* Cap : { HintMoveUpKey.Get(), HintMoveDownKey.Get(), HintSelectKey.Get() })
-	{
-		if (Cap)
-		{
-			Cap->ApplyExplicitTheme(Theme, Colors);
-		}
+		BoundActionBar->ApplyExplicitTheme(Theme, Colors);
 	}
 	for (UMordecaiMenuTagButton* Btn : GetMenuButtons())
 	{

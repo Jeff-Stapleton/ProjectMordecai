@@ -104,6 +104,22 @@ class TestUs109Playtests(unittest.TestCase):
         self.assertEqual(code, kit.EXIT_FAIL)
         self.assertEqual(self._check_status(report, "dialog_back_cancels_kbm")[0], "FAIL")
 
+    def test_dialogs_mutation_fails_when_title_wraps(self):
+        world = fb.FakeWorld(
+            map="L_LyraFrontEnd",
+            experience="B_LyraFrontEnd_Experience",
+            enemies=(),
+            pickups=(),
+        )
+        world.device_switching = True
+        world.simulate_frontend_dialog = True
+        world.mordecai_frontend_title_wraps = True
+        code, report = self._run_script(us109_dialogs.Us109DialogsRun, world)
+        self.assertEqual(code, kit.EXIT_FAIL)
+        status, detail = self._check_status(report, "title_no_wrap")
+        self.assertEqual(status, "FAIL")
+        self.assertIn("wrapped", detail)
+
     def test_inventory_cards_passes_on_fake_bridge(self):
         world = fb.FakeWorld(
             map=kit.DEFAULT_MAP,

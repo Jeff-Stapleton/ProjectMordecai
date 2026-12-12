@@ -269,7 +269,7 @@ def finish_session(args, opened_map):
 
 
 def wait_for_pie_world(timeout=30):
-    """Wait for the PIE world and player pawn to be ready."""
+    """Wait for the PIE world and player pawn to be ready (plus front-end settle)."""
     log("Waiting for PIE world and player spawn...")
     # Single-statement form (ExecuteStatement mode requires one expression/statement). The world and pawn stay
     # local to a function: a global would keep the PIE world alive after PIE ends.
@@ -279,7 +279,9 @@ def wait_for_pie_world(timeout=30):
         "    w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()\\n"
         "    if not w:\\n"
         "        return 'NO_PIE_WORLD'\\n"
-        "    return 'PIE_READY' if unreal.GameplayStatics.get_player_pawn(w, 0) else 'NO_PAWN'\\n"
+        "    if not unreal.GameplayStatics.get_player_pawn(w, 0):\\n"
+        "        return 'NO_PAWN'\\n"
+        "    return 'PIE_READY_FRONTEND' if 'L_LyraFrontEnd' in w.get_path_name() else 'PIE_READY'\\n"
         "print(_run_pie_verify_ready())\\n"
         "del _run_pie_verify_ready\")"
     )
@@ -288,6 +290,9 @@ def wait_for_pie_world(timeout=30):
     while time.time() - start < timeout:
         success, output = remote_exec_cmd(check_cmd, timeout=10)
         if success and "PIE_READY" in output:
+            if "PIE_READY_FRONTEND" in output:
+                # Give B_LyraFrontEnd_Experience async package loading time to settle before smoke/end_play
+                time.sleep(3.5)
             log("PIE world ready, player spawned.")
             return True
         time.sleep(2)
@@ -297,20 +302,23 @@ def wait_for_pie_world(timeout=30):
 
 
 STABILIZE_SMOKE_WORLD_CODE = """
-import unreal
-world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
-pawn = unreal.GameplayStatics.get_player_pawn(world, 0) if world else None
-if not pawn:
-    print('PIE_SMOKE_WORLD_STABILIZE_FAILED')
-elif 'DevTestMap' in world.get_path_name():
-    controllers = unreal.GameplayStatics.get_all_actors_of_class(
-        world, unreal.MordecaiEnemyAIController)
-    for controller in controllers:
-        controller.stop_movement()
-        controller.set_actor_tick_enabled(False)
-    print('PIE_SMOKE_WORLD_STABILIZED: froze ' + str(len(controllers)) + ' ambient enemy controllers')
-else:
-    print('PIE_SMOKE_WORLD_STABILIZED: no ambient enemies on this map')
+def _run_pie_verify_stabilize():
+    import unreal
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+    pawn = unreal.GameplayStatics.get_player_pawn(world, 0) if world else None
+    if not pawn:
+        print('PIE_SMOKE_WORLD_STABILIZE_FAILED')
+    elif 'DevTestMap' in world.get_path_name():
+        controllers = unreal.GameplayStatics.get_all_actors_of_class(
+            world, unreal.MordecaiEnemyAIController)
+        for controller in controllers:
+            controller.stop_movement()
+            controller.set_actor_tick_enabled(False)
+        print('PIE_SMOKE_WORLD_STABILIZED: froze ' + str(len(controllers)) + ' ambient enemy controllers')
+    else:
+        print('PIE_SMOKE_WORLD_STABILIZED: no ambient enemies on this map')
+_run_pie_verify_stabilize()
+del _run_pie_verify_stabilize
 """
 
 

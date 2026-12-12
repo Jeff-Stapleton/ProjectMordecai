@@ -8,6 +8,17 @@
 #include "Blueprint/WidgetTree.h"
 #include "CommonSessionSubsystem.h"
 #include "CommonTextBlock.h"
+#include "Engine/DataTable.h"
+#include "GameFeatureAction.h"
+#include "GameModes/LyraExperienceDefinition.h"
+#include "Input/CommonBoundActionBar.h"
+#include "Mordecai/UI/MordecaiBoundActionBar.h"
+#include "Mordecai/UI/MordecaiFrontEndBackdropCamera.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "UI/Frontend/LyraFrontendStateComponent.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -143,6 +154,13 @@ namespace MordecaiFrontEndTest
 				if (!Str.IsEmpty())
 				{
 					OutTexts.Add(Str);
+				}
+			}
+			else if (const UDynamicEntryBoxBase* EntryBox = Cast<UDynamicEntryBoxBase>(Child))
+			{
+				for (const UUserWidget* Entry : EntryBox->GetAllEntries())
+				{
+					CollectAllTextsRecursive(Entry, OutTexts);
 				}
 			}
 			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
@@ -946,12 +964,9 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 		UTextBlock* Lbl = Cap->GetKeycapLabelWidget();
 		if (TestNotNull(*FString::Printf(TEXT("%s has KeycapLabel (K1)"), Name), Lbl))
 		{
-			if (const FFloatProperty* LineHeightProp = FindFProperty<FFloatProperty>(UTextLayoutWidget::StaticClass(), TEXT("LineHeightPercentage")))
-			{
-				const float LineHeightPct = LineHeightProp->GetPropertyValue_InContainer(Lbl);
-				TestTrue(*FString::Printf(TEXT("%s Label LineHeightPercentage <= 1.05 for 32px vertical centring (got %.2f) (R1)"), Name, LineHeightPct),
-					LineHeightPct <= 1.05f);
-			}
+			const float LineHeightPct = Cap->GetKeycapLabelLineHeightPercentage();
+			TestTrue(*FString::Printf(TEXT("%s Label LineHeightPercentage <= 1.05 for 32px vertical centring (got %.2f) (R1)"), Name, LineHeightPct),
+				LineHeightPct <= 1.05f);
 			if (const UOverlaySlot* Slot = Cast<UOverlaySlot>(Lbl->Slot))
 			{
 				const FMargin Pad = Slot->GetPadding();
@@ -974,8 +989,8 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 		if (const UHorizontalBoxSlot* HSlot = Cast<UHorizontalBoxSlot>(SlotOwner->Slot))
 		{
 			const float RightGap = HSlot->GetPadding().Right;
-			TestTrue(*FString::Printf(TEXT("%s adjacent keycap gap >= 6px (got %.1f) (K1)"), PairName, RightGap),
-				RightGap >= 6.f);
+			TestTrue(*FString::Printf(TEXT("%s adjacent keycap gap == 8 +/- 1px (got %.1f) (D12/#256)"), PairName, RightGap),
+				FMath::IsNearlyEqual(RightGap, 8.f, 1.f));
 		}
 		else
 		{
@@ -1069,6 +1084,334 @@ bool FMordecai_UI_FrontEnd_HintKeycapsSizedToLabelWithClearance::RunTest(const F
 				}
 			}
 		}
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// US-118: Saved Front-End Experience, Playlists, Loading Tips (AC-118.1, AC-118.4, P2, P4, P8)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMordecaiFrontEndSavedMainScreenAndPlaylistTest,
+	"Mordecai.UI.FrontEnd.SavedMainScreenAndPlaylist",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiFrontEndSavedMainScreenAndPlaylistTest::RunTest(const FString& Parameters)
+{
+	// 1. B_LyraFrontendStateComponent MainScreenClass == UMordecaiTitleScreenWidget; PressStartScreenClass cleared (P2)
+	UClass* StateCompClass = LoadObject<UClass>(
+		nullptr, TEXT("/Game/UI/B_LyraFrontendStateComponent.B_LyraFrontendStateComponent_C"));
+	if (TestNotNull("B_LyraFrontendStateComponent_C loads", StateCompClass))
+	{
+		const ULyraFrontendStateComponent* CDO = Cast<ULyraFrontendStateComponent>(StateCompClass->GetDefaultObject());
+		if (TestNotNull("B_LyraFrontendStateComponent CDO valid", CDO))
+		{
+			if (const FSoftClassProperty* MainProp = FindFProperty<FSoftClassProperty>(
+				ULyraFrontendStateComponent::StaticClass(), TEXT("MainScreenClass")))
+			{
+				const FSoftObjectPtr* SoftPtr = MainProp->GetPropertyValuePtr_InContainer(CDO);
+				const FString MainPath = SoftPtr ? SoftPtr->ToSoftObjectPath().ToString() : FString();
+				TestTrue(
+					*FString::Printf(TEXT("MainScreenClass resolves to MordecaiTitleScreenWidget (got '%s')"), *MainPath),
+					MainPath.Contains(TEXT("MordecaiTitleScreenWidget")));
+			}
+			else
+			{
+				AddError(TEXT("Could not reflect ULyraFrontendStateComponent::MainScreenClass"));
+			}
+
+			if (const FSoftClassProperty* PressStartProp = FindFProperty<FSoftClassProperty>(
+				ULyraFrontendStateComponent::StaticClass(), TEXT("PressStartScreenClass")))
+			{
+				const FSoftObjectPtr* SoftPtr = PressStartProp->GetPropertyValuePtr_InContainer(CDO);
+				const FString StartPath = SoftPtr ? SoftPtr->ToSoftObjectPath().ToString() : FString();
+				TestFalse(
+					*FString::Printf(TEXT("PressStartScreenClass does not reference W_LyraStartup (got '%s')"), *StartPath),
+					StartPath.Contains(TEXT("W_LyraStartup")));
+			}
+		}
+	}
+
+	// 2. B_LyraFrontEnd_Experience drops GameFeatureAction_SplitscreenConfig (#61 / P2)
+	UClass* FrontEndExpClass = LoadObject<UClass>(
+		nullptr, TEXT("/Game/System/FrontEnd/B_LyraFrontEnd_Experience.B_LyraFrontEnd_Experience_C"));
+	if (TestNotNull("B_LyraFrontEnd_Experience_C loads", FrontEndExpClass))
+	{
+		const ULyraExperienceDefinition* ExpCDO = Cast<ULyraExperienceDefinition>(FrontEndExpClass->GetDefaultObject());
+		if (TestNotNull("B_LyraFrontEnd_Experience CDO valid", ExpCDO))
+		{
+			bool bHasSplitscreenAction = false;
+			for (const TObjectPtr<UGameFeatureAction>& Action : ExpCDO->Actions)
+			{
+				if (Action && Action->GetClass()->GetName().Contains(TEXT("SplitscreenConfig")))
+				{
+					bHasSplitscreenAction = true;
+				}
+			}
+			TestFalse("B_LyraFrontEnd_Experience has no GameFeatureAction_SplitscreenConfig (#61)", bHasSplitscreenAction);
+		}
+	}
+
+	// 3. Real playlists: DA_Mordecai_Arena (primary) + DA_Mordecai_MovementTest & DA_Mordecai_CombatTest (dev-only, P4)
+	const ULyraUserFacingExperienceDefinition* Arena = LoadObject<ULyraUserFacingExperienceDefinition>(
+		nullptr, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena.DA_Mordecai_Arena"));
+	const ULyraUserFacingExperienceDefinition* MoveTest = LoadObject<ULyraUserFacingExperienceDefinition>(
+		nullptr, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest.DA_Mordecai_MovementTest"));
+	const ULyraUserFacingExperienceDefinition* CombatTest = LoadObject<ULyraUserFacingExperienceDefinition>(
+		nullptr, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest.DA_Mordecai_CombatTest"));
+
+	if (TestNotNull("DA_Mordecai_Arena loads", Arena))
+	{
+		TestEqual("DA_Mordecai_Arena TileTitle", Arena->TileTitle.ToString(), FString(TEXT("Mordecai Arena")));
+		TestEqual("DA_Mordecai_Arena TileSubTitle", Arena->TileSubTitle.ToString(), FString(TEXT("Dev test arena")));
+		TestEqual("DA_Mordecai_Arena TileDescription", Arena->TileDescription.ToString(), FString(TEXT("Project Mordecai diorama arena (DevTestMap)")));
+		TestFalse("DA_Mordecai_Arena is NOT dev-only", UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(Arena));
+	}
+	if (TestNotNull("DA_Mordecai_MovementTest loads (P4)", MoveTest))
+	{
+		TestTrue("DA_Mordecai_MovementTest is dev-only", UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(MoveTest));
+		TestEqual("DA_Mordecai_MovementTest TileTitle (ExpeditionSelect card)", MoveTest->TileTitle.ToString(), FString(TEXT("MovementTestMap")));
+		TestEqual("DA_Mordecai_MovementTest TileSubTitle", MoveTest->TileSubTitle.ToString(), FString(TEXT("Dev test map")));
+		TestEqual("DA_Mordecai_MovementTest TileDescription (ExpeditionSelect card)", MoveTest->TileDescription.ToString(), FString(TEXT("An enemy-free floor with steps.")));
+		TestEqual("DA_Mordecai_MovementTest explicit SortOrder == 1", UMordecaiExpeditionSelectScreen::GetPlaylistSortOrder(MoveTest), 1);
+	}
+	if (TestNotNull("DA_Mordecai_CombatTest loads (P4)", CombatTest))
+	{
+		TestTrue("DA_Mordecai_CombatTest is dev-only", UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(CombatTest));
+		TestEqual("DA_Mordecai_CombatTest TileTitle (ExpeditionSelect card)", CombatTest->TileTitle.ToString(), FString(TEXT("CombatTestMap")));
+		TestEqual("DA_Mordecai_CombatTest TileSubTitle", CombatTest->TileSubTitle.ToString(), FString(TEXT("Dev test map")));
+		TestEqual("DA_Mordecai_CombatTest TileDescription (ExpeditionSelect card)", CombatTest->TileDescription.ToString(), FString(TEXT("A passive TestDummy and a fixed-cadence TestAttacker.")));
+		TestEqual("DA_Mordecai_CombatTest explicit SortOrder == 2", UMordecaiExpeditionSelectScreen::GetPlaylistSortOrder(CombatTest), 2);
+	}
+
+	if (Arena && MoveTest && CombatTest)
+	{
+		TArray<FMordecaiExpeditionDescriptor> All;
+		All.Add(UMordecaiExpeditionSelectScreen::MakeDescriptorFromDefinition(
+			Arena, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_Arena"), UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(Arena)));
+		All.Add(UMordecaiExpeditionSelectScreen::MakeDescriptorFromDefinition(
+			MoveTest, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_MovementTest"), UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(MoveTest)));
+		All.Add(UMordecaiExpeditionSelectScreen::MakeDescriptorFromDefinition(
+			CombatTest, TEXT("/MordecaiCore/System/Playlists/DA_Mordecai_CombatTest"), UMordecaiExpeditionSelectScreen::IsDevOnlyPlaylistAsset(CombatTest)));
+
+		const TArray<FMordecaiExpeditionDescriptor> NonShip = UMordecaiExpeditionSelectScreen::FilterMordecaiPlaylists(All, true);
+		const TArray<FMordecaiExpeditionDescriptor> Ship = UMordecaiExpeditionSelectScreen::FilterMordecaiPlaylists(All, false);
+		TestEqual("Non-Shipping shows primary + 2 dev playlists", NonShip.Num(), 3);
+		TestEqual("Shipping shows primary playlist only (hides dev column)", Ship.Num(), 1);
+	}
+
+	// 4. Cooked DT_LoadingTips has EXACTLY the LoadingScreen card's 4 rows (P8)
+	const UDataTable* TipsTable = LoadObject<UDataTable>(
+		nullptr, TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips.DT_LoadingTips"));
+	if (TestNotNull("DT_LoadingTips loads (P8)", TipsTable))
+	{
+		TArray<FMordecaiLoadingTipRow*> Rows;
+		TipsTable->GetAllRows<FMordecaiLoadingTipRow>(TEXT("US118Test"), Rows);
+		TestEqual("DT_LoadingTips has exact 4 LoadingScreen card rows (P8)", Rows.Num(), 4);
+
+		const TArray<FMordecaiLoadingTipRow> CardTips = UMordecaiLoadingScreenWidget::GetDefaultLoadingTips();
+		TestEqual("GetDefaultLoadingTips matches exact 4 card rows", CardTips.Num(), 4);
+
+		auto VerifyExactTipRow = [&](FName RowName, const FString& ExpectedText, FKey ExpectedKbm, FKey ExpectedPad)
+		{
+			const FMordecaiLoadingTipRow* Row = TipsTable->FindRow<FMordecaiLoadingTipRow>(RowName, TEXT("US118TipExact"));
+			if (TestNotNull(*FString::Printf(TEXT("DT_LoadingTips contains %s"), *RowName.ToString()), Row))
+			{
+				TestEqual(*FString::Printf(TEXT("%s TipText matches LoadingScreen card"), *RowName.ToString()),
+					Row->TipText.ToString(), ExpectedText);
+				TestEqual(*FString::Printf(TEXT("%s KBMKey matches LoadingScreen card"), *RowName.ToString()),
+					Row->KBMKey, ExpectedKbm);
+				TestEqual(*FString::Printf(TEXT("%s GamepadKey matches LoadingScreen card"), *RowName.ToString()),
+					Row->GamepadKey, ExpectedPad);
+			}
+		};
+		VerifyExactTipRow(FName(TEXT("Tip_Pickup")),
+			TEXT("Pick up items. You can carry everything you find."), EKeys::F, EKeys::Gamepad_FaceButton_Left);
+		VerifyExactTipRow(FName(TEXT("Tip_Inventory")),
+			TEXT("Open your Inventory. Press I again to close it."), EKeys::I, FKey());
+		VerifyExactTipRow(FName(TEXT("Tip_HeavyAttack")),
+			TEXT("Hold the attack for 0.4 s for a heavy attack."), FKey(), FKey());
+		VerifyExactTipRow(FName(TEXT("Tip_Stamina")),
+			TEXT("Low stamina weakens your actions. It never blocks them."), FKey(), FKey());
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// US-118: Sample Modes Not Shipped (AC-118.3, P3)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMordecaiFrontEndSampleModesNotShippedTest,
+	"Mordecai.UI.FrontEnd.SampleModesNotShipped",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiFrontEndSampleModesNotShippedTest::RunTest(const FString& Parameters)
+{
+	const FString ProjectDir = FPaths::ProjectDir();
+
+	// 1. ProjectMordecai.uproject disables the 5 Lyra sample plugins (P3)
+	FString UProjectText;
+	const FString UProjectPath = FPaths::Combine(ProjectDir, TEXT("ProjectMordecai.uproject"));
+	if (TestTrue("ProjectMordecai.uproject readable", FFileHelper::LoadFileToString(UProjectText, *UProjectPath)))
+	{
+		TSharedPtr<FJsonObject> Root;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(UProjectText);
+		if (TestTrue("ProjectMordecai.uproject parses as JSON", FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid()))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Plugins = nullptr;
+			if (TestTrue("uproject has Plugins array", Root->TryGetArrayField(TEXT("Plugins"), Plugins) && Plugins != nullptr))
+			{
+				const TArray<FString> SamplePlugins = {
+					TEXT("ShooterCore"), TEXT("ShooterMaps"), TEXT("TopDownArena"),
+					TEXT("ShooterExplorer"), TEXT("ShooterTests"), TEXT("LyraExampleContent")
+				};
+				for (const FString& PluginName : SamplePlugins)
+				{
+					bool bFound = false;
+					bool bEnabled = true;
+					for (const TSharedPtr<FJsonValue>& Val : *Plugins)
+					{
+						const TSharedPtr<FJsonObject> Obj = Val.IsValid() ? Val->AsObject() : nullptr;
+						if (Obj.IsValid() && Obj->GetStringField(TEXT("Name")) == PluginName)
+						{
+							bFound = true;
+							bEnabled = Obj->GetBoolField(TEXT("Enabled"));
+							break;
+						}
+					}
+					TestTrue(*FString::Printf(TEXT("Sample plugin %s entry present in uproject"), *PluginName), bFound);
+					TestFalse(*FString::Printf(TEXT("Sample plugin %s is disabled (P3)"), *PluginName), bEnabled);
+				}
+			}
+		}
+	}
+
+	// 2. Config/DefaultGame.ini stops cooking /Game/System/Playlists and removes ShooterCoreRuntimeSettings
+	FString DefaultGameText;
+	const FString DefaultGamePath = FPaths::Combine(ProjectDir, TEXT("Config/DefaultGame.ini"));
+	if (TestTrue("DefaultGame.ini readable", FFileHelper::LoadFileToString(DefaultGameText, *DefaultGamePath)))
+	{
+		TestFalse("DefaultGame.ini does not cook /Game/System/Playlists (P3)",
+			DefaultGameText.Contains(TEXT("/Game/System/Playlists")));
+		TestTrue("DefaultGame.ini keeps /MordecaiCore/System/Playlists",
+			DefaultGameText.Contains(TEXT("/MordecaiCore/System/Playlists")));
+		TestFalse("DefaultGame.ini removes ShooterCoreRuntimeSettings (P3)",
+			DefaultGameText.Contains(TEXT("ShooterCoreRuntimeSettings")));
+	}
+
+	// 3. Config/DefaultEngine.ini removes /ShooterMaps/Maps/L_Expanse
+	FString DefaultEngineText;
+	const FString DefaultEnginePath = FPaths::Combine(ProjectDir, TEXT("Config/DefaultEngine.ini"));
+	if (TestTrue("DefaultEngine.ini readable", FFileHelper::LoadFileToString(DefaultEngineText, *DefaultEnginePath)))
+	{
+		TestFalse("DefaultEngine.ini removes /ShooterMaps/Maps/L_Expanse (P3)",
+			DefaultEngineText.Contains(TEXT("/ShooterMaps/Maps/L_Expanse")));
+	}
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// US-118: UCommonBoundActionBar & Quit Dialog Focus Return (AC-118.5, AC-118.7, P6)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMordecaiFrontEndBoundActionBarAndQuitFocusTest,
+	"Mordecai.UI.FrontEnd.BoundActionBarAndQuitFocusReturn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FMordecaiFrontEndBoundActionBarAndQuitFocusTest::RunTest(const FString& Parameters)
+{
+	MordecaiFrontEndTest::FFrontEndTestEnv Env;
+	if (!TestTrue("FrontEnd test env initializes", Env.Setup(*this)))
+	{
+		return false;
+	}
+
+	UMordecaiTitleScreenWidget* Title = Env.CreateTitleScreen();
+	UMordecaiExpeditionSelectScreen* Expedition = Env.CreateExpeditionSelect();
+	if (!TestNotNull("TitleScreen created", Title) || !TestNotNull("ExpeditionSelect created", Expedition))
+	{
+		return false;
+	}
+
+	auto FindBoundActionBar = [](const UUserWidget* Root) -> UCommonBoundActionBar*
+	{
+		UCommonBoundActionBar* Found = nullptr;
+		if (Root && Root->WidgetTree)
+		{
+			Root->WidgetTree->ForEachWidget([&Found](UWidget* Child)
+			{
+				if (!Found)
+				{
+					Found = Cast<UCommonBoundActionBar>(Child);
+				}
+			});
+		}
+		return Found;
+	};
+
+	// P6 / AC-118.7: both screens use a real UCommonBoundActionBar and retain DT_MordecaiFrontEndActions across GC
+	UCommonBoundActionBar* TitleBar = FindBoundActionBar(Title);
+	UCommonBoundActionBar* ExpeditionBar = FindBoundActionBar(Expedition);
+	TestNotNull("TitleScreen contains a UCommonBoundActionBar (P6/AC-118.7)", TitleBar);
+	TestNotNull("ExpeditionSelect contains a UCommonBoundActionBar (P6/AC-118.7)", ExpeditionBar);
+
+	TWeakObjectPtr<UDataTable> ActionsTableWeak = UMordecaiBoundActionBar::GetFrontEndActionsDataTable();
+	TestTrue("FrontEnd actions DataTable is valid before GC", ActionsTableWeak.IsValid());
+	Title->AddToRoot();
+	Expedition->AddToRoot();
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestTrue("FrontEnd actions DataTable survives GC while Title/Expedition screens hold bindings", ActionsTableWeak.IsValid());
+	Title->RemoveFromRoot();
+	Expedition->RemoveFromRoot();
+
+	// AC-118.5: Quit dialog cancel returns focus to whichever tag opened it (Play AND non-default Quit)
+	Title->TriggerBackAction();
+	UMordecaiConfirmationDialog* DlgFromPlay = Title->GetActiveQuitDialog();
+	if (TestNotNull("Quit dialog opened from Play", DlgFromPlay))
+	{
+		DlgFromPlay->TriggerSafeCancel();
+		TestEqual("Cancel from Play returns desired focus target to PlayButton (AC-118.5)",
+			Title->GetDesiredFocusTarget(), static_cast<UWidget*>(Title->GetPlayButton()));
+	}
+
+	// Title vertical navigation is strictly clamped (no wrap)
+	TestEqual("MoveFocusVertical(-1) on Play stays on Play (no wrap)",
+		Title->MoveFocusVertical(-1), Title->GetPlayButton());
+	UMordecaiMenuTagButton* MovedToQuit = Title->MoveFocusVertical(+1);
+	TestEqual("MoveFocusVertical(+1) moves focus to QuitButton", MovedToQuit, Title->GetQuitButton());
+	TestEqual("MoveFocusVertical(+1) on Quit stays on Quit (no wrap)",
+		Title->MoveFocusVertical(+1), Title->GetQuitButton());
+	Title->TriggerBackAction();
+	UMordecaiConfirmationDialog* DlgFromQuit = Title->GetActiveQuitDialog();
+	if (TestNotNull("Quit dialog opened from Quit (non-default tag)", DlgFromQuit))
+	{
+		DlgFromQuit->TriggerSafeCancel();
+		TestEqual("Cancel from Quit returns desired focus target to QuitButton (AC-118.5)",
+			Title->GetDesiredFocusTarget(), static_cast<UWidget*>(Title->GetQuitButton()));
+	}
+
+	// P1: AMordecaiFrontEndBackdropCamera matches game diorama pitch (-50, 0, 0), FOV 60, no sway, no Title dolly
+	AMordecaiFrontEndBackdropCamera* CamCDO = GetMutableDefault<AMordecaiFrontEndBackdropCamera>();
+	if (TestNotNull("AMordecaiFrontEndBackdropCamera CDO valid", CamCDO))
+	{
+		const FRotator TitleRot = CamCDO->TitleCameraTransform.GetRotation().Rotator();
+		const FRotator ExpRot = CamCDO->ExpeditionCameraTransform.GetRotation().Rotator();
+		TestTrue("TitleCameraTransform Pitch == -50 (P1)", FMath::IsNearlyEqual(TitleRot.Pitch, -50.0f, 0.01f));
+		TestTrue("TitleCameraTransform Yaw == 0 (P1)", FMath::IsNearlyEqual(TitleRot.Yaw, 0.0f, 0.01f));
+		TestTrue("TitleCameraTransform Roll == 0 (P1)", FMath::IsNearlyEqual(TitleRot.Roll, 0.0f, 0.01f));
+		TestTrue("ExpeditionCameraTransform Pitch == -50 (P1)", FMath::IsNearlyEqual(ExpRot.Pitch, -50.0f, 0.01f));
+		TestTrue("ExpeditionCameraTransform Yaw == 0 (P1)", FMath::IsNearlyEqual(ExpRot.Yaw, 0.0f, 0.01f));
+		TestTrue("ExpeditionCameraTransform Roll == 0 (P1)", FMath::IsNearlyEqual(ExpRot.Roll, 0.0f, 0.01f));
+	}
+
+	// Headless test has no UCommonUIActionRouterBase -> fallback flag is true; router presence disables fallback
+	if (UMordecaiBoundActionBar* MordecaiTitleBar = Title->GetBoundActionBarWidget())
+	{
+		TestFalse("Headless TitleBar reports HasActiveActionRouter == false", MordecaiTitleBar->HasActiveActionRouter());
+		TestTrue("Headless TitleBar sets IsUsingFallbackEntries == true", MordecaiTitleBar->IsUsingFallbackEntries());
 	}
 
 	return true;
