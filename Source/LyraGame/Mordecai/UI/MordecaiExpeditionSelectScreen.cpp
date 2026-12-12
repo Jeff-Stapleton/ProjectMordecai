@@ -403,6 +403,32 @@ bool UMordecaiExpeditionSelectScreen::NativeOnHandleBackAction()
 	return true;
 }
 
+FReply UMordecaiExpeditionSelectScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left)
+	{
+		MoveFocusHorizontal(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
+	{
+		MoveFocusHorizontal(+1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
+	{
+		MoveFocusVerticalInDevColumn(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down)
+	{
+		MoveFocusVerticalInDevColumn(+1);
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
 FReply UMordecaiExpeditionSelectScreen::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();

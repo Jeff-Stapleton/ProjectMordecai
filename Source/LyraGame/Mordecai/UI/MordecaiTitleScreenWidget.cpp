@@ -248,6 +248,22 @@ bool UMordecaiTitleScreenWidget::NativeOnHandleBackAction()
 	return true;
 }
 
+FReply UMordecaiTitleScreenWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
+	{
+		MoveFocusVertical(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down)
+	{
+		MoveFocusVertical(+1);
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
 FReply UMordecaiTitleScreenWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();

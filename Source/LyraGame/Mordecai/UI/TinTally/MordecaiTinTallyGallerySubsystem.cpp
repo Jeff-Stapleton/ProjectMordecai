@@ -8,6 +8,7 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/DynamicEntryBoxBase.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -2358,6 +2359,13 @@ namespace
 				if (!Str.IsEmpty())
 				{
 					OutTexts.Add(MakeShared<FJsonValueString>(Str));
+				}
+			}
+			else if (const UDynamicEntryBoxBase* EntryBox = Cast<UDynamicEntryBoxBase>(Child))
+			{
+				for (const UUserWidget* Entry : EntryBox->GetAllEntries())
+				{
+					CollectWidgetTextsRecursive(Entry, OutTexts);
 				}
 			}
 			else if (const UUserWidget* Nested = Cast<UUserWidget>(Child))
