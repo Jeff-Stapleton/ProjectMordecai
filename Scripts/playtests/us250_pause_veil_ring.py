@@ -484,8 +484,15 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
         self.attempt("escape_close_restores_prompt", esc_close_restore, needs=start_ok, needs_why="gamepad Start reopen failed")
 
 
+Run = PauseVeilAndRingPlaytest
+
+
+def parse_args(argv=None):
+    return kit.parse_args(PauseVeilAndRingPlaytest, argv)
+
+
 def main(argv=None):
-    return kit.run_cli(PauseVeilAndRingPlaytest, argv)
+    return kit.main(PauseVeilAndRingPlaytest, argv)
 
 
 if __name__ == "__main__":
