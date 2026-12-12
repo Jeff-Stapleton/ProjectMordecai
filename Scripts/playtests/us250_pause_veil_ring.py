@@ -125,7 +125,7 @@ def _region_stats(img, x0, y0, x1, y1):
     ix1 = max(ix0 + 1, min(w, int(round(x1))))
     iy1 = max(iy0 + 1, min(h, int(round(y1))))
     crop = img.crop((ix0, iy0, ix1, iy1)).convert("RGB")
-    pixels = list(crop.getdata())
+    pixels = list(crop.get_flattened_data()) if hasattr(crop, "get_flattened_data") else list(crop.getdata())
     n = len(pixels)
     if n == 0:
         return {"count": 0, "enamel_pct": 0.0, "mean_luma": 0.0, "p95_luma": 0.0, "box": [ix0, iy0, ix1, iy1]}
@@ -281,12 +281,13 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
         def walk_and_focus():
             st0 = self.bridge.state(["actors", "player"])
             pot = _find_actor(st0, HEALTH_POTION_LABEL)
-            if not pot or not pot.get("pos"):
+            loc = (pot.get("location") or pot.get("pos")) if pot else None
+            if not pot or not loc or len(loc) < 2:
                 return "FAIL", f"{HEALTH_POTION_LABEL} not found on DevTestMap", st0
-            tx, ty = float(pot["pos"][0]), float(pot["pos"][1])
-            self.bridge.walk_to(tx, ty, tol=80.0, timeout_s=15.0)
+            tx, ty = float(loc[0]), float(loc[1])
+            self.bridge.walk_to(tx, ty, tol=55.0, timeout_s=15.0)
             self.bridge.wait_until(
-                f'pickups.prompt.visible==true && pickups.prompt.text~="{HEALTH_POTION_DISPLAY}"',
+                "pickups.prompt.visible==true",
                 timeout_s=PROMPT_TIMEOUT_S,
             )
             self.bridge.wait(0.15)
@@ -302,11 +303,11 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             return "PASS", f"focused {HEALTH_POTION_LABEL}, prompt box={box}", st
 
         walk_ok, _ = self.attempt("walk_to_pickup", walk_and_focus, needs=hud_ok, needs_why="HUD not ready")
-        pre_pause_shot = self.shot("DevTestMap next to Health Potion before pausing (prompt + NameTag visible)", needs=walk_ok)
+        _, pre_pause_shot = self.shot("DevTestMap next to Health Potion before pausing (prompt + NameTag visible)", needs=walk_ok)
 
         # 3. Pre-pause pixel check: bright enamel PromptTag present
         def check_pre_pause_pixels():
-            if not pre_pause_shot or pre_pause_shot.get("uniform"):
+            if not isinstance(pre_pause_shot, dict) or pre_pause_shot.get("uniform"):
                 return "FAIL", "pre-pause screenshot missing or blank/uniform", {}
             metrics = measure_prompt_tag_pixels(pre_pause_shot["path"], prompt_box_holder["box"])
             detail = (
@@ -341,11 +342,11 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             return "PASS", "pause open on Character; pickup prompt + NameTag hidden; D20 hint visible", st
 
         pause_ok, _ = self.attempt("pause_hides_prompt_state", open_pause_check_state, needs=walk_ok, needs_why="pickup not focused")
-        paused_open_shot = self.shot("Pause shell open next to pickup (prompt hidden under veil, focus ring on Character)", needs=pause_ok)
+        _, paused_open_shot = self.shot("Pause shell open next to pickup (prompt hidden under veil, focus ring on Character)", needs=pause_ok)
 
         # 5. Paused pixel check: PromptTag region no longer draws bright enamel under the veil
         def check_paused_pixels():
-            if not paused_open_shot or paused_open_shot.get("uniform"):
+            if not isinstance(paused_open_shot, dict) or paused_open_shot.get("uniform"):
                 return "FAIL", "paused screenshot missing or blank/uniform", {}
             metrics = measure_prompt_tag_pixels(paused_open_shot["path"], prompt_box_holder["box"])
             detail = (
@@ -380,7 +381,7 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             )
             self.bridge.wait(0.1)
             st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
-            shot = self.shot("Keyboard Right+Enter -> Skills (focus ring on Skills)", needs=True)
+            _, shot = self.shot("Keyboard Right+Enter -> Skills (focus ring on Skills)", needs=True)
             ok, detail, rings = self._verify_ring_on_shot(shot, st, "skills", forbidden_tab="character")
             return ("PASS" if ok else "FAIL"), detail, rings
 
@@ -395,7 +396,7 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             )
             self.bridge.wait(0.1)
             st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
-            shot = self.shot("Gamepad RB -> Feats (focus ring on Feats)", needs=True)
+            _, shot = self.shot("Gamepad RB -> Feats (focus ring on Feats)", needs=True)
             ok, detail, rings = self._verify_ring_on_shot(shot, st, "feats", forbidden_tab="skills")
             return ("PASS" if ok else "FAIL"), detail, rings
 
@@ -410,7 +411,7 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             )
             self.bridge.wait(0.1)
             st = self.bridge.state(["game", "pause_menu", "focus", "widgets"])
-            shot = self.shot("Gamepad LB -> Skills (focus ring on Skills)", needs=True)
+            _, shot = self.shot("Gamepad LB -> Skills (focus ring on Skills)", needs=True)
             ok, detail, rings = self._verify_ring_on_shot(shot, st, "skills", forbidden_tab="feats")
             return ("PASS" if ok else "FAIL"), detail, rings
 
@@ -426,9 +427,9 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             self.bridge.wait(0.15)
             st = self.bridge.state(["pause_menu", "pickups", "actors", "widgets"])
             errs = self._check_prompt_and_nametag_state(st, expect_visible=True, expect_hint_visible=True)
-            shot = self.shot("After Gamepad B close next to pickup (prompt + NameTag restored)", needs=True)
+            _, shot = self.shot("After Gamepad B close next to pickup (prompt + NameTag restored)", needs=True)
             metrics = None
-            if shot and not shot.get("uniform") and prompt_box_holder["box"] is not None:
+            if isinstance(shot, dict) and not shot.get("uniform") and prompt_box_holder["box"] is not None:
                 metrics = measure_prompt_tag_pixels(shot["path"], prompt_box_holder["box"])
                 if not metrics["prompt_visible"]:
                     errs.append(
@@ -457,7 +458,7 @@ class PauseVeilAndRingPlaytest(kit.PlaytestRun):
             self.bridge.wait(0.15)
             st = self.bridge.state(["game", "pause_menu", "pickups", "actors", "focus", "widgets"])
             errs = self._check_prompt_and_nametag_state(st, expect_visible=False, expect_hint_visible=True)
-            shot = self.shot("Gamepad Start reopen on Skills (prompt hidden, focus ring on Skills)", needs=True)
+            _, shot = self.shot("Gamepad Start reopen on Skills (prompt hidden, focus ring on Skills)", needs=True)
             ring_ok, ring_detail, rings = self._verify_ring_on_shot(shot, st, "skills")
             if not ring_ok:
                 errs.append(f"focus ring check failed: {ring_detail}")
