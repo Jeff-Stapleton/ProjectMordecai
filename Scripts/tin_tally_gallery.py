@@ -763,12 +763,12 @@ def compare_sweeps(baseline_summary, final_summary, baseline=None, current=None,
         "script_pass_to_fail": sorted(
             key
             for key, status in baseline_rows.items()
-            if status == "PASS" and final_rows.get(key) not in passing_statuses
+            if status in passing_statuses and final_rows.get(key) not in passing_statuses
         ),
         "check_pass_to_fail": sorted(
             key
             for key, status in baseline_checks.items()
-            if status == "PASS" and final_checks.get(key) not in passing_statuses
+            if status in passing_statuses and final_checks.get(key) not in passing_statuses
         ),
     }
 

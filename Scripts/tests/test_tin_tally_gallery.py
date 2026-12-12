@@ -775,6 +775,42 @@ class TestWorldLabelGalleryHardening(TempImageCase):
             diff,
         )
 
+    def test_compare_sweeps_reports_warn_baseline_regressions(self):
+        s_warn = "Scripts/playtests/us001_movement.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [{"script": s_warn, "result": "WARN"}],
+            "tier4": [{
+                "script": s_warn,
+                "checks": {
+                    "hygiene_fail": "WARN",
+                    "hygiene_err": "WARN",
+                    "hygiene_gone": "WARN",
+                    "hygiene_still_warn": "WARN",
+                },
+            }],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "commit": "deadbeef",
+            "rows": [{"script": s_warn, "result": "FAIL"}],
+            "tier4": [{
+                "script": s_warn,
+                "checks": {
+                    "hygiene_fail": "FAIL",
+                    "hygiene_err": "ERROR",
+                    "hygiene_still_warn": "WARN",
+                },
+            }],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], [s_warn], diff)
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            sorted([f"{s_warn}:hygiene_fail", f"{s_warn}:hygiene_err", f"{s_warn}:hygiene_gone"]),
+            diff,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
