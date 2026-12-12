@@ -24,7 +24,7 @@ Native widget classes, fallback trees, filtering/actions, and automation tests o
 - [x] AC-112.2: exact `UMordecaiExpeditionSelectScreen` and `UMordecaiExpeditionCard` build fallbacks with `"Choose an Expedition"`, `"EXPEDITION"`, `"Start"`, `"Move"`, and `"Back"`, list only Mordecai playlist definitions, and expose real Play/Start actions.
 - [x] AC-112.3: Back on Title opens US-109's safe-default `UMordecaiConfirmationDialog`; no native action routes to host/join/replay/add-player surfaces.
 - [x] AC-112.4: `UMordecaiLoadingScreenWidget` keeps `TitleText`/`StatusText`, exact `"PROJECT MORDECAI"`, `"Loading..."`, and `"Tip"` copy, opaque coverage, cooked foundation assets and Tin Tally throbber without Lyra content.
-- [ ] AC-112.5: keyboard and gamepad directional focus/navigation (hand-written `NativeOnKeyDown` navigation; no CommonUI directional routing or left-stick navigation claimed) and bridge-visible front-end labels — **code done, Tier 1 covered, Tier 4 acceptance in US-118** (PM call D1, 2026-12-10).
+- [x] AC-112.5: keyboard and gamepad directional focus/navigation (hand-written `NativeOnPreviewKeyDown`/`NativeOnKeyDown` navigation; no CommonUI directional routing or left-stick navigation claimed) and bridge-visible front-end labels — **accepted at Tier 4 in paired story US-118** (`Scripts/playtests/us118_front_end.py`, `Saved/Playtests/20261212-013002-us118` and sweep `Saved/Playtests/20261212-015659-us118` @ `9d846e514b`, `6/6 PASS, 6 accepted`).
 - [x] AC-112.6: every required binding has a fallback; this code-only story boots without regression and records `NOT YET PLAYABLE — pending US-118`.
 
 ## Technical Notes
@@ -74,7 +74,7 @@ Native widget classes, fallback trees, filtering/actions, and automation tests o
 - **Playable alone:** YES with US-118
 
 ## Definition of Done
-- [ ] All ACs checked — AC-112.1, AC-112.2, AC-112.3, AC-112.4, AC-112.6 checked; AC-112.5 intentionally unchecked (`code done, Tier 1 covered, Tier 4 acceptance in US-118`, PM call D1)
+- [x] All ACs checked — AC-112.1–AC-112.4 and AC-112.6 checked in US-112; carried AC-112.5 accepted at Tier 4 in paired EDITOR story US-118 (`9d846e514b`, `Saved/Playtests/20261212-013002-us118`)
 - [x] Tier 1: project compiles (Dev Editor + Shipping); ALL `Mordecai.*` automation tests pass (`py Scripts/run_tests.py` exits 0)
 - [x] Tier 2: `py Scripts/run_pie_verify.py` passes back-to-back; direct-call checks are labeled `[LOGIC]`
 - [x] Content guard: `py Scripts/check_content_committed.py` exits 0
@@ -87,7 +87,7 @@ Native widget classes, fallback trees, filtering/actions, and automation tests o
 
 ## Completion Notes
 
-**Playable Status:** `NOT YET PLAYABLE — pending US-118` (code-only HEADLESS story; paired EDITOR story US-118 wires the front-end experience, playlists, diorama backdrop, and cooked front-end content).
+**Playable Status:** `PLAYABLE (input)` via paired EDITOR story US-118 (`Saved/Playtests/20261212-013002-us118/report.md`, `Saved/Playtests/20261212-015659-us118/report.md` + Tier 3 `Saved/Playtests/20261212-012945-boot/report.md` @ `9d846e514b`; previously `NOT YET PLAYABLE — pending US-118` before US-118 landed).
 
 ### PM Calls Logged (`stories/PLANNER_LOG.md` & `Specs/design_decisions_log.md`, 2026-12-10)
 Only items actually logged as PM calls in `stories/PLANNER_LOG.md` are listed here:
