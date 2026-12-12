@@ -428,16 +428,67 @@ def capture_frontend_clip(out_dir):
     }
 
 
+def capture_loading_still_1080p(out_dir):
+    """Capture the real Tin Tally LoadingScreen natively at 1920x1080 via -PlaytestCapture.
+
+    Launching directly with -ResX=1920 -ResY=1080 (without playtest_boot's default 1280x720
+    prefix) ensures engine_loading.png is captured at native 1920x1080 during boot.
+    """
+    cap_dir = os.path.join(out_dir, "_tmp_loading_cap")
+    shutil.rmtree(cap_dir, ignore_errors=True)
+    os.makedirs(cap_dir, exist_ok=True)
+    exe = ab.pb.resolve_exe(ab.pb.DEFAULT_EXE)
+    log_path = os.path.join(cap_dir, "loading_game.log")
+    cmd = [
+        exe,
+        "-windowed",
+        f"-ResX={OUTPUT_SIZE[0]}",
+        f"-ResY={OUTPUT_SIZE[1]}",
+        "-log",
+        f"-abslog={log_path}",
+        "-nosplash",
+        "-nosound",
+        "-MordecaiMarketingCapture",
+        "-NOSCREENMESSAGES",
+        "-MordecaiUITheme=Diorama",
+        "-PlaytestCapture",
+        "-PlaytestShots=0",
+        f"-PlaytestShotDir={cap_dir}",
+    ]
+    native_loading = os.path.join(cap_dir, "engine_loading.png")
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 45.0
+        while time.monotonic() < deadline:
+            if os.path.isfile(native_loading) and os.path.getsize(native_loading) > 1024:
+                time.sleep(0.3)
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    dst = os.path.join(out_dir, "still_04_loading_diorama.png")
+    if not os.path.isfile(native_loading):
+        shutil.rmtree(cap_dir, ignore_errors=True)
+        raise RuntimeError("engine_loading.png was not captured during 1080p boot")
+    shutil.copy2(native_loading, dst)
+    shutil.rmtree(cap_dir, ignore_errors=True)
+    return dst
+
+
 def capture_frontend_stills(out_dir):
-    """Capture Title, ExpeditionSelect, Quit dialog, and High Contrast Title stills (1080p)."""
+    """Capture Title, ExpeditionSelect, Quit dialog, Loading, and High Contrast Title stills (1080p)."""
     stills = {}
     session_diorama = os.path.join(out_dir, "_tmp_stills_diorama")
     session_hc = os.path.join(out_dir, "_tmp_stills_hc")
-    cap_dir = os.path.join(out_dir, "_tmp_loading_cap")
-    shutil.rmtree(cap_dir, ignore_errors=True)
     os.makedirs(session_diorama, exist_ok=True)
     os.makedirs(session_hc, exist_ok=True)
-    os.makedirs(cap_dir, exist_ok=True)
 
     b = None
     try:
@@ -446,7 +497,7 @@ def capture_frontend_stills(out_dir):
             expect_experience=kit.FRONTEND_EXPERIENCE,
             run_suffix="us118mkt-stills",
             run_dir=session_diorama,
-            extra_args=_marketing_extra_args(capture_dir=cap_dir, theme="Diorama"),
+            extra_args=_marketing_extra_args(theme="Diorama"),
         )
         b.wait_for(lambda s: _has_widget(s, "mordecaititlescreenwidget"), timeout_s=15.0, sections=["widgets"])
         b.wait(0.4)
@@ -472,30 +523,15 @@ def capture_frontend_stills(out_dir):
         p3 = os.path.join(out_dir, "still_03_quit_dialog_diorama.png")
         b.screenshot(p3)
         stills["still_03_quit_dialog_diorama"] = image_stats(p3)
-
-        # Close Quit dialog -> ExpeditionSelect -> start Mordecai Arena so -PlaytestCapture captures real LoadingScreen
-        b.tap("Escape", hold_s=0.1)
-        b.wait_for(lambda s: not _has_widget(s, "mordecaiconfirmationdialog"), timeout_s=10.0, sections=["widgets"])
-        b.wait(0.2)
-        b.tap("Enter", hold_s=0.1)
-        b.wait_for(lambda s: _has_widget(s, "mordecaiexpeditionselectscreen"), timeout_s=10.0, sections=["widgets"])
-        b.wait(0.3)
-        b.tap("Enter", hold_s=0.1)
-        b.wait_until(f'game.experience=="{kit.DEFAULT_EXPERIENCE}"', timeout_s=60.0)
-        b.wait_until("player.valid==true", timeout_s=30.0)
-        b.wait(0.3)
         b.quit()
         b = None
     finally:
         if b is not None:
             b.close()
-        native_loading = os.path.join(cap_dir, "engine_loading.png")
-        if os.path.isfile(native_loading):
-            shutil.copy2(native_loading, os.path.join(out_dir, "still_04_loading_diorama.png"))
-        else:
-            raise RuntimeError(f"engine_loading.png was not captured in {cap_dir}")
         shutil.rmtree(session_diorama, ignore_errors=True)
-        shutil.rmtree(cap_dir, ignore_errors=True)
+
+    # Native 1920x1080 LoadingScreen still
+    capture_loading_still_1080p(out_dir)
 
     # High Contrast Title still on the real front-end level
     b = None
