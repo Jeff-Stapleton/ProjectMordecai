@@ -233,39 +233,39 @@ def _create_loading_tips_datatable():
     rows = [
         {
             "Name": "Tip_Dodge",
-            "KBMKey": {"KeyName": "SpaceBar"},
-            "GamepadKey": {"KeyName": "Gamepad_FaceButton_Bottom"},
-            "TipText": "Tap Space to dodge-roll through incoming attacks and recover position.",
+            "KBMKey": {"KeyName": "LeftAlt"},
+            "GamepadKey": {"KeyName": "Gamepad_FaceButton_Right"},
+            "TipText": "Dodge-roll through incoming attacks and recover position.",
         },
         {
             "Name": "Tip_Block",
             "KBMKey": {"KeyName": "RightMouseButton"},
-            "GamepadKey": {"KeyName": "Gamepad_LeftTrigger"},
-            "TipText": "Hold Right Click to raise your guard. A timed block deflects heavy blows.",
+            "GamepadKey": {"KeyName": "Gamepad_LeftTriggerAxis"},
+            "TipText": "Hold Block to raise your guard. A timed strike while blocking parries heavy blows.",
         },
         {
             "Name": "Tip_Inventory",
             "KBMKey": {"KeyName": "I"},
-            "GamepadKey": {"KeyName": "Gamepad_Special_Left"},
+            "GamepadKey": {"KeyName": "None"},
             "TipText": "Open your pack to inspect relics and identify mysterious finds in town.",
         },
         {
             "Name": "Tip_Attack",
             "KBMKey": {"KeyName": "LeftMouseButton"},
-            "GamepadKey": {"KeyName": "Gamepad_RightShoulder"},
-            "TipText": "Chain light strikes to wear down enemy posture before delivering a stagger.",
+            "GamepadKey": {"KeyName": "Gamepad_RightTriggerAxis"},
+            "TipText": "Chain light strikes to wear down enemy posture, or hold for a heavy attack.",
         },
         {
             "Name": "Tip_Spell",
             "KBMKey": {"KeyName": "Q"},
-            "GamepadKey": {"KeyName": "Gamepad_FaceButton_Left"},
+            "GamepadKey": {"KeyName": "Gamepad_LeftShoulder"},
             "TipText": "Cast prepared spells as your Spell Points recharge between exchanges.",
         },
         {
             "Name": "Tip_Sprint",
             "KBMKey": {"KeyName": "LeftShift"},
             "GamepadKey": {"KeyName": "Gamepad_LeftThumbstick"},
-            "TipText": "Hold Sprint to cross the diorama quickly; leave stamina for a dodge.",
+            "TipText": "Toggle Sprint to cross the diorama quickly; leave stamina for a dodge.",
         },
     ]
     _upsert_datatable(

@@ -1202,7 +1202,7 @@ bool FMordecaiFrontEndSavedMainScreenAndPlaylistTest::RunTest(const FString& Par
 		TestEqual("Shipping shows primary playlist only (hides dev column)", Ship.Num(), 1);
 	}
 
-	// 4. Cooked DT_LoadingTips exists with >= 5 valid rows (P8)
+	// 4. Cooked DT_LoadingTips exists with >= 5 valid rows aligned with Specs/control_bindings_v1.1.md (P8)
 	const UDataTable* TipsTable = LoadObject<UDataTable>(
 		nullptr, TEXT("/MordecaiCore/UI/TinTally/DT_LoadingTips.DT_LoadingTips"));
 	if (TestNotNull("DT_LoadingTips loads (P8)", TipsTable))
@@ -1214,6 +1214,25 @@ bool FMordecaiFrontEndSavedMainScreenAndPlaylistTest::RunTest(const FString& Par
 		{
 			TestTrue("DT_LoadingTips row has non-empty TipText", Row && !Row->TipText.IsEmpty());
 		}
+
+		auto VerifyTipMatchesAction = [&](FName RowName, EMordecaiKeycapAction Action)
+		{
+			const FMordecaiLoadingTipRow* Row = TipsTable->FindRow<FMordecaiLoadingTipRow>(RowName, TEXT("US118TipKeys"));
+			if (TestNotNull(*FString::Printf(TEXT("DT_LoadingTips contains %s"), *RowName.ToString()), Row))
+			{
+				FKey ExpectedKbm;
+				FKey ExpectedPad;
+				UMordecaiKeycapWidget::GetHeroActionKeys(Action, ExpectedKbm, ExpectedPad);
+				TestEqual(*FString::Printf(TEXT("%s KBMKey matches control_bindings_v1.1"), *RowName.ToString()), Row->KBMKey, ExpectedKbm);
+				TestEqual(*FString::Printf(TEXT("%s GamepadKey matches control_bindings_v1.1"), *RowName.ToString()), Row->GamepadKey, ExpectedPad);
+			}
+		};
+		VerifyTipMatchesAction(FName(TEXT("Tip_Dodge")), EMordecaiKeycapAction::Dodge);
+		VerifyTipMatchesAction(FName(TEXT("Tip_Block")), EMordecaiKeycapAction::Block);
+		VerifyTipMatchesAction(FName(TEXT("Tip_Inventory")), EMordecaiKeycapAction::Inventory);
+		VerifyTipMatchesAction(FName(TEXT("Tip_Attack")), EMordecaiKeycapAction::LightAttack);
+		VerifyTipMatchesAction(FName(TEXT("Tip_Spell")), EMordecaiKeycapAction::Spell1);
+		VerifyTipMatchesAction(FName(TEXT("Tip_Sprint")), EMordecaiKeycapAction::Sprint);
 	}
 
 	return true;
