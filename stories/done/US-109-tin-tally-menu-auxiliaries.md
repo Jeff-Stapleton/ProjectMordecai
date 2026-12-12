@@ -62,12 +62,13 @@ Native fallback widgets consume the foundation and existing gameplay data.
 | # | Check | Player step (bridge calls) → expected | Proves |
 |---|---|---|---|
 | 1 | `frontend_ready` | boot L_LyraFrontEnd -> experience==B_LyraFrontEnd_Experience, MouseAndKeyboard active | AC-109.2 |
-| 2 | `dialog_open_safe_default` | navigate W_LyraFrontEnd to Quit Game (Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom) -> MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Exit Game', buttons ['Yes', 'No'] (risky LEFT plain, safe RIGHT primary), hint bar inside dialog plate, and safe default focus | AC-109.2 |
-| 3 | `dialog_focus_nav_kbm` | tap keyboard Left -> input_type switches to MouseAndKeyboard and focus moves to risky button (index 0); tap keyboard Right -> focus returns to safe button | AC-109.2 |
-| 4 | `dialog_back_cancels_kbm` | tap Escape -> MordecaiConfirmationDialog closes safely and front end remains running | AC-109.2 |
-| 5 | `dialog_open_gamepad` | reopen Quit Game via Gamepad_DPad_Down x4 + Gamepad_FaceButton_Bottom -> input_type == Gamepad, layer == UI.Layer.Modal, exact title/buttons, safe default focus | AC-109.2 |
-| 6 | `dialog_focus_and_back_gamepad` | tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely | AC-109.2 |
-| 7 | `dialog_confirm_safe_gamepad` | reopen Quit Game via Gamepad -> press Gamepad_FaceButton_Bottom (A) on focused safe button ('No') -> dialog cancels safely and front end keeps running | AC-109.2 |
+| 2 | `title_no_wrap` | TitleScreen Up on Play stays Play (no wrap); Down x2 stays Quit (no wrap) | AC-109.2 |
+| 3 | `dialog_open_safe_default` | navigate Tin Tally TitleScreen to Quit (Gamepad_DPad_Down x2 + Gamepad_FaceButton_Bottom) -> MordecaiConfirmationDialog on UI.Layer.Modal with exact title 'Quit to desktop?', buttons ['Yes', 'No'] (risky LEFT plain, safe RIGHT primary), and safe default focus | AC-109.2 |
+| 4 | `dialog_focus_nav_kbm` | tap keyboard Left -> input_type switches to MouseAndKeyboard and focus moves to risky button (index 0); tap keyboard Right -> focus returns to safe button | AC-109.2 |
+| 5 | `dialog_back_cancels_kbm` | tap Escape -> MordecaiConfirmationDialog closes safely and front end remains running | AC-109.2 |
+| 6 | `dialog_open_gamepad` | reopen Quit dialog via Gamepad_DPad_Down x2 + Gamepad_FaceButton_Bottom -> input_type == Gamepad, layer == UI.Layer.Modal, exact title/buttons, safe default focus | AC-109.2 |
+| 7 | `dialog_focus_and_back_gamepad` | tap Gamepad_DPad_Left -> Gamepad_DPad_Right -> Gamepad_FaceButton_Right (B) -> dialog closes safely | AC-109.2 |
+| 8 | `dialog_confirm_safe_gamepad` | reopen Quit Game via Gamepad -> press Gamepad_FaceButton_Bottom (A) on focused safe button ('No') -> dialog cancels safely and front end keeps running | AC-109.2 |
 
 <!-- Scripts/playtests/us109_inventory_cards.py -->
 

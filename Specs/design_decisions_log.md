@@ -831,3 +831,17 @@ Context: nothing applied block, parry, dodge i-frames, Blink invulnerability or 
 - **P7 (Quit dialog labels):** Keep US-109's `"Yes"` / `"No"` labels on `UMordecaiConfirmationDialog`; verb labels stay in #247.
 - **P8 (`DT_LoadingTips`):** Author cooked `/MordecaiCore/UI/TinTally/DT_LoadingTips` (`FMordecaiLoadingTipRow`) with accurate Mordecai combat/controls tips matching `Specs/control_bindings_v1.1.md`, loaded by `UMordecaiLoadingScreenWidget`.
 - Source: PM call (coordinator for Jeff), 2026-12-11, for US-118 / issue #112.
+
+---
+
+## 2026-12-11 — CORRECTION (append-only, Round 2): US-118 PM calls P1, P3, P4, P5, P7, P8 (issue #112, PR #257)
+
+Correction to the 2026-12-11 US-118 P1–P8 summary above (recording the exact calls from the US-118 brief):
+
+- **P1 (Toy-island backdrop):** Author the toy-island-in-a-display-case backdrop under `/MordecaiCore/` (referenced by `L_LyraFrontEnd`, not authored directly inside `/Game/System/FrontEnd/Maps/L_LyraFrontEnd`), using `world-*`/`biome-*` token colors from `Design/TinTally/ds/tokens.json` (no ad-hoc `LinearColor`), featuring the counting machine relic with moss and a ticket (no invented stone Keep, pines, or lantern), vignette/light pool via post-process (no point lights), diorama camera at `-50°` pitch with zero yaw, zero roll, zero sway, and zero Title dolly (ExpeditionSelect may dolly in only, with zero yaw), and framed strictly in the right-hand area with nothing of the island at `x < 980` (1920 px reference) behind the menus.
+- **P3 (Sample plugins, playlists, and pak proof):** Disable `ShooterCore`, `ShooterMaps`, `TopDownArena`, `ShooterExplorer`, `ShooterTests`, **and `LyraExampleContent`** in `ProjectMordecai.uproject`; stop cooking `/Game/System/Playlists` (`DA_Frontend`, `DA_ExamplePlaylist`); and prove via a pak/utoc listing or asset-registry inspection on the packaged build (not merely a config grep) that `DA_Frontend`, `DA_ExamplePlaylist`, and `LyraExampleContent` are absent from the cooked package.
+- **P4 (Dev-only playlists & exact card copy):** Keep `DA_Mordecai_Arena` untouched; author `DA_Mordecai_MovementTest` (`"MovementTestMap"` / `"An enemy-free floor with steps."`) and `DA_Mordecai_CombatTest` (`"CombatTestMap"` / `"A passive TestDummy and a fixed-cadence TestAttacker."`) under `/MordecaiCore/System/Playlists/` with `B_MordecaiArenaExperience`, `ExtraArgs` `bIsDevOnly=true`, and an explicit `DevSortOrder` field (no substring sort on `"Movement"`).
+- **P5 (Thumbnails & Options/Credits):** Keep Options and Credits disabled/non-focusable until US-113+, and reuse existing card thumbnail/placeholder treatment with **no new `TileIcon` art** authored in US-118.
+- **P7 (Quit dialog & confirmation reuse):** Reuse US-109's `UMordecaiConfirmationDialog` on `UI.Layer.Modal` with `"Quit to desktop?"`, `"The Tally will keep count."`, and `"Yes"` / `"No"` (risky left plain, safe right primary focused by default; verb labels deferred to #247), restoring focus on Cancel to whichever Title tag (`Play` or `Quit`) opened the dialog.
+- **P8 (`DT_LoadingTips`):** Author cooked `/MordecaiCore/UI/TinTally/DT_LoadingTips` (`FMordecaiLoadingTipRow`) with **exactly the four tips** from the `LoadingScreen` card (`Design/TinTally/ds/project/components/LoadingScreen/README.md`) matching `Specs/control_bindings_v1.1.md` (`Tip_Pickup`, `Tip_Inventory`, `Tip_HeavyAttack`, `Tip_Stamina`) — no invented tips.
+- Source: US-118 Round 2 independent review / coordinator audit correction (2026-12-11, PR #257).

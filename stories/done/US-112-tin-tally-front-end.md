@@ -55,9 +55,23 @@ Native widget classes, fallback trees, filtering/actions, and automation tests o
 - **Player steps:** existing movement path only; native screen actions are Tier 1/Tier 2 until US-118
 - **Visible on screen:** existing packaged game still boots without widget/load errors
 - **Proof:** Tier 3 boot and no-regression sweep; front-end proof belongs to US-118
-- **Tier 4 script:** none added (`playtest_story.py US-112 --lint` exits 2 as expected until US-118)
-- **Steps:** none
-- **Playable alone:** NO — playable after US-118
+- **Tier 4 script:** `Scripts/playtests/us118_front_end.py` (shared with paired EDITOR story US-118; proves carried `AC-112.5`)
+- **Steps:**
+
+| # | Check | Player step (bridge calls) → expected | Proves |
+|---|---|---|---|
+| 1 | `title_ready_kbm` | boot L_LyraFrontEnd -> UMordecaiTitleScreenWidget visible with exact copy, zero Lyra/hostname/ue5-cl/show replay text, Options/Credits disabled & non-focusable, Play focused, non-fallback UCommonBoundActionBar entries ('Move', 'Select'), and P1 backdrop bounds (pitch -50/yaw 0/roll 0, relic present, island on screen at x>=980) | AC-118.1, AC-118.2, AC-118.7, US-112:AC-112.5 |
+| 2 | `title_no_wrap` | TitleScreen Up on Play stays Play (no wrap); Down twice stays Quit (no wrap); Up returns to Play | AC-118.7, US-112:AC-112.5 |
+| 3 | `title_nav_kbm_and_pad` | KBM Down/Up and Gamepad D-pad Down/Up move focus Play <-> Quit skipping disabled tags and switch CommonInput between MouseAndKeyboard and Gamepad | AC-118.7, US-112:AC-112.5 |
+| 4 | `title_quit_cancel_from_play` | with Play focused, tap Escape -> UMordecaiConfirmationDialog opens with safe button ('No') focused; tap Escape -> dialog closes and focus returns to Play | AC-118.5 |
+| 5 | `title_quit_cancel_from_quit` | navigate to Quit (non-default tag), tap Gamepad B -> UMordecaiConfirmationDialog opens with safe button ('No') focused; tap Gamepad B -> dialog closes and focus returns to Quit | AC-118.5 |
+| 6 | `open_expedition_select` | navigate to Play and press Gamepad A -> UMordecaiExpeditionSelectScreen opens with exact header, 'Mordecai Arena' playlist fields, non-focusable locked slot, exact P4 dev cards in order ('MovementTestMap', 'CombatTestMap'), non-duplicated non-fallback UCommonBoundActionBar ('Move', 'Start', 'Back'), and ExpeditionSelect P1 backdrop bounds (pitch -50, island on screen at x>=980) | AC-118.1, AC-118.2, AC-118.4, AC-118.7, US-112:AC-112.5 |
+| 7 | `expedition_nav_columns_and_dev` | KBM & Gamepad Left/Right navigate between primary and dev columns and Up/Down navigate inside the dev column, returning to Mordecai Arena | AC-118.7, US-112:AC-112.5 |
+| 8 | `expedition_back_to_title` | press Gamepad B on ExpeditionSelect -> returns cleanly to UMordecaiTitleScreenWidget with focus DIRECTLY on Play (no Up workaround); Gamepad A re-opens ExpeditionSelect; Escape returns DIRECTLY to Play; Enter re-opens ExpeditionSelect on Mordecai Arena | AC-118.4, AC-118.7, US-112:AC-112.5 |
+| 9 | `start_arena_and_loading` | press Gamepad A on Mordecai Arena -> transitions through UMordecaiLoadingScreenWidget ('Project Mordecai', 'Loading...', 'Tip', exact 4 card tips) into DevTestMap with B_MordecaiArenaExperience, live player pawn, Combat HUD, and game.log relic + loading proof | AC-118.2, AC-118.4, US-112:AC-112.5 |
+| 10 | `path_b_relaunch` | relaunch L_LyraFrontEnd (Path B) -> TitleScreen opens, Back cancels Quit dialog, Gamepad A enters ExpeditionSelect, Gamepad B returns directly to Play | AC-118.4, AC-118.5, AC-118.7, US-112:AC-112.5 |
+
+- **Playable alone:** YES with US-118
 
 ## Definition of Done
 - [ ] All ACs checked — AC-112.1, AC-112.2, AC-112.3, AC-112.4, AC-112.6 checked; AC-112.5 intentionally unchecked (`code done, Tier 1 covered, Tier 4 acceptance in US-118`, PM call D1)
