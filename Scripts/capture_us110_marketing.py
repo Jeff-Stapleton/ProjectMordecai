@@ -208,6 +208,18 @@ def _marketing_label_proof(state, allow_crit_brackets=False, require_damage_pops
     return proof
 
 
+def _actor_is_dead(actor):
+    if actor is None or actor.get("is_dead"):
+        return True
+    health = actor.get("health")
+    if isinstance(health, dict):
+        cur = health.get("current")
+        return cur is not None and float(cur) <= 0.0
+    if isinstance(health, (int, float)):
+        return float(health) <= 0.0
+    return False
+
+
 def _validate_source_frame_sequence(paths):
     """Reject dropped fixed-timestep ticks instead of compacting surviving frames."""
     problems = []
@@ -889,20 +901,20 @@ def _capture_stills(output_dir, proofs, allow_stale=False):
                     clear_end = time.monotonic() + 2.5
                     while time.monotonic() < clear_end:
                         att_c = _find_attacker(bridge.state(["actors"], radius=3000))
-                        if att_c is None or att_c.get("is_dead") or (att_c.get("health") is not None and att_c.get("health") <= 0):
+                        if _actor_is_dead(att_c):
                             break
                         if TAG_POSTURE_BROKEN not in (att_c.get("tags") or ()):
                             break
                         bridge.wait(0.1)
                     att_c = _find_attacker(bridge.state(["actors"], radius=3000))
-                    if att_c is None or att_c.get("is_dead") or (att_c.get("health") is not None and att_c.get("health") <= 0):
+                    if _actor_is_dead(att_c):
                         break
 
                 broken = False
                 for _attempt in range(8):
                     st_pre = bridge.state(["player", "actors"], radius=3000)
                     att = _find_attacker(st_pre)
-                    if att is None or att.get("is_dead") or (att.get("health") is not None and att.get("health") <= 0):
+                    if _actor_is_dead(att):
                         break
                     if TAG_POSTURE_BROKEN in ((att or {}).get("tags") or ()):
                         broken = True

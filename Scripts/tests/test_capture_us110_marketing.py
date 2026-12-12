@@ -423,6 +423,14 @@ class CaptureUS110MarketingTests(unittest.TestCase):
         self.assertTrue(res_one["passed"], res_one)
         self.assertEqual(res_one["visible_damage_pops"], 1)
 
+    def test_actor_is_dead_handles_dict_and_numeric_health(self):
+        self.assertTrue(cm._actor_is_dead(None))
+        self.assertTrue(cm._actor_is_dead({"is_dead": True, "health": {"current": 100, "max": 200}}))
+        self.assertTrue(cm._actor_is_dead({"health": {"current": 0, "max": 200}}))
+        self.assertFalse(cm._actor_is_dead({"health": {"current": 180, "max": 200}}))
+        self.assertTrue(cm._actor_is_dead({"health": 0}))
+        self.assertFalse(cm._actor_is_dead({"health": 50.0}))
+
 
 if __name__ == "__main__":
     unittest.main()
