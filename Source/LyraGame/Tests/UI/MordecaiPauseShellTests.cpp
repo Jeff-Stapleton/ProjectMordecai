@@ -168,6 +168,36 @@ namespace MordecaiPauseShellTestHelpers
 		DoPaintPass();
 	}
 
+	/** Performs a single Slate frame (Prepass + Paint only; NO Tick, NO second Paint pass) so any one-frame lag fails. */
+	static void PaintSingleFrame(
+		UUserWidget* Widget,
+		const TSharedRef<SWidget>& SlateWidget,
+		const TSharedRef<SVirtualWindow>& Window,
+		const FVector2D& ViewportSize)
+	{
+		const float DPIScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(
+			FIntPoint(FMath::RoundToInt(ViewportSize.X), FMath::RoundToInt(ViewportSize.Y)));
+		const FVector2D LogicalSize = ViewportSize / DPIScale;
+		Window->Resize(LogicalSize);
+
+		Widget->ForceLayoutPrepass();
+		SlateWidget->SlatePrepass(DPIScale);
+
+		const FGeometry RootGeometry = FGeometry::MakeRoot(
+			LogicalSize, FSlateLayoutTransform(DPIScale));
+		const FSlateRect CullingRect = RootGeometry.GetLayoutBoundingRect();
+		FHittestGrid& HitTestGrid = Window->GetHittestGrid();
+		HitTestGrid.Clear();
+		HitTestGrid.SetHittestArea(CullingRect.GetTopLeft(), CullingRect.GetSize());
+		FSlateWindowElementList DrawElements(Window);
+		const FPaintArgs PaintArgs(
+			&Window.Get(), HitTestGrid, FVector2D::ZeroVector,
+			FApp::GetCurrentTime(), 0.f);
+		SlateWidget->Paint(
+			PaintArgs, RootGeometry, CullingRect, DrawElements, 0,
+			FWidgetStyle(), true);
+	}
+
 	static void PaintWindow(
 		UUserWidget* Widget,
 		const TSharedRef<SWidget>& SlateWidget,
@@ -1980,6 +2010,176 @@ bool FMordecai_UI_PauseShell_Responsive4x3AndCodeHealth::RunTest(const FString& 
 		}
 	}
 
+	return true;
+}
+
+// ===========================================================================
+// 9. Mordecai.UI.PauseShell.FocusRingPositionsInSameFrame (US-250 / issue #251, AC-250.4)
+// Focus ring and active-tab join bridge must match the focused/active tab's
+// geometry on the VERY SAME SINGLE SLATE FRAME (no Tick, no second paint pass)
+// for menu open (ActivateWidget), keyboard focus navigation, and gamepad RB/LB.
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PauseShell_FocusRingPositionsInSameFrame,
+	"Mordecai.UI.PauseShell.FocusRingPositionsInSameFrame",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PauseShell_FocusRingPositionsInSameFrame::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPauseShellTestHelpers;
+
+	FThemedPauseEnv Env;
+	ON_SCOPE_EXIT { Env.TeardownThemed(); };
+	if (!TestTrue("themed controlled player world", Env.SetupThemed()))
+	{
+		return true;
+	}
+
+	UMordecaiUIThemeSubsystem* ThemeSub = Env.LocalPlayer->GetSubsystem<UMordecaiUIThemeSubsystem>();
+	UCommonInputSubsystem* CommonInput = Env.LocalPlayer->GetSubsystem<UCommonInputSubsystem>();
+	ThemeSub->SetActiveTheme(EMordecaiUITheme::Diorama);
+	CommonInput->SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
+
+	ICommonInputModule::GetSettings().LoadData();
+	UMordecaiPauseMenuWidget* PauseMenu = Env.MakeWidget<UMordecaiPauseMenuWidget>();
+	TestNotNull("PauseMenu constructed", PauseMenu);
+	if (!PauseMenu)
+	{
+		return true;
+	}
+
+	const FVector2D Viewport1080(1920.f, 1080.f);
+	const float DPIScale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(1920, 1080));
+	const FVector2D LogicalSize = Viewport1080 / DPIScale;
+	TSharedRef<SWidget> PauseSlate = PauseMenu->TakeWidget();
+	TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(LogicalSize);
+	Window->SetContent(PauseSlate);
+
+	FSlateApplication& Slate = FSlateApplication::Get();
+	Slate.RegisterVirtualWindow(Window);
+	ON_SCOPE_EXIT
+	{
+		Slate.ClearUserFocus(0);
+		Slate.UnregisterVirtualWindow(Window);
+	};
+
+	UHorizontalBox* TabBar = Find<UHorizontalBox>(PauseMenu, TEXT("TabBar"));
+	UOverlay* TabFocusRing = Find<UOverlay>(PauseMenu, TEXT("TabFocusRing"));
+	UBorder* JoinBridge = Find<UBorder>(PauseMenu, TEXT("SelectedTabJoinBridge"));
+	TestNotNull("TabBar exists", TabBar);
+	TestNotNull("TabFocusRing exists", TabFocusRing);
+	TestNotNull("SelectedTabJoinBridge exists", JoinBridge);
+	if (!TabBar || !TabFocusRing || !JoinBridge)
+	{
+		return true;
+	}
+
+	auto FindTabButton = [TabBar](FName TabId) -> UMordecaiTabButton*
+	{
+		for (UWidget* Child : TabBar->GetAllChildren())
+		{
+			if (UMordecaiTabButton* Btn = Cast<UMordecaiTabButton>(Child);
+				Btn && Btn->GetButtonId() == TabId)
+			{
+				return Btn;
+			}
+		}
+		return nullptr;
+	};
+
+	constexpr float FocusRingOutset = 5.f;
+	auto VerifySameFrameRing = [&](FName ExpectedTabId, const TCHAR* Context)
+	{
+		UMordecaiTabButton* Btn = FindTabButton(ExpectedTabId);
+		if (!TestNotNull(FString::Printf(TEXT("%s button %s exists"), Context, *ExpectedTabId.ToString()), Btn))
+		{
+			return;
+		}
+		const FSlateRect TabRect = CachedRect(Btn);
+		const FSlateRect RingRect = CachedRect(TabFocusRing);
+		TestEqual(FString::Printf(TEXT("%s TabFocusRing visible on same frame"), Context),
+			TabFocusRing->GetVisibility(), ESlateVisibility::HitTestInvisible);
+		TestTrue(
+			FString::Printf(TEXT("%s TabFocusRing %s matches tab %s %s (+%.0f L/T/R, 0 B, tol 1.5) on SAME single frame"),
+				Context, *RectString(RingRect), *ExpectedTabId.ToString(), *RectString(TabRect), FocusRingOutset),
+			RectMatchesBox(
+				RingRect,
+				TabRect.Left - FocusRingOutset,
+				TabRect.Top - FocusRingOutset,
+				TabRect.Right + FocusRingOutset,
+				TabRect.Bottom,
+				1.5f));
+	};
+
+	// 1) Menu open (freshly activated widget, NEVER painted before): ONE single PaintSingleFrame MUST place
+	//    both TabFocusRing and SelectedTabJoinBridge onto the active Character tab with zero frame lag.
+	PauseMenu->ActivateWidget();
+	PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+	VerifySameFrameRing(FName(TEXT("character")), TEXT("Menu open frame 1"));
+	TestEqual("Menu open frame 1 SelectedTabJoinBridge visible",
+		JoinBridge->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	if (UMordecaiTabButton* CharBtn = FindTabButton(FName(TEXT("character"))))
+	{
+		const FSlateRect CharRect = CachedRect(CharBtn);
+		const FSlateRect BridgeRect = CachedRect(JoinBridge);
+		TestTrue(FString::Printf(TEXT("Menu open frame 1 JoinBridge %s spans active Character tab %s"),
+			*RectString(BridgeRect), *RectString(CharRect)),
+			BridgeRect.Left >= CharRect.Left - 1.f
+			&& BridgeRect.Right <= CharRect.Right + 1.f
+			&& BridgeRect.Top < 276.f
+			&& BridgeRect.Bottom >= 278.5f);
+	}
+
+	// 2) Keyboard navigation (EFocusCause::Navigation): moving focus across tabs (including from a hovered
+	//    53 px tab so slot padding shrinks 53 -> 50 px in the same frame) MUST snap the focus ring in 1 frame.
+	UMordecaiTabButton* SkillsBtn = FindTabButton(FName(TEXT("skills")));
+	UMordecaiTabButton* FeatsBtn = FindTabButton(FName(TEXT("feats")));
+	UMordecaiTabButton* CharBtn = FindTabButton(FName(TEXT("character")));
+	if (SkillsBtn && FeatsBtn && CharBtn
+		&& SkillsBtn->GetCachedWidget().IsValid()
+		&& FeatsBtn->GetCachedWidget().IsValid()
+		&& CharBtn->GetCachedWidget().IsValid())
+	{
+		// Hover Skills first so it lifts to 53 px, then navigate via keyboard to Skills -> Feats -> Character.
+		const FPointerEvent HoverEvent(
+			0, FVector2D(790.f, 250.f), FVector2D(770.f, 250.f),
+			TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
+		PauseSlate->OnMouseMove(PauseMenu->GetCachedGeometry(), HoverEvent);
+		SkillsBtn->GetCachedWidget()->OnMouseEnter(SkillsBtn->GetCachedGeometry(), HoverEvent);
+		PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+
+		Slate.SetUserFocus(0, SkillsBtn->GetCachedWidget(), EFocusCause::Navigation);
+		PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+		VerifySameFrameRing(FName(TEXT("skills")), TEXT("Keyboard nav to skills (clears hover) frame 1"));
+
+		Slate.SetUserFocus(0, FeatsBtn->GetCachedWidget(), EFocusCause::Navigation);
+		PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+		VerifySameFrameRing(FName(TEXT("feats")), TEXT("Keyboard nav to feats frame 1"));
+
+		Slate.SetUserFocus(0, CharBtn->GetCachedWidget(), EFocusCause::Navigation);
+		PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+		VerifySameFrameRing(FName(TEXT("character")), TEXT("Keyboard nav back to character frame 1"));
+	}
+
+	// 3) Gamepad RB/LB tab cycling (SelectNextTab / SelectPreviousTab): active tab lifts 50 -> 56 px and
+	//    focus moves in the same tick; ONE single PaintSingleFrame MUST wrap the newly active 56 px tab
+	//    (Top = 220 - 5 = 215, NOT stale 226 - 5 = 221).
+	CommonInput->SetGamepadInputType(TEXT("XSX"));
+	CommonInput->SetCurrentInputType(ECommonInputType::Gamepad);
+	PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+
+	PauseMenu->SelectNextTab(); // character -> skills
+	PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+	VerifySameFrameRing(FName(TEXT("skills")), TEXT("Gamepad RB character->skills frame 1"));
+
+	PauseMenu->SelectNextTab(); // skills -> feats
+	PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+	VerifySameFrameRing(FName(TEXT("feats")), TEXT("Gamepad RB skills->feats frame 1"));
+
+	PauseMenu->SelectPreviousTab(); // feats -> skills
+	PaintSingleFrame(PauseMenu, PauseSlate, Window, Viewport1080);
+	VerifySameFrameRing(FName(TEXT("skills")), TEXT("Gamepad LB feats->skills frame 1"));
+
+	CommonInput->SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
 	return true;
 }
 

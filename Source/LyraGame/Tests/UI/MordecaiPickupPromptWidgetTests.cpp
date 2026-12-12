@@ -7,14 +7,20 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Engine/World.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Tests/AutomationCommon.h"
 
 #include "Mordecai/Items/MordecaiItemDefinition.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiItemTypes.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
+#include "Mordecai/UI/MordecaiPauseMenuSubsystem.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
+#include "Widgets/SWidget.h"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -222,6 +228,123 @@ bool FMordecai_UI_PickupPrompt_HiddenWhenNoFocus::RunTest(const FString& Paramet
 	TestTrue("Prompt text cleared after focus lost", Widget->GetPromptText().IsEmpty());
 
 	Env.Teardown();
+	return true;
+}
+
+// ===========================================================================
+// 5. Mordecai.UI.PickupPrompt.HiddenWhilePauseMenuOpenAndRestoredOnClose (AC-250.1, AC-250.2)
+// While the pause shell is open, the pickup interaction prompt and world pickup
+// NameTag hide (keeping the D20 Inventory hint pill visible on UI.Layer.Game).
+// Closing the pause shell restores both if the pickup is still focused, and
+// keeps them hidden if focus was cleared while paused.
+// ===========================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMordecai_UI_PickupPrompt_HiddenWhilePauseMenuOpenAndRestoredOnClose,
+	"Mordecai.UI.PickupPrompt.HiddenWhilePauseMenuOpenAndRestoredOnClose",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FMordecai_UI_PickupPrompt_HiddenWhilePauseMenuOpenAndRestoredOnClose::RunTest(const FString& Parameters)
+{
+	using namespace MordecaiPickupPromptTestHelpers;
+
+	FTestWorldWrapper WorldWrapper;
+	if (!TestTrue("test world with initialized GameInstance", WorldWrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		WorldWrapper.ForwardErrorMessages(this);
+		return true;
+	}
+	UWorld* World = WorldWrapper.GetTestWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	UMordecaiPauseMenuSubsystem* PauseSub = GameInstance ? GameInstance->GetSubsystem<UMordecaiPauseMenuSubsystem>() : nullptr;
+	if (!TestNotNull("pause menu subsystem exists", PauseSub))
+	{
+		return true;
+	}
+	PauseSub->bCanPauseGame = false;
+
+	FActorSpawnParameters SpawnParams;
+	AActor* Owner = World->SpawnActor<AActor>(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull("owner actor spawned", Owner))
+	{
+		return true;
+	}
+	UMordecaiPickupInteractionComponent* Interaction = NewObject<UMordecaiPickupInteractionComponent>(Owner);
+	Interaction->RegisterComponent();
+
+	AMordecaiItemPickup* Pickup = World->SpawnActor<AMordecaiItemPickup>(
+		AMordecaiItemPickup::StaticClass(), FVector(100.f, 0.f, 0.f), FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull("pickup actor spawned", Pickup))
+	{
+		return true;
+	}
+	Pickup->ItemDefinition = MakeDef(FName("HealthPotion"), TEXT("Health Potion"));
+	Pickup->DispatchBeginPlay();
+
+	UMordecaiPickupPromptWidget* Widget = CreateWidget<UMordecaiPickupPromptWidget>(GameInstance, UMordecaiPickupPromptWidget::StaticClass());
+	if (!TestNotNull("pickup prompt widget created", Widget))
+	{
+		return true;
+	}
+	TSharedRef<SWidget> PromptSlate = Widget->TakeWidget();
+	(void)PromptSlate;
+	Widget->BindToInteraction(Interaction);
+
+	Interaction->RegisterPickup(Pickup);
+
+	UWidget* PromptTag = Widget->WidgetTree ? Widget->WidgetTree->FindWidget(TEXT("PromptTag")) : nullptr;
+	UWidget* PromptText = Widget->WidgetTree ? Widget->WidgetTree->FindWidget(TEXT("PromptText")) : nullptr;
+	UWidget* InteractKey = Widget->WidgetTree ? Widget->WidgetTree->FindWidget(TEXT("InteractKey")) : nullptr;
+	UWidget* HintPill = Widget->WidgetTree ? Widget->WidgetTree->FindWidget(TEXT("HintPill")) : nullptr;
+	UWidgetComponent* NameTag = Pickup->GetNameTag();
+	TestNotNull("PromptTag exists", PromptTag);
+	TestNotNull("PromptText exists", PromptText);
+	TestNotNull("InteractKey exists", InteractKey);
+	TestNotNull("HintPill exists", HintPill);
+	TestNotNull("Pickup NameTag exists", NameTag);
+
+	// Before pause: prompt and world pickup NameTag are visible.
+	TestTrue("Prompt visible while focused before pause", Widget->IsPromptVisible());
+	if (PromptTag) { TestEqual("PromptTag visible before pause", PromptTag->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (PromptText) { TestEqual("PromptText visible before pause", PromptText->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (InteractKey) { TestEqual("InteractKey visible before pause", InteractKey->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (HintPill) { TestEqual("D20 HintPill visible before pause", HintPill->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (NameTag)
+	{
+		TestTrue("Pickup NameTag visible before pause", NameTag->IsVisible() && !NameTag->bHiddenInGame);
+	}
+
+	// Open pause shell: prompt and world NameTag MUST hide; D20 HintPill MUST remain visible.
+	PauseSub->OpenPauseMenu();
+	TestTrue("Pause menu is open", PauseSub->IsMenuOpen());
+	TestFalse("Prompt hidden while pause shell is open (issue #250)", Widget->IsPromptVisible());
+	if (PromptTag) { TestEqual("PromptTag collapsed while paused", PromptTag->GetVisibility(), ESlateVisibility::Collapsed); }
+	if (PromptText) { TestEqual("PromptText collapsed while paused", PromptText->GetVisibility(), ESlateVisibility::Collapsed); }
+	if (InteractKey) { TestEqual("InteractKey collapsed while paused", InteractKey->GetVisibility(), ESlateVisibility::Collapsed); }
+	if (HintPill) { TestEqual("D20 HintPill stays visible under veil while paused", HintPill->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (NameTag)
+	{
+		TestFalse("Pickup NameTag hidden while paused (issue #250)", NameTag->IsVisible());
+		TestTrue("Pickup NameTag HiddenInGame while paused (issue #250)", NameTag->bHiddenInGame);
+	}
+
+	// Close pause shell while still in range: prompt and world NameTag MUST restore immediately.
+	PauseSub->ClosePauseMenu();
+	TestFalse("Pause menu is closed", PauseSub->IsMenuOpen());
+	TestTrue("Prompt restored after pause close while still in range", Widget->IsPromptVisible());
+	if (PromptTag) { TestEqual("PromptTag restored after pause close", PromptTag->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (PromptText) { TestEqual("PromptText restored after pause close", PromptText->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (InteractKey) { TestEqual("InteractKey restored after pause close", InteractKey->GetVisibility(), ESlateVisibility::HitTestInvisible); }
+	if (NameTag)
+	{
+		TestTrue("Pickup NameTag restored after pause close", NameTag->IsVisible() && !NameTag->bHiddenInGame);
+	}
+
+	// Re-open pause, lose pickup focus while paused, then close pause: prompt MUST stay hidden.
+	PauseSub->OpenPauseMenu();
+	Interaction->UnregisterPickup(Pickup);
+	PauseSub->ClosePauseMenu();
+	TestFalse("Prompt stays hidden on pause close when pickup focus was lost while paused", Widget->IsPromptVisible());
+	if (PromptTag) { TestEqual("PromptTag stays collapsed when no longer in range", PromptTag->GetVisibility(), ESlateVisibility::Collapsed); }
+
 	return true;
 }
 
