@@ -17,6 +17,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Mordecai/Items/MordecaiItemPickup.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/UI/TinTally/MordecaiKeycapWidget.h"
 #include "Mordecai/UI/TinTally/MordecaiUIPrimitives.h"
 #include "Mordecai/UI/TinTally/MordecaiUITheme.h"
@@ -349,20 +350,22 @@ void UMordecaiPickupPromptWidget::ClearGalleryPreviewDeviceFamily()
 void UMordecaiPickupPromptWidget::RefreshVisuals()
 {
 	ActiveDeviceFamily = ComputeCurrentDeviceFamily();
+	const bool bShowPickupPrompt = bPromptVisible
+		&& !FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 
 	if (PromptText)
 	{
 		PromptText->SetText(CachedPromptText);
-		PromptText->SetVisibility(bPromptVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		PromptText->SetVisibility(bShowPickupPrompt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (InteractKey)
 	{
-		InteractKey->SetVisibility(bPromptVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		InteractKey->SetVisibility(bShowPickupPrompt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (PromptTag)
 	{
 		PromptTag->SetVisibility(
-			bPromptVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			bShowPickupPrompt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (InventoryHintText)
 	{

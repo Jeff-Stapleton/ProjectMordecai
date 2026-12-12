@@ -3176,6 +3176,12 @@ Sweep `20261029-175504-sweep` @ `9904cde`. Every remaining failure is a known is
 6. **Issue #242 folds (PM call, 2026-12-08):** Fold in inventory filter padding `8/8` per the InventoryTab card and fix the low `"Inventory is empty."` tag; reference #242 in the PR body as partially addressed without closing it.
 7. **ItemCard rarity band text (PM call, Round 2, 2026-12-08):** Follow `Design/TinTally/ds/project/components/ItemCard/README.md` verbatim: the rarity band displays the colour word upper-cased (`COMMON`, `GREEN`, `BLUE`, `PURPLE`, `RED`, `GOLD`), e.g. `"PURPLE · Amulet"` (matching the already-correct `"Unidentified Purple Amulet"` name), rather than RPG tier synonyms (`UNCOMMON`/`RARE`/`EPIC`/`MYTHIC`/`LEGENDARY`).
 
+## 2026-12-08 — US-110 / GitHub #109: Tin Tally Enemy Tags, Damage Numbers, and Pickup Labels PM Calls Logged
+
+1. **PickupLabel far threshold (PM call, 2026-12-08):** Use the PickupLabel design card's example distance (`1400.0f` cm) and name it as a single constant (`PickupLabelFarThresholdCm`) so it can be tuned later.
+2. **Physical damage glyph (PM call, 2026-12-08):** Physical damage glyph stays absent (D15).
+3. **HEADLESS scope & art (PM call, 2026-12-08):** US-110 is HEADLESS: code-only, no designer WBP, only existing cooked Tin Tally foundation assets, and no new art.
+
 ## 2026-12-09 — US-109 / GitHub #108 (Round 3): Controller-Reconnect Dismissal Clarification
 
 - Clarifies item 3 of the 2026-12-08 US-109 entry (aligning `stories/PLANNER_LOG.md` with `Specs/design_decisions_log.md`): `UMordecaiControllerDisconnectSubsystem` dismisses `UMordecaiControllerDisconnectedScreen` on **any** `EInputDeviceConnectionState::Connected` event for this player's `PlatformUserId` while the screen is up/pending — without requiring matching a specific prior gamepad device ID (`ActiveGamepadDeviceId` removed) or a `UInputDeviceSubsystem` Gamepad hardware identifier (which may be missing on fresh reconnect). Keyboard/mouse input also dismisses it.

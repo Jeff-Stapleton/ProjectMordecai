@@ -369,7 +369,7 @@ void AMordecaiCharacter::InitializeWeaponLoadout()
 		EquipmentComponent->CycleNextWeapon();
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("MORDECAI: Weapon loadout initialized — %d weapons available"),
+	UE_LOG(LogTemp, Log, TEXT("MORDECAI: Weapon loadout initialized — %d weapons available"),
 		EquipmentComponent->GetAvailableWeaponCount());
 }
 
@@ -438,7 +438,7 @@ void AMordecaiCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
-	UE_LOG(LogTemp, Warning, TEXT("MORDECAI: SetupPlayerInputComponent called. PlayerInputComponent=%s, Controller=%s"),
+	UE_LOG(LogTemp, Log, TEXT("MORDECAI: SetupPlayerInputComponent called. PlayerInputComponent=%s, Controller=%s"),
 		PlayerInputComponent ? *PlayerInputComponent->GetClass()->GetName() : TEXT("NULL"),
 		GetController() ? *GetController()->GetClass()->GetName() : TEXT("NULL"));
 
@@ -447,7 +447,7 @@ void AMordecaiCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	// Ensure IMC_Mordecai is added and movement input is bound.
 	if (HeroComponent && PC)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("MORDECAI: Calling EnsureMordecaiInputBound"));
+		UE_LOG(LogTemp, Log, TEXT("MORDECAI: Calling EnsureMordecaiInputBound"));
 		HeroComponent->EnsureMordecaiInputBound(PC);
 	}
 	else

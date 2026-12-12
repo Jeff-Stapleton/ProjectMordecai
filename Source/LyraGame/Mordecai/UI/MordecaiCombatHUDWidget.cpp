@@ -13,6 +13,11 @@
 #include "Mordecai/UI/MordecaiKillCounterWidget.h"
 #include "Mordecai/UI/MordecaiPickupPromptWidget.h"
 #include "Mordecai/UI/MordecaiEquippedWeaponWidget.h"
+#include "Mordecai/UI/MordecaiDamagePopComponent.h"
+#include "Mordecai/UI/MordecaiDamagePopWidget.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorComponent.h"
+#include "Mordecai/UI/MordecaiEnemyIndicatorWidget.h"
+#include "Mordecai/Playtest/MordecaiPlaytestCaptureSubsystem.h"
 #include "Mordecai/Magic/MordecaiSpellDataAsset.h"
 #include "Mordecai/Items/MordecaiPickupInteractionComponent.h"
 #include "Mordecai/Weapons/MordecaiEquipmentComponent.h"
@@ -24,6 +29,8 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Overlay.h"
+#include "EngineUtils.h"
+#include "Mordecai/Enemy/MordecaiEnemyCharacter.h"
 #include "Components/OverlaySlot.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/UIActionBindingHandle.h"
@@ -69,6 +76,13 @@ void UMordecaiCombatHUDWidget::NativeOnInitialized()
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		BuildDefaultLayout();
+	}
+	else if (WidgetTree)
+	{
+		if (UCanvasPanel* RootCanvas = Cast<UCanvasPanel>(WidgetTree->RootWidget))
+		{
+			BuildDamagePopPool(RootCanvas);
+		}
 	}
 }
 
@@ -127,7 +141,9 @@ void UMordecaiCombatHUDWidget::NativeTick(const FGeometry& MyGeometry, float InD
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	(void)InDeltaTime;
-	UpdateLowHealthRimForTime(GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f);
+	const float NowSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	UpdateLowHealthRimForTime(NowSeconds);
+	UpdateDamagePops(NowSeconds);
 	UpdateAimCursor();
 }
 
@@ -146,6 +162,9 @@ void UMordecaiCombatHUDWidget::BuildDefaultLayout()
 	IndicatorSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 	IndicatorSlot->SetOffsets(FMargin(0.f));
 	IndicatorSlot->SetZOrder(-1);
+
+	// Preallocated 20-widget DamageNumber pool inside the ONE HUD root (US-110, AC-110.3).
+	BuildDamagePopPool(Root);
 	BuildAimCursor(Root);
 
 	// Helper: every final-map box is fixed-size in 1920x1080 design pixels.
@@ -337,6 +356,278 @@ void UMordecaiCombatHUDWidget::BuildDefaultLayout()
 	SetHUDMargin(32.f);
 }
 
+void UMordecaiCombatHUDWidget::BuildDamagePopPool(UCanvasPanel* Root)
+{
+	if (!Root || !WidgetTree)
+	{
+		return;
+	}
+	if (!DamagePopCanvas)
+	{
+		DamagePopCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
+			UCanvasPanel::StaticClass(), TEXT("DamagePopCanvas"));
+		DamagePopCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (UCanvasPanelSlot* CanvasSlot = Root->AddChildToCanvas(DamagePopCanvas))
+		{
+			CanvasSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+			CanvasSlot->SetOffsets(FMargin(0.f));
+			CanvasSlot->SetZOrder(0);
+		}
+	}
+
+	if (DamagePopPool.Num() > 0)
+	{
+		return;
+	}
+
+	DamagePopPool.Reserve(DamagePopPoolCapacity);
+	DamagePopSlotSequenceIds.Init(0, DamagePopPoolCapacity);
+	for (int32 i = 0; i < DamagePopPoolCapacity; ++i)
+	{
+		UMordecaiDamagePopWidget* PopWidget = CreateWidget<UMordecaiDamagePopWidget>(
+			this,
+			UMordecaiDamagePopWidget::StaticClass(),
+			FName(*FString::Printf(TEXT("DamagePop_%02d"), i)));
+		if (!PopWidget)
+		{
+			continue;
+		}
+		PopWidget->SetVisibility(ESlateVisibility::Collapsed);
+		if (UCanvasPanelSlot* PopSlot = DamagePopCanvas->AddChildToCanvas(PopWidget))
+		{
+			PopSlot->SetAutoSize(true);
+			PopSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			PopSlot->SetPosition(FVector2D(-1000.f, -1000.f));
+		}
+		DamagePopPool.Add(PopWidget);
+	}
+}
+
+void UMordecaiCombatHUDWidget::BindToDamagePopComponent(UMordecaiDamagePopComponent* InDamagePopComponent)
+{
+	BoundDamagePopComponent = InDamagePopComponent;
+	DamagePopSlotSequenceIds.Init(0, DamagePopPool.Num());
+	bDamagePopThemeDirty = true;
+}
+
+FVector2D UMordecaiCombatHUDWidget::ClampPopPositionBelowTags(
+	FVector2D PopCenter,
+	const FVector2D& PopSize,
+	const TArray<FBox2D>& TagRects,
+	float ClearancePx)
+{
+	if (TagRects.IsEmpty())
+	{
+		return PopCenter;
+	}
+
+	const float HalfW = FMath::Max(1.f, PopSize.X * 0.5f);
+	const float HalfH = FMath::Max(1.f, PopSize.Y * 0.5f);
+
+	// Multi-pass push-down so moving below tag A also clears any tag B directly underneath.
+	for (int32 Pass = 0; Pass < TagRects.Num(); ++Pass)
+	{
+		bool bMoved = false;
+		for (const FBox2D& Tag : TagRects)
+		{
+			if (!Tag.bIsValid)
+			{
+				continue;
+			}
+			const float PopLeft = PopCenter.X - HalfW;
+			const float PopRight = PopCenter.X + HalfW;
+			const float PopTop = PopCenter.Y - HalfH;
+			const float PopBottom = PopCenter.Y + HalfH;
+			const bool bOverlapX = (PopRight > Tag.Min.X) && (PopLeft < Tag.Max.X);
+			const bool bOverlapOrAbove = (PopBottom > Tag.Min.Y) && (PopTop < Tag.Max.Y + ClearancePx);
+			if (bOverlapX && bOverlapOrAbove)
+			{
+				PopCenter.Y = Tag.Max.Y + ClearancePx + HalfH;
+				bMoved = true;
+			}
+		}
+		if (!bMoved)
+		{
+			break;
+		}
+	}
+	return PopCenter;
+}
+
+void UMordecaiCombatHUDWidget::UpdateDamagePops(float NowSeconds)
+{
+	if (DamagePopPool.Num() == 0)
+	{
+		return;
+	}
+
+	UMordecaiDamagePopComponent* PopComp = BoundDamagePopComponent.Get();
+	APlayerController* PC = GetOwningPlayer();
+	if (!PopComp || !PC)
+	{
+		for (UMordecaiDamagePopWidget* PopWidget : DamagePopPool)
+		{
+			if (PopWidget)
+			{
+				PopWidget->ClearActiveSequenceId();
+				PopWidget->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+		return;
+	}
+
+	const TArray<FMordecaiDamagePopEntry>& Entries = PopComp->GetActivePops();
+	const float Lifespan = FMath::Max(0.1f, PopComp->PopLifespanSec);
+
+	// Skip the enemy-tag clamp scan entirely when no live pops are active.
+	bool bHasLivePop = false;
+	for (const FMordecaiDamagePopEntry& Entry : Entries)
+	{
+		const float Elapsed = NowSeconds - Entry.SpawnWorldTime;
+		if (Elapsed >= 0.f && Elapsed < Lifespan)
+		{
+			bHasLivePop = true;
+			break;
+		}
+	}
+	if (!bHasLivePop)
+	{
+		bDamagePopThemeDirty = false;
+		for (int32 i = 0; i < DamagePopPool.Num(); ++i)
+		{
+			if (UMordecaiDamagePopWidget* PopWidget = DamagePopPool[i])
+			{
+				PopWidget->ClearActiveSequenceId();
+				PopWidget->SetVisibility(ESlateVisibility::Collapsed);
+			}
+			DamagePopSlotSequenceIds[i] = 0;
+		}
+		return;
+	}
+
+	const float FadeDuration = 0.30f;
+	const float RiseSpeed = PopComp->PopRiseSpeed;
+	const float DriftSpeed = PopComp->PopDriftSpeed;
+
+	// Camera right vector for outward alternating horizontal drift
+	FVector CamLoc = FVector::ZeroVector;
+	FRotator CamRot = FRotator::ZeroRotator;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector CameraRight = FRotationMatrix(CamRot).GetScaledAxis(EAxis::Y);
+
+	UWorld* World = GetWorld();
+	const bool bHasViewport = (World && World->GetGameViewport() != nullptr);
+	const float ViewportScale = FMath::Max(0.01f, UWidgetLayoutLibrary::GetViewportScale(this));
+	const FVector2D HUDTopLeftAbs = GetCachedGeometry().GetAbsolutePosition();
+
+	// Collect screen-space bounding boxes of ALL visible enemy tags so no pop covers any enemy's health gauge.
+	TArray<FBox2D> AllEnemyTagRects;
+	if (bHasViewport)
+	{
+		for (TActorIterator<AMordecaiEnemyCharacter> It(World); It; ++It)
+		{
+			const AMordecaiEnemyCharacter* Enemy = *It;
+			if (!Enemy || Enemy->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			const UMordecaiEnemyIndicatorComponent* IndicatorComp =
+				Enemy->FindComponentByClass<UMordecaiEnemyIndicatorComponent>();
+			const UMordecaiEnemyIndicatorWidget* TagWidget =
+				IndicatorComp ? IndicatorComp->GetBoundWidget() : nullptr;
+			if (!TagWidget
+				|| TagWidget->GetVisibility() == ESlateVisibility::Collapsed
+				|| TagWidget->GetVisibility() == ESlateVisibility::Hidden)
+			{
+				continue;
+			}
+			const FGeometry& TagGeo = TagWidget->GetCachedGeometry();
+			const FVector2D TagSize = TagGeo.GetLocalSize();
+			if (TagSize.X > 1.f && TagSize.Y > 1.f)
+			{
+				const FVector2D TagTopLeft = (TagGeo.GetAbsolutePosition() - HUDTopLeftAbs) / ViewportScale;
+				AllEnemyTagRects.Emplace(TagTopLeft, TagTopLeft + TagSize);
+			}
+		}
+	}
+
+	int32 SlotIndex = 0;
+
+	for (const FMordecaiDamagePopEntry& Entry : Entries)
+	{
+		if (SlotIndex >= DamagePopPool.Num())
+		{
+			break;
+		}
+		const float Elapsed = NowSeconds - Entry.SpawnWorldTime;
+		if (Elapsed < 0.f || Elapsed >= Lifespan)
+		{
+			continue;
+		}
+
+		const FVector WorldPos = Entry.WorldLocation
+			+ FVector(0.f, 0.f, Elapsed * RiseSpeed)
+			+ CameraRight * (Elapsed * DriftSpeed * Entry.DriftDirection);
+
+		FVector2D ScreenPos = FVector2D::ZeroVector;
+		if (bHasViewport)
+		{
+			if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, WorldPos, ScreenPos, true))
+			{
+				continue;
+			}
+		}
+		else
+		{
+			// Headless (NullRHI) deterministic projection so pool binding & update logic executes under automation tests.
+			ScreenPos = FVector2D(WorldPos.X, WorldPos.Y);
+		}
+
+		UMordecaiDamagePopWidget* PopWidget = DamagePopPool[SlotIndex];
+		if (PopWidget)
+		{
+			if (bDamagePopThemeDirty || DamagePopSlotSequenceIds[SlotIndex] != Entry.SequenceId)
+			{
+				PopWidget->ApplyPopEntry(Entry, CurrentTheme, CurrentThemeColors);
+				DamagePopSlotSequenceIds[SlotIndex] = Entry.SequenceId;
+			}
+
+			// Account for the (0.5, 0.5) canvas-slot alignment when clearing ALL enemy tags.
+			FVector2D PopSize = PopWidget->GetCachedGeometry().GetLocalSize();
+			if (PopSize.X <= 1.f || PopSize.Y <= 1.f)
+			{
+				const bool bIsCrit = Entry.bIsCritical && !Entry.bBlocked && !Entry.bIsHealing && !Entry.bImmune;
+				PopSize = bIsCrit ? FVector2D(112.f, 96.f) : FVector2D(84.f, 40.f);
+			}
+			ScreenPos = ClampPopPositionBelowTags(ScreenPos, PopSize, AllEnemyTagRects, 8.f);
+
+			const float Remaining = Lifespan - Elapsed;
+			const float Alpha = (Remaining < FadeDuration)
+				? FMath::Clamp(Remaining / FadeDuration, 0.f, 1.f)
+				: 1.f;
+			PopWidget->SetFadeAlpha(Alpha);
+			PopWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			if (UCanvasPanelSlot* PopSlot = Cast<UCanvasPanelSlot>(PopWidget->Slot))
+			{
+				PopSlot->SetPosition(ScreenPos);
+			}
+		}
+		++SlotIndex;
+	}
+
+	bDamagePopThemeDirty = false;
+
+	for (int32 i = SlotIndex; i < DamagePopPool.Num(); ++i)
+	{
+		if (UMordecaiDamagePopWidget* PopWidget = DamagePopPool[i])
+		{
+			PopWidget->ClearActiveSequenceId();
+			PopWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		DamagePopSlotSequenceIds[i] = 0;
+	}
+}
+
 void UMordecaiCombatHUDWidget::BuildAimCursor(UCanvasPanel* Root)
 {
 	if (!Root || AimCursorRoot)
@@ -398,16 +689,26 @@ void UMordecaiCombatHUDWidget::UpdateAimCursor()
 	const bool bHUDActive =
 		IsActivated() && GetVisibility() != ESlateVisibility::Collapsed;
 	const bool bGamePaused = UGameplayStatics::IsGamePaused(this);
+	const bool bMarketingCapture = FMordecaiPlaytestCaptureConfig::IsMarketingCaptureRequested();
 	const bool bGameplayActive = bHUDActive && !bGamePaused;
-	const bool bShowAimReticle = ShouldShowAimReticle(
+	const bool bShowAimReticle = !bMarketingCapture && ShouldShowAimReticle(
 		bHUDActive,
 		bMouseAndKeyboard,
 		bGamePaused);
-	PC->bShowMouseCursor = !bGameplayActive;
-	if (!bGameplayActive)
+	if (bMarketingCapture)
 	{
-		PC->DefaultMouseCursor = EMouseCursor::Default;
-		PC->CurrentMouseCursor = EMouseCursor::Default;
+		PC->bShowMouseCursor = false;
+		PC->DefaultMouseCursor = EMouseCursor::None;
+		PC->CurrentMouseCursor = EMouseCursor::None;
+	}
+	else
+	{
+		PC->bShowMouseCursor = !bGameplayActive;
+		if (!bGameplayActive)
+		{
+			PC->DefaultMouseCursor = EMouseCursor::Default;
+			PC->CurrentMouseCursor = EMouseCursor::Default;
+		}
 	}
 	AimCursorRoot->SetVisibility(
 		bShowAimReticle
@@ -488,6 +789,7 @@ int32 UMordecaiCombatHUDWidget::GetBoundChildCount() const
 {
 	int32 Count = 0;
 	if (IndicatorLayer) Count++;
+	if (DamagePopCanvas) Count++;
 	if (GaugePlate) Count++;
 	if (HealthBar) Count++;
 	if (StaminaBar) Count++;
@@ -768,6 +1070,7 @@ void UMordecaiCombatHUDWidget::ApplyTheme(
 {
 	CurrentTheme = Theme;
 	CurrentThemeColors = Colors;
+	bDamagePopThemeDirty = true;
 	if (GaugePlate)
 	{
 		FMordecaiUIPrimitiveBuilder::Apply(

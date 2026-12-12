@@ -211,6 +211,8 @@ def read_pickup_label(actor, expected_text):
         return None, f"its label {named[0].get('text')!r} ({named[0].get('component')}) is hidden"
     lbl = shown[0]
     facing, upright = lbl.get("facing"), lbl.get("upright")
+    if lbl.get("space") == "screen" and facing is None and upright is None:
+        return lbl, None
     if not _is_number(facing) or not _is_number(upright):
         return None, (f"its label {lbl.get('text')!r}: facing={facing!r}, upright={upright!r} "
                       "(no local camera to measure against)")
@@ -381,6 +383,8 @@ class Us079Run(kit.PlaytestRun):
                 lbl, problem = read_pickup_label(a, expected.get(a.get("label")))
                 if problem:
                     bad.append(f"{a.get('label')}: {problem}")
+                elif lbl.get("space") == "screen" and lbl.get("facing") is None:
+                    good.append(f"{a.get('label')}={lbl.get('text')!r} (space=screen)")
                 else:
                     good.append(f"{a.get('label')}={lbl.get('text')!r} (facing "
                                 f"{lbl['facing']:.3f}, upright {lbl['upright']:.3f})")

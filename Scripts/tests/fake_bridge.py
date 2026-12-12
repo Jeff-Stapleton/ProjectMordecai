@@ -1564,12 +1564,21 @@ class FakeWorld:
             add("B_Hero_Mordecai_C_0", "B_Hero_Mordecai_C", "MordecaiCharacter", "pawn",
                 [px, py, PAWN_Z], health={"current": self.health, "max": self.max_health},
                 is_dead=self.is_dead, tags=["Mordecai.State.Dead"] if self.is_dead else [])
+        focused_pickup = self.focused_pickup()
         for p in self.world_pickups:
-            # The name label is a UTextRenderComponent: text_labels, never widgets (issue #30); the
-            # game turns it square to the camera every frame (issue #38)
+            # US-110 (AC-110.5/6): Screen-space Tin Tally NameTag UWidgetComponent emits into
+            # actors[].text_labels (never actors[].widgets) with state far/near/focused.
+            p_dist = math.hypot(p["location"][0] - px, p["location"][1] - py)
+            if focused_pickup is p:
+                tag_state = "focused"
+            elif p_dist > 1400.0:
+                tag_state = "far"
+            else:
+                tag_state = "near"
             add(p["label"], "MordecaiItemPickup", "MordecaiItemPickup", "pickup", p["location"],
-                text_labels=[{"component": "NameLabel", "text": p["display_name"], "visible": True,
-                              "facing": 1.0, "upright": 1.0}])
+                text_labels=[{"component": "NameTag", "text": p["display_name"], "visible": True,
+                              "space": "screen", "facing": None, "upright": None,
+                              "state": tag_state}])
         for e in self.enemies:
             max_health = float(e.get("max_health", 100.0))
             add(e["label"], e.get("class", "BP_MordecaiEnemy_Frontliner_C"),

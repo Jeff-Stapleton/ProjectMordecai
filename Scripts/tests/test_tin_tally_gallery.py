@@ -169,6 +169,41 @@ class TestCaptureValidation(TempImageCase):
                 )
                 self.assertEqual(reasons, [])
 
+    def test_world_label_full_card_stitch_and_real_plate_probe(self):
+        # US-110 Round 3 (item 8): EnemyTag, DamageNumber, and PickupLabel compare full card height
+        # via stitch_rects and validate their real Plate band rather than a fake cutout at (950,710).
+        expected = {
+            "EnemyTag": (960, 1266, (12, 315)),
+            "DamageNumber": (960, 1586, (12, 12)),
+            "PickupLabel": (960, 1124, (12, 325)),
+        }
+        for comp, (exp_w, exp_h, (px, py)) in expected.items():
+            with self.subTest(component=comp):
+                self.assertIn(comp.lower(), gallery.LOCALIZED_REGIONS)
+                capture = self.image(f"{comp.lower()}-full.png", color=(230, 227, 218, 255))
+                plate = gallery._theme_token_rgb("plate", "diorama")
+                with Image.open(capture) as src:
+                    im = src.copy()
+                for dy in range(-5, 6):
+                    for dx in range(-5, 6):
+                        im.putpixel((px + dx, py + dy), plate + (255,))
+                im.save(capture)
+                metadata = self.metadata(theme="diorama")
+                metadata["component"] = comp
+                metadata["stitch_rects"] = gallery.WORLD_LABEL_STITCH_RECTS[comp]
+                metadata["crop_rect"] = metadata["stitch_rects"][0]
+                reasons = gallery.validate_capture(
+                    capture, metadata, self.build(), "diorama", expected_component=comp
+                )
+                self.assertEqual(reasons, [])
+                crop_path = os.path.join(self.tmp, f"{comp.lower()}-crop.png")
+                gallery._crop_capture(
+                    capture, crop_path, metadata["crop_rect"],
+                    stitch_rects=metadata["stitch_rects"],
+                )
+                with Image.open(crop_path) as stitched:
+                    self.assertEqual(stitched.size, (exp_w, exp_h))
+
     def test_rejects_missing_game_build_stamp(self):
         capture = self.image("capture.png")
         metadata = self.metadata()
@@ -558,6 +593,222 @@ class TestSweepComparison(unittest.TestCase):
         self.assertEqual(
             result["check_pass_to_fail"],
             ["Scripts/playtests/us001_movement.py:move"],
+        )
+
+
+class TestWorldLabelGalleryHardening(TempImageCase):
+    def test_compare_images_fails_when_capture_is_shorter_than_reference(self):
+        ref = self.image("ref.png", color=(40, 80, 70, 255), size=(960, 1124))
+        cap = self.image("cap.png", color=(40, 80, 70, 255), size=(960, 700))
+        result = gallery.compare_images(ref, cap, self.tmp, "PickupLabel.diorama")
+        self.assertFalse(result["passed"], result)
+        self.assertIn("size mismatch", result["reason"].lower())
+
+    def test_compare_images_keeps_top_viewport_crop_for_non_world_label_components(self):
+        ref = self.image("ref_plate.png", color=(40, 80, 70, 255), size=(96, 200))
+        cap = self.image("cap_plate.png", color=(40, 80, 70, 255), size=(96, 64))
+        result = gallery.compare_images(ref, cap, self.tmp, "Keycap.diorama")
+        self.assertTrue(result["passed"], result)
+
+    def test_world_label_localized_regions_split_per_scene_or_column(self):
+        expected_min = {
+            "enemytag": 9,
+            "damagenumber": 10,
+            "pickuplabel": 9,
+        }
+        for comp, min_count in expected_min.items():
+            regions = gallery.LOCALIZED_REGIONS.get(comp, {})
+            thresholds = gallery.LOCALIZED_MIN_SCORE.get(comp, {})
+            self.assertGreaterEqual(
+                len(regions),
+                min_count,
+                f"{comp} should split panels into per-scene/column regions, got {list(regions)}",
+            )
+            for name, floor in thresholds.items():
+                if name == "specband":
+                    self.assertGreaterEqual(floor, 0.20, f"{comp}.{name}")
+                else:
+                    self.assertGreaterEqual(floor, 0.28, f"{comp}.{name}")
+
+    def test_negative_fixture_missing_row_fails_gallery(self):
+        fixture_dir = os.path.join(os.path.dirname(__file__), "fixtures", "tin_tally_gallery")
+        ref_path = os.path.join(fixture_dir, "EnemyTag.diorama.png")
+        self.assertTrue(os.path.isfile(ref_path), f"Committed LFS fixture missing: {ref_path}")
+        mutated_path = os.path.join(self.tmp, "enemytag-missing-col.png")
+        with Image.open(ref_path) as src:
+            img = src.convert("RGB").copy()
+        # Blank the Miniboss scene (row 1, col 3) with its sage stage background
+        bg = img.getpixel((650, 20))
+        for y in range(10, 280):
+            for x in range(650, 950):
+                img.putpixel((x, y), bg)
+        img.save(mutated_path)
+        result = gallery.compare_images(
+            ref_path, mutated_path, self.tmp, "EnemyTag.diorama"
+        )
+        self.assertFalse(
+            result["passed"],
+            f"Missing Miniboss column must FAIL gallery check: {result}",
+        )
+
+    def test_negative_fixture_blank_badge_fails_gallery(self):
+        fixture_dir = os.path.join(os.path.dirname(__file__), "fixtures", "tin_tally_gallery")
+        ref_path = os.path.join(fixture_dir, "PickupLabel.diorama.png")
+        self.assertTrue(os.path.isfile(ref_path), f"Committed LFS fixture missing: {ref_path}")
+        mutated_path = os.path.join(self.tmp, "pickuplabel-blank-badge.png")
+        with Image.open(ref_path) as src:
+            img = src.convert("RGB").copy()
+        # Blank the 6th Far rarity badge (Gold, rightmost slot in Scene C)
+        bg = img.getpixel((790, 710))
+        for y in range(704, 816):
+            for x in range(784, 936):
+                img.putpixel((x, y), bg)
+        img.save(mutated_path)
+        result = gallery.compare_images(
+            ref_path, mutated_path, self.tmp, "PickupLabel.diorama"
+        )
+        self.assertFalse(
+            result["passed"],
+            f"Blank Far rarity badge must FAIL gallery check: {result}",
+        )
+
+    def test_compare_sweeps_includes_provenance_fields(self):
+        baseline = {"run_dir": "Saved/Playtests/20261208-161439-sweep", "rows": [], "tier4": []}
+        current = {"run_dir": "Saved/Playtests/20261210-120000-sweep", "commit": "abc1234", "rows": [], "tier4": []}
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff.get("baseline"), "Saved/Playtests/20261208-161439-sweep")
+        self.assertEqual(diff.get("current"), "Saved/Playtests/20261210-120000-sweep")
+        self.assertEqual(diff.get("commit"), "abc1234")
+
+    def test_compare_sweeps_reads_checks_from_tier4_run_dir_report_json(self):
+        base_run = os.path.join(self.tmp, "base-us110")
+        curr_run = os.path.join(self.tmp, "curr-us110")
+        os.makedirs(base_run, exist_ok=True)
+        os.makedirs(curr_run, exist_ok=True)
+        with open(os.path.join(base_run, "report.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "checks": [
+                    {"name": "hud_ready", "status": "PASS"},
+                    {"name": "crit_pop_on_posture_break", "status": "PASS"},
+                    {"name": "already_known", "status": "FAIL"},
+                ]
+            }, f)
+        with open(os.path.join(curr_run, "report.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "checks": [
+                    {"name": "hud_ready", "status": "PASS"},
+                    {"name": "crit_pop_on_posture_break", "status": "FAIL"},
+                    {"name": "already_known", "status": "FAIL"},
+                ]
+            }, f)
+        script = "Scripts/playtests/us110_world_labels_combat.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [{"script": script, "result": "PASS"}],
+            "tier4": [{"script": script, "run_dir": base_run, "result": "PASS"}],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "build": {"commit": "deadbeef"},
+            "rows": [{"script": script, "result": "FAIL"}],
+            "tier4": [{"script": script, "run_dir": curr_run, "result": "FAIL"}],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], [script])
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            [f"{script}:crit_pop_on_posture_break"],
+            diff,
+        )
+
+    def test_compare_sweeps_reports_pass_to_error_and_disappeared_entries_as_regressions(self):
+        s_err = "Scripts/playtests/us001_movement.py"
+        s_gone = "Scripts/playtests/us079_inventory.py"
+        s_warn = "Scripts/playtests/us083_sprint.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [
+                {"script": s_err, "result": "PASS"},
+                {"script": s_gone, "result": "PASS"},
+                {"script": s_warn, "result": "PASS"},
+            ],
+            "tier4": [
+                {
+                    "script": s_err,
+                    "checks": {"move": "PASS", "hygiene": "PASS"},
+                },
+                {
+                    "script": s_gone,
+                    "checks": {"pickup": "PASS"},
+                },
+                {
+                    "script": s_warn,
+                    "checks": {"sprint": "PASS"},
+                },
+            ],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "commit": "deadbeef",
+            "rows": [
+                {"script": s_err, "result": "ERROR"},
+                # s_gone disappeared from current rows
+                {"script": s_warn, "result": "PASS"},
+            ],
+            "tier4": [
+                {
+                    "script": s_err,
+                    "checks": {"move": "ERROR"},  # hygiene disappeared
+                },
+                # s_gone disappeared from tier4
+                {
+                    "script": s_warn,
+                    "checks": {"sprint": "WARN"},  # PASS -> WARN is NOT a regression
+                },
+            ],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], sorted([s_err, s_gone]), diff)
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            sorted([f"{s_err}:move", f"{s_err}:hygiene", f"{s_gone}:pickup"]),
+            diff,
+        )
+
+    def test_compare_sweeps_reports_warn_baseline_regressions(self):
+        s_warn = "Scripts/playtests/us001_movement.py"
+        baseline = {
+            "summary_dir": "base-sweep",
+            "rows": [{"script": s_warn, "result": "WARN"}],
+            "tier4": [{
+                "script": s_warn,
+                "checks": {
+                    "hygiene_fail": "WARN",
+                    "hygiene_err": "WARN",
+                    "hygiene_gone": "WARN",
+                    "hygiene_still_warn": "WARN",
+                },
+            }],
+        }
+        current = {
+            "summary_dir": "curr-sweep",
+            "commit": "deadbeef",
+            "rows": [{"script": s_warn, "result": "FAIL"}],
+            "tier4": [{
+                "script": s_warn,
+                "checks": {
+                    "hygiene_fail": "FAIL",
+                    "hygiene_err": "ERROR",
+                    "hygiene_still_warn": "WARN",
+                },
+            }],
+        }
+        diff = gallery.compare_sweeps(baseline, current)
+        self.assertEqual(diff["script_pass_to_fail"], [s_warn], diff)
+        self.assertEqual(
+            diff["check_pass_to_fail"],
+            sorted([f"{s_warn}:hygiene_fail", f"{s_warn}:hygiene_err", f"{s_warn}:hygiene_gone"]),
+            diff,
         )
 
 

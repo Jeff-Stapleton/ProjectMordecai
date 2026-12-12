@@ -39,7 +39,7 @@ class PostureWorld(DefenseWorld):
 
     def __init__(self, broken_runtime=True, knockdown_runtime=True,
                  l2_base_damage=18.0, l2_strike_delay=0.03,
-                 force_red_l2=False):
+                 force_red_l2=False, low_yellow_after_control=False):
         super().__init__(windup_s=0.7, attack_s=0.9, cooldown_s=3.0,
                          click_damage=0.0, arena_walls=False)
         self.PARRY_S = 1.0
@@ -49,6 +49,7 @@ class PostureWorld(DefenseWorld):
         self.l2_base_damage = l2_base_damage
         self.l2_strike_delay = l2_strike_delay
         self.force_red_l2 = force_red_l2
+        self.low_yellow_after_control = low_yellow_after_control
         self.sprinting = False
         self.last_spend = self.real_time()
         self.previous_stamina = self.stamina
@@ -149,6 +150,12 @@ class PostureWorld(DefenseWorld):
                     world._set_ai(enemy, "Staggered")
             if world.force_red_l2 and world.combo_index == 1 and world.l1_count >= 3:
                 world.stamina = 30.0
+                world.previous_stamina = world.stamina
+                world.last_spend = world.real_time()
+            if world.low_yellow_after_control and world.combo_index == 1 and world.l1_count == 1:
+                # Simulate stamina slipping to low Yellow (40) after unbroken control so
+                # two parries (-8 each) drop into Red tier (24 -> 0.75x = 18 dmg) unless re-pinned.
+                world.stamina = 40.0
                 world.previous_stamina = world.stamina
                 world.last_spend = world.real_time()
             world.timed_tags[us123.TAG_COMBO] = world.real_time() + 0.5
@@ -419,6 +426,15 @@ class Us123PlaytestCase(unittest.TestCase):
         self.assertEqual(checks["break_by_parry"]["status"], "FAIL")
         self.assertIn("missing 'Mordecai.State.PostureBroken'", checks["break_by_parry"]["detail"])
         self.assertIn("break_by_parry", report["new_failures"])
+
+    def test_staggered_hit_repins_yellow_stamina_when_control_leaves_low_yellow(self):
+        """If unbroken control leaves low Yellow stamina (40), route must re-pin so
+        two parries do not drop into Red tier (0.75x = 18 instead of 24)."""
+        _, server = self.serve(low_yellow_after_control=True)
+        code, report = self.play(server)
+        checks = self.checks(report)
+        self.assertEqual(code, 0, self.log.getvalue()[-5000:])
+        self.assertEqual(checks["staggered_hit"]["status"], "PASS", checks.get("staggered_hit"))
 
 
 if __name__ == "__main__":

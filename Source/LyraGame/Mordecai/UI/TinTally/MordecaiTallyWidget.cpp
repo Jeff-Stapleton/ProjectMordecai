@@ -6,6 +6,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Mordecai/UI/TinTally/MordecaiUIThemeSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MordecaiTallyWidget)
@@ -222,8 +223,16 @@ void UMordecaiTallyWidget::Refresh()
 				UImage::StaticClass(), *FString::Printf(TEXT("TallyFill_%d"), Index));
 			GhostImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 			FillImage->SetVisibility(ESlateVisibility::HitTestInvisible);
-			Bundle->AddChildToOverlay(GhostImage);
-			Bundle->AddChildToOverlay(FillImage);
+			if (UOverlaySlot* GhostSlot = Bundle->AddChildToOverlay(GhostImage))
+			{
+				GhostSlot->SetHorizontalAlignment(HAlign_Center);
+				GhostSlot->SetVerticalAlignment(VAlign_Center);
+			}
+			if (UOverlaySlot* FillSlot = Bundle->AddChildToOverlay(FillImage))
+			{
+				FillSlot->SetHorizontalAlignment(HAlign_Center);
+				FillSlot->SetVerticalAlignment(VAlign_Center);
+			}
 			BundleBox->AddChildToHorizontalBox(Bundle);
 			RenderedGhostImages.Add(GhostImage);
 			RenderedBundleImages.Add(FillImage);
@@ -233,8 +242,13 @@ void UMordecaiTallyWidget::Refresh()
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
 		const int32 Capacity = FMath::Clamp(Max - Index * 5, 0, 5);
-		RenderedGhostImages[Index]->SetBrush(GhostBundleFrames[Capacity]);
+		const FSlateBrush& GhostBrush = GhostBundleFrames[Capacity];
+		RenderedGhostImages[Index]->SetBrush(GhostBrush);
 		RenderedGhostImages[Index]->SetColorAndOpacity(CurrentGhostTint);
+		RenderedGhostImages[Index]->SetVisibility(
+			GhostBrush.DrawAs == ESlateBrushDrawType::NoDrawType
+				? ESlateVisibility::Collapsed
+				: ESlateVisibility::HitTestInvisible);
 		RenderedBundleImages[Index]->SetBrush(BundleFrames[Frames[Index]]);
 		RenderedBundleImages[Index]->SetColorAndOpacity(CurrentTint);
 	}

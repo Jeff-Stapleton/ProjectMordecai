@@ -433,6 +433,15 @@ class Us123Run(kit.PlaytestRun):
             f"(expected {BASE_L1_YELLOW:g} +/- {TOL:g})"), {"damage": taken}
 
     def _break_by_parry(self):
+        # Ensure sufficient Yellow stamina (>= 60, or re-pinned at SECOND_ROUTE_STAMINA = 55
+        # via _prepare_second_route) before two parries so parry drain cannot push the player
+        # into Red tier (0.75x = 18 instead of 24) before _staggered_hit.
+        pre_state = self._read()
+        pre_player = _player(pre_state)
+        pre_stamina = _stamina(pre_player)
+        pre_tags = _tags(pre_player)
+        if pre_stamina is None or pre_stamina < 60.0 or TAG_YELLOW not in pre_tags:
+            self._prepare_second_route()
         first = self._parry_once()
         first_actor = self._attacker(first)
         first_posture = _posture(first_actor)
@@ -464,6 +473,19 @@ class Us123Run(kit.PlaytestRun):
         player_tags = _tags(_player(state0))
         if TAG_RIPOSTE not in player_tags:
             return "FAIL", f"'{TAG_RIPOSTE}' absent before punish: {player_tags}", None
+        # If two parries grazed the Red threshold (<=33), wait briefly for regen back into Yellow
+        # while Riposte + PostureBroken remain active.
+        st0 = _stamina(_player(state0))
+        if (st0 is not None and st0 <= 33.0) or TAG_YELLOW not in player_tags:
+            try:
+                self._wait_state(
+                    lambda s: TAG_YELLOW in _tags(_player(s))
+                    and (_stamina(_player(s)) or 0.0) > 33.0,
+                    1.5, "Yellow stamina recovery before staggered punish",
+                )
+            except RuntimeError:
+                pass
+        stamina0, weapon0, tier_tags0 = self._weapon_and_tier()
         taken, state = self._tap_light_and_damage(combo=True)
         self.stagger_l1 = taken
         player_tags = _tags(_player(state))
@@ -479,10 +501,12 @@ class Us123Run(kit.PlaytestRun):
         if TAG_BROKEN not in _tags(actor):
             problems.append("PostureBroken expired before the hit was observed")
         return ("FAIL" if problems else "PASS"), (
-            f"unbroken {self.control_damage:g} -> stagger/riposte {taken:g} ({ratio:.2f}x); "
+            f"unbroken {self.control_damage:g} -> stagger/riposte {taken:g} ({ratio:.2f}x) "
+            f"at {weapon0} Yellow stamina {stamina0:.1f}; "
             f"Riposte consumed; enemy tags {_tags(actor)}"
             + (f" -- {'; '.join(problems)}" if problems else "")), {
-                "control": self.control_damage, "damage": taken, "ratio": ratio}
+                "control": self.control_damage, "damage": taken, "ratio": ratio,
+                "stamina": stamina0, "tier_tags": tier_tags0}
 
     def _recovers(self):
         state = self._wait_state(

@@ -23,6 +23,21 @@ class APlayerState;
 struct FOnAttributeChangeData;
 
 /**
+ * Enemy encounter tier (Tin Tally EnemyTag / BossBar rules, US-110).
+ * Bosses render via BossBar rather than EnemyTag.
+ */
+UENUM(BlueprintType)
+enum class EMordecaiEnemyTier : uint8
+{
+	Basic,
+	Elite,
+	Champion,
+	Miniboss,
+	Boss,
+	Summon
+};
+
+/**
  * AMordecaiEnemyCharacter
  *
  * Base enemy character that can receive damage, die, and have its posture broken.
@@ -52,6 +67,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Enemy")
 	float DefaultMoveSpeed = 400.f;
+
+	/** Encounter tier driving EnemyTag diamond count / Summon treatment / BossBar exclusion (US-110). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Enemy")
+	EMordecaiEnemyTier EnemyTier = EMordecaiEnemyTier::Basic;
+
+	/** Optional player-facing name for EnemyTag. Empty hides the name pill instead of leaking internal actor names. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Enemy")
+	FText EnemyDisplayName;
 
 	/** Abilities to grant when this enemy spawns. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mordecai|Enemy")

@@ -25,7 +25,9 @@ class UMordecaiPauseMenuWidget;
 class UMordecaiPickupPromptWidget;
 class UMordecaiResourceLedger;
 class UTextRenderComponent;
+class UUserWidget;
 class UWidget;
+class UWidgetComponent;
 class UWorld;
 struct FGeometry;
 
@@ -117,8 +119,11 @@ namespace MordecaiAgentBridge::State
 	/** One player/enemy facing arrow, including actual render-state evidence. */
 	TSharedRef<FJsonObject> MakeFacingArrowEntry(const UArrowComponent* Arrow, const AActor* Owner);
 
-	/** One actors[].text_labels[] entry: {component, text, visible, facing, upright}; facing/upright are null without a view rotation. */
+	/** One actors[].text_labels[] entry for a UTextRenderComponent: {component, text, visible, facing, upright}. */
 	TSharedRef<FJsonObject> MakeTextLabelEntry(const UTextRenderComponent* Label, const AActor* Owner, const FRotator* ViewRotation);
+
+	/** One actors[].text_labels[] entry for a Tin Tally pickup UWidgetComponent (NameTag): {component, text, visible, facing, upright, state}. */
+	TSharedRef<FJsonObject> MakePickupLabelEntry(const UWidgetComponent* WidgetComp, const AActor* Owner, const FRotator* ViewRotation);
 
 	/** Mordecai health for any actor: ASC attribute set, enemy set, illusion HP, then Lyra health. */
 	bool GetActorHealth(const AActor* Actor, float& OutCurrent, float& OutMax);
@@ -149,6 +154,9 @@ namespace MordecaiAgentBridge::State
 
 	/** pause_menu.inventory_tab from the rendered inventory widget, or a JSON null. */
 	TSharedRef<FJsonValue> GatherInventoryTab(const UMordecaiInventoryWidget* Inventory, const FMordecaiAgentBridgeViewportTransform& Transform);
+
+	/** One widgets[] entry for a Mordecai UUserWidget (headless-testable). */
+	TSharedRef<FJsonObject> MakeWidgetEntry(const UUserWidget* Widget, const FMordecaiAgentBridgeViewportTransform& Transform);
 
 	/** One widgets[].buttons[] entry: {id, label, center, enabled}. */
 	TSharedRef<FJsonObject> MakeButtonEntry(const UButton* Button, const FMordecaiAgentBridgeViewportTransform& Transform);

@@ -133,12 +133,14 @@ void AMordecaiPlayerController::CreateCombatHUD()
 	UMordecaiPickupInteractionComponent* Interaction = PossessedPawn
 		? PossessedPawn->FindComponentByClass<UMordecaiPickupInteractionComponent>() : nullptr;
 
+	UMordecaiDamagePopComponent* PopComponent = DamagePopComponent.Get();
+
 	// D20: this is the one HUD push. Every combat HUD region, including the loadout plate, is a child of this root.
 	// The death screen is the only later push on UI.Layer.Game, so it hides this root until respawn removes it.
 	CombatHUDWidget = Layout->PushWidgetToLayerStack<UMordecaiCombatHUDWidget>(
 		TAG_Mordecai_CombatHUD_Layer_Game,
 		CombatHUDWidgetClass,
-		[ASC, Equipment, Interaction](UMordecaiCombatHUDWidget& HUD)
+		[ASC, Equipment, Interaction, PopComponent](UMordecaiCombatHUDWidget& HUD)
 		{
 			if (ASC)
 			{
@@ -146,6 +148,7 @@ void AMordecaiPlayerController::CreateCombatHUD()
 			}
 			HUD.BindToEquipmentComponent(Equipment);
 			HUD.BindToInteraction(Interaction);
+			HUD.BindToDamagePopComponent(PopComponent);
 		});
 
 	if (!CombatHUDWidget)
